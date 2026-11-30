@@ -1,15 +1,16 @@
-import { lazy, Suspense, type ComponentType } from 'react'
+import { createElement, lazy, Suspense, type ComponentType } from 'react'
 import { createBrowserRouter, Navigate } from 'react-router-dom'
 import MainLayout from '../layout/MainLayout'
 import ZolaLightRedirect from '../pages/ZolaLightRedirect'
 import RouteErrorPage from './RouteErrorPage'
 import RouteMetadata from './RouteMetadata'
 import HomePage from '../pages/home/HomePage'
+import { hostedGames } from '../pages/games/hostedGames'
 
 const feedPage = lazy(() => import('../pages/feed/FeedPage'))
 const explorePage = lazy(() => import('../pages/explore/ExplorePage'))
 const gamesPage = lazy(() => import('../pages/games/GamesPage'))
-const fearAndHungerPage = lazy(() => import('../pages/games/FearAndHungerPage'))
+const hostedGamePage = lazy(() => import('../pages/games/HostedGamePage'))
 const gamePage = lazy(() => import('../game/Game'))
 const profilePage = lazy(() => import('../pages/profile/ProfilePage'))
 const userProfilePage = lazy(() => import('../pages/profile/UserProfilePage'))
@@ -87,10 +88,10 @@ export const router = createBrowserRouter([{ element: <RouteMetadata />, childre
         path: 'games',
         element: page(gamesPage),
       },
-      {
-        path: 'games/fear-and-hunger',
-        element: page(fearAndHungerPage),
-      },
+      ...hostedGames.map(({ slug, title, url }) => ({
+        path: `games/${slug}`,
+        element: page(() => createElement(hostedGamePage, { title, url })),
+      })),
       {
         path: 'game',
         element: page(gamePage),

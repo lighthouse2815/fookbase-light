@@ -14,6 +14,7 @@ import MelodyGame from './MelodyGame'
 import StarCatchGame from './StarCatchGame'
 import LightsGame from './LightsGame'
 import { GravityFlipGame, NeonDriftGame } from './ThreeDGames'
+import { hostedGames } from './hostedGames'
 import './games.css'
 
 type GameId = 'tic-tac-toe' | 'flappy-bird' | 'jumping' | 'memory' | '2048' | 'snake' | 'minesweeper' | 'whack-mole' | 'sliding-puzzle' | 'melody' | 'star-catch' | 'lights' | 'neon-drift' | 'gravity-flip'
@@ -243,7 +244,7 @@ export default function GamesPage() {
     </> : <>
       <section className="games-hero" aria-labelledby="games-page-title">
         <div className="games-hero__glow" />
-        <div className="games-hero__copy"><p className="games-kicker">FOOKBASE PLAYROOM</p><h1 id="games-page-title">{t('quickBreak')}<br /><em>the fun way.</em></h1><p>Chọn một ván ngắn để đổi nhịp, luyện phản xạ hoặc rủ bạn bè cùng bay.</p><div className="games-hero__stats"><span><strong>{games.length + 2}</strong> game</span><span><strong>{new Set(games.map((item) => item.category)).size + 2}</strong> thể loại</span><span><strong>∞</strong> lượt vui</span></div></div>
+        <div className="games-hero__copy"><p className="games-kicker">FOOKBASE PLAYROOM</p><h1 id="games-page-title">{t('quickBreak')}<br /><em>the fun way.</em></h1><p>Chọn một ván ngắn để đổi nhịp, luyện phản xạ hoặc rủ bạn bè cùng bay.</p><div className="games-hero__stats"><span><strong>{games.length + hostedGames.length + 1}</strong> game</span><span><strong>{new Set([...games, ...hostedGames].map((item) => item.category)).size + 1}</strong> thể loại</span><span><strong>∞</strong> lượt vui</span></div></div>
         <div className="games-hero__mascot"><Mascot directions="/mascots/gearbot-directions.webp" reactions="/mascots/gearbot-reactions.webp" size={148} className="shrink-0" label="Game Robot Mascot" /><span>Chơi một ván nhé?</span></div>
       </section>
       <Link to="/game" className="group my-6 flex items-center gap-6 overflow-hidden rounded-2xl border border-[#758571]/30 bg-linear-to-r from-[#112722] via-[#1d3430] to-[#2d4540] px-6 py-6 text-[#eee8d8] no-underline transition-colors hover:border-[#d9b773]/60 max-sm:flex-wrap max-sm:gap-4">
@@ -251,13 +252,15 @@ export default function GamesPage() {
         <div className="min-w-0 flex-1"><p className="mb-2 text-[9px] font-semibold tracking-[.22em] text-[#d9b773]">MỚI · KHÁM PHÁ 3D · GÓC NHÌN THỨ NHẤT</p><h2 className="font-heading text-2xl font-semibold tracking-tight">Tần số 0 <span className="ml-2 text-xs font-normal tracking-widest text-[#a2b2a7] max-sm:block max-sm:ml-0 max-sm:mt-2">THE LAST SIGNAL</span></h2><p className="mt-2 text-xs leading-6 text-[#b0bfb2]">Một trạm phát sóng bỏ hoang. Một tín hiệu trở lại. Tìm chìa khóa, khôi phục điện và khám phá căn phòng cuối.</p></div>
         <span className="shrink-0 rounded-lg border border-[#d9b773]/40 px-4 py-3 text-xs text-[#e5c68f] transition-colors group-hover:bg-[#d9b773]/10">Vào game ↗</span>
       </Link>
-      <Link to="/games/fear-and-hunger" className="my-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-surface px-6 py-5 text-text no-underline transition-colors hover:border-primary-light focus-visible:outline-2 focus-visible:outline-primary-light">
-        <div>
-          <h2 className="font-heading text-2xl font-semibold tracking-tight">Fear &amp; Hunger</h2>
-          <p className="mt-1 text-sm text-text-muted">Nhập vai kinh dị</p>
-        </div>
-        <span className="text-sm font-semibold text-primary-light">Vào game <span aria-hidden="true">→</span></span>
-      </Link>
+      {hostedGames.map((game) => (
+        <Link key={game.slug} to={`/games/${game.slug}`} className="my-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-surface px-6 py-5 text-text no-underline transition-colors hover:border-primary-light focus-visible:outline-2 focus-visible:outline-primary-light">
+          <div>
+            <h2 className="font-heading text-2xl font-semibold tracking-tight">{game.title}</h2>
+            <p className="mt-1 text-sm text-text-muted">{game.category}</p>
+          </div>
+          <span className="text-sm font-semibold text-primary-light">Vào game <span aria-hidden="true">→</span></span>
+        </Link>
+      ))}
       <GameLibrary activeCategory={activeCategory} onCategoryChange={setActiveCategory} onSelect={(gameId) => { setSelectedGame(gameId); window.scrollTo({ top: 0, behavior: 'instant' }) }} />
     </>}
   </div></main>
