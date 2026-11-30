@@ -9,6 +9,7 @@ import HomePage from '../pages/home/HomePage'
 const feedPage = lazy(() => import('../pages/feed/FeedPage'))
 const explorePage = lazy(() => import('../pages/explore/ExplorePage'))
 const gamesPage = lazy(() => import('../pages/games/GamesPage'))
+const fearAndHungerPage = lazy(() => import('../pages/games/FearAndHungerPage'))
 const gamePage = lazy(() => import('../game/Game'))
 const profilePage = lazy(() => import('../pages/profile/ProfilePage'))
 const userProfilePage = lazy(() => import('../pages/profile/UserProfilePage'))
@@ -85,6 +86,10 @@ export const router = createBrowserRouter([{ element: <RouteMetadata />, childre
       {
         path: 'games',
         element: page(gamesPage),
+      },
+      {
+        path: 'games/fear-and-hunger',
+        element: page(fearAndHungerPage),
       },
       {
         path: 'game',
