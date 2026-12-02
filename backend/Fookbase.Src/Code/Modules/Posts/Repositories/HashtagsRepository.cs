@@ -38,13 +38,15 @@ public sealed class HashtagsRepository(IDbContextProvider<FookbaseDbContext> dbC
                           join post in partialDayPosts on postHashtag.PostId equals post.Id
                           select new { postHashtag.HashtagId, PostCount = 1 };
 
-        return await (from count in fullDays.Concat(partialDays)
-            join hashtag in dbContext.Hashtags.AsNoTracking() on count.HashtagId equals hashtag.Id
-            group count.PostCount by new { hashtag.NormalizedName, hashtag.DisplayName } into tags
-            let postCount = tags.Sum()
-            orderby postCount descending, tags.Key.NormalizedName
-            select new HashtagCountResponse(tags.Key.NormalizedName, tags.Key.DisplayName, postCount))
-            .Take(10).ToListAsync(cancellationToken);
+        var totals = from count in fullDays.Concat(partialDays)
+                     join hashtag in dbContext.Hashtags.AsNoTracking() on count.HashtagId equals hashtag.Id
+                     group count.PostCount by new { hashtag.NormalizedName, hashtag.DisplayName } into tags
+                     select new { tags.Key.NormalizedName, tags.Key.DisplayName, PostCount = tags.Sum() };
+
+        return await totals.OrderByDescending(tag => tag.PostCount).ThenBy(tag => tag.NormalizedName)
+            .Take(10)
+            .Select(tag => new HashtagCountResponse(tag.NormalizedName, tag.DisplayName, tag.PostCount))
+            .ToListAsync(cancellationToken);
     }
 
     internal async Task<IQueryable<Post>> QueryPostsByHashtagAsync(string tag)
