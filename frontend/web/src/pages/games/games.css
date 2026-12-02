@@ -608,6 +608,10 @@
     border-radius: 18px;
   }
 
+  .game-card--hosted {
+    display: flex;
+  }
+
   .game-card__art {
     aspect-ratio: auto;
     min-height: 160px;

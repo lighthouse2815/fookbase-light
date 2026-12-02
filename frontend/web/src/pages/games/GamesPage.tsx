@@ -252,15 +252,24 @@ export default function GamesPage() {
         <div className="min-w-0 flex-1"><p className="mb-2 text-[9px] font-semibold tracking-[.22em] text-[#d9b773]">MỚI · KHÁM PHÁ 3D · GÓC NHÌN THỨ NHẤT</p><h2 className="font-heading text-2xl font-semibold tracking-tight">Tần số 0 <span className="ml-2 text-xs font-normal tracking-widest text-[#a2b2a7] max-sm:block max-sm:ml-0 max-sm:mt-2">THE LAST SIGNAL</span></h2><p className="mt-2 text-xs leading-6 text-[#b0bfb2]">Một trạm phát sóng bỏ hoang. Một tín hiệu trở lại. Tìm chìa khóa, khôi phục điện và khám phá căn phòng cuối.</p></div>
         <span className="shrink-0 rounded-lg border border-[#d9b773]/40 px-4 py-3 text-xs text-[#e5c68f] transition-colors group-hover:bg-[#d9b773]/10">Vào game ↗</span>
       </Link>
-      {hostedGames.map((game) => (
-        <Link key={game.slug} to={`/games/${game.slug}`} className="my-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-surface px-6 py-5 text-text no-underline transition-colors hover:border-primary-light focus-visible:outline-2 focus-visible:outline-primary-light">
-          <div>
-            <h2 className="font-heading text-2xl font-semibold tracking-tight">{game.title}</h2>
-            <p className="mt-1 text-sm text-text-muted">{game.category}</p>
-          </div>
-          <span className="text-sm font-semibold text-primary-light">Vào game <span aria-hidden="true">→</span></span>
-        </Link>
-      ))}
+      <section className="my-6" aria-labelledby="hosted-games-title">
+        <div className="games-library__heading">
+          <h2 id="hosted-games-title">Game từ trang khác</h2>
+        </div>
+        <div className="games-library__grid">
+          {hostedGames.map((game) => (
+            <Link key={game.slug} to={`/games/${game.slug}`} className="game-card game-card--hosted no-underline">
+              <img src={game.cover} alt="" width={616} height={353} loading="lazy" decoding="async" className="block w-full bg-black" />
+              <div className="game-card__body">
+                <p className="game-card__category">{game.category}</p>
+                <h3>{game.title}</h3>
+                <p>{game.description}</p>
+                <span className="game-card__cta">Vào game <span aria-hidden="true">→</span></span>
+              </div>
+            </Link>
+          ))}
+        </div>
+      </section>
       <GameLibrary activeCategory={activeCategory} onCategoryChange={setActiveCategory} onSelect={(gameId) => { setSelectedGame(gameId); window.scrollTo({ top: 0, behavior: 'instant' }) }} />
     </>}
   </div></main>
