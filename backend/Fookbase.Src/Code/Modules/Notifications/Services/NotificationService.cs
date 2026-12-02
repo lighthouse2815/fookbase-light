@@ -67,7 +67,7 @@ public sealed class NotificationService(
         var cursor = string.IsNullOrWhiteSpace(before)
             ? (NotificationCursor?)null
             : NotificationCursor.Decode(before);
-        var query = repository.QueryRecipientNotifications(recipientUserId);
+        var query = visibility.VisibleNotifications(recipientUserId);
         if (cursor is not null)
         {
             query = query.Where(notification =>
@@ -76,25 +76,11 @@ public sealed class NotificationService(
                  notification.Id.CompareTo(cursor.Id) < 0));
         }
 
-        var candidates = await query
+        var visible = await query
             .OrderByDescending(notification => notification.CreatedAtUtc)
             .ThenByDescending(notification => notification.Id)
+            .Take(limit + 1)
             .ToListAsync(cancellationToken);
-
-        var visible = new List<Notification>(limit + 1);
-        foreach (var notification in candidates)
-        {
-            if (!await visibility.CanSurfaceAsync(notification, recipientUserId, cancellationToken))
-            {
-                continue;
-            }
-
-            visible.Add(notification);
-            if (visible.Count == limit + 1)
-            {
-                break;
-            }
-        }
 
         var page = visible.Take(limit).ToList();
         var hasMore = visible.Count > limit;
@@ -103,22 +89,11 @@ public sealed class NotificationService(
             hasMore ? new NotificationCursor(page[^1].CreatedAtUtc, page[^1].Id).Encode() : null);
     }
 
-    public async Task<int> GetUnreadCountAsync(
+    public Task<int> GetUnreadCountAsync(
         Guid recipientUserId,
-        CancellationToken cancellationToken = default)
-    {
-        var unread = await repository.LoadUnreadNotificationsAsync(recipientUserId, cancellationToken);
-        var count = 0;
-        foreach (var notification in unread)
-        {
-            if (await visibility.CanSurfaceAsync(notification, recipientUserId, cancellationToken))
-            {
-                count++;
-            }
-        }
-
-        return count;
-    }
+        CancellationToken cancellationToken = default) =>
+        visibility.VisibleNotifications(recipientUserId)
+            .CountAsync(notification => !notification.IsRead, cancellationToken);
 
     public async Task<bool> MarkReadAsync(
         Guid recipientUserId,
@@ -159,7 +134,7 @@ public sealed class NotificationService(
     {
         try
         {
-            if (!await visibility.CanSurfaceAsync(notification, notification.RecipientUserId, cancellationToken))
+            if (!await visibility.CanSurfaceAsync(notification, cancellationToken))
             {
                 return;
             }

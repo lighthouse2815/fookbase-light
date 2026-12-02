@@ -1,10 +1,10 @@
-using Fookbase.Api.Modules.Groups.Entities;
+using Fookbase.Api.Modules.Events.Domain.Enums;
+using Fookbase.Api.Modules.Groups.Domain.Enums;
 using Fookbase.Api.Modules.Notifications.Domain.Enums;
 using Fookbase.Api.Modules.Notifications.Entities;
+using Fookbase.Api.Modules.Pages.Domain.Enums;
 using Fookbase.Api.Modules.Pages.Entities;
 using Fookbase.Api.Modules.Posts.Domain.Enums;
-using Fookbase.Api.Modules.Posts.Entities;
-using Fookbase.Api.Modules.Stories.Entities;
 using Fookbase.Api.Modules.Users.Entities;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
@@ -32,17 +32,6 @@ public sealed class NotificationsRepository(FookbaseDbContextProvider dbContextP
                 notification.EntityId == entityId &&
                 !notification.IsRead, includeDetails: false, cancellationToken: cancellationToken);
 
-    internal IQueryable<Notification> QueryRecipientNotifications(Guid recipientUserId) =>
-        dbContext.Notifications.AsNoTracking()
-            .Where(notification => notification.RecipientUserId == recipientUserId);
-
-    internal Task<List<Notification>> LoadUnreadNotificationsAsync(
-        Guid recipientUserId,
-        CancellationToken cancellationToken) =>
-        dbContext.Notifications.AsNoTracking()
-            .Where(notification => notification.RecipientUserId == recipientUserId && !notification.IsRead)
-            .ToListAsync(cancellationToken);
-
     internal Task<Notification?> FindNotificationForUpdateAsync(
         Guid notificationId,
         Guid recipientUserId,
@@ -65,151 +54,97 @@ public sealed class NotificationsRepository(FookbaseDbContextProvider dbContextP
             (notification.Type == NotificationType.FRIEND_REQUEST_RECEIVED ||
              notification.Type == NotificationType.FRIEND_REQUEST_ACCEPTED));
 
-    internal Task<bool> HasActorBlockAsync(
-        Guid recipientUserId,
-        Guid actorUserId,
-        CancellationToken cancellationToken) =>
-        dbContext.BlockedUsers.AsNoTracking().AnyAsync(
-            block =>
-                (block.BlockerUserId == recipientUserId &&
-                 block.BlockedAccountId == actorUserId) ||
-                (block.BlockerUserId == actorUserId &&
-                 block.BlockedAccountId == recipientUserId),
-            cancellationToken);
+    internal IQueryable<Notification> QueryVisibleNotifications(Guid recipientUserId, DateTimeOffset now)
+    {
+        var blockedUserIds = dbContext.BlockedUsers
+            .Where(block => block.BlockerUserId == recipientUserId || block.BlockedAccountId == recipientUserId)
+            .Select(block => block.BlockerUserId == recipientUserId ? block.BlockedAccountId : block.BlockerUserId);
+        var friendUserIds = dbContext.Friendships
+            .Where(friendship => friendship.User1Id == recipientUserId || friendship.User2Id == recipientUserId)
+            .Select(friendship => friendship.User1Id == recipientUserId ? friendship.User2Id : friendship.User1Id);
 
-    internal Task<bool> IsPagePostAsync(Guid entityId, CancellationToken cancellationToken) =>
-        dbContext.Posts.AsNoTracking().AnyAsync(post =>
-            post.Id == entityId && post.ContainerType == PostContainerType.PAGE, cancellationToken);
+        var groups = dbContext.Groups.Where(group => group.DeletedAtUtc == null);
+        var pages = dbContext.Pages.Where(page => page.DeletedAtUtc == null);
+        var visibleGroupIds = groups.Where(group => group.Privacy == GroupPrivacy.PUBLIC ||
+            dbContext.GroupMembers.Any(member => member.GroupId == group.Id && member.UserId == recipientUserId))
+            .Select(group => group.Id);
+        var visiblePageIds = pages.Where(page => page.Status == PageStatus.PUBLISHED ||
+            dbContext.PageMembers.Any(member => member.PageId == page.Id && member.UserId == recipientUserId))
+            .Select(page => page.Id);
 
-    internal Task<bool> IsPageCommentAsync(Guid entityId, CancellationToken cancellationToken) =>
-        (from comment in dbContext.Comments.AsNoTracking()
-         join post in dbContext.Posts.AsNoTracking() on comment.PostId equals post.Id
-         where comment.Id == entityId && post.ContainerType == PostContainerType.PAGE
-         select comment.Id).AnyAsync(cancellationToken);
+        var visiblePosts = dbContext.Posts.Where(post => post.DeletedAtUtc == null &&
+            (post.ContainerType == PostContainerType.GROUP
+                ? visibleGroupIds.Contains(post.ContainerId)
+                : post.ContainerType == PostContainerType.PAGE
+                    ? visiblePageIds.Contains(post.ContainerId)
+                    : post.AuthorUserId == recipientUserId ||
+                      !blockedUserIds.Contains(post.AuthorUserId) &&
+                      (post.Privacy == PostPrivacy.PUBLIC ||
+                       post.Privacy == PostPrivacy.FRIENDS && friendUserIds.Contains(post.AuthorUserId))));
+        var visibleCommentIds = dbContext.Comments
+            .Where(comment => comment.DeletedAtUtc == null && visiblePosts.Any(post => post.Id == comment.PostId))
+            .Select(comment => comment.Id);
 
-    internal Task<Story?> FindStoryAsync(Guid storyId, CancellationToken cancellationToken) =>
-        dbContext.Stories.AsNoTracking().SingleOrDefaultAsync(
-            item => item.Id == storyId && item.DeletedAtUtc == null,
-            cancellationToken);
+        // Page content is represented by the page rather than the individual actor.
+        var pagePostIds = dbContext.Posts.Where(post => post.ContainerType == PostContainerType.PAGE)
+            .Select(post => post.Id);
+        var pageCommentIds = dbContext.Comments.Where(comment => pagePostIds.Contains(comment.PostId))
+            .Select(comment => comment.Id);
 
-    internal Task<bool> HasStoryAuthorBlockAsync(Guid recipientUserId, Story story, CancellationToken cancellationToken) =>
-        dbContext.BlockedUsers.AsNoTracking().AnyAsync(
-            block =>
-                (block.BlockerUserId == recipientUserId && block.BlockedAccountId == story.AuthorUserId) ||
-                (block.BlockerUserId == story.AuthorUserId && block.BlockedAccountId == recipientUserId),
-            cancellationToken);
+        var visibleStoryIds = dbContext.Stories.Where(story => story.DeletedAtUtc == null &&
+            (story.AuthorUserId == recipientUserId ||
+             story.ExpiresAtUtc > now && !blockedUserIds.Contains(story.AuthorUserId) &&
+             (story.Privacy == PostPrivacy.PUBLIC ||
+              story.Privacy == PostPrivacy.FRIENDS && friendUserIds.Contains(story.AuthorUserId))))
+            .Select(story => story.Id);
 
-    internal Task<bool> HasStoryAuthorFriendshipAsync(
-        Guid recipientUserId,
-        Story story,
-        CancellationToken cancellationToken) =>
-        dbContext.Friendships.AsNoTracking().AnyAsync(
-            friendship =>
-                (friendship.User1Id == recipientUserId && friendship.User2Id == story.AuthorUserId) ||
-                (friendship.User1Id == story.AuthorUserId && friendship.User2Id == recipientUserId),
-            cancellationToken);
+        var visibleGroupJoinRequestIds = dbContext.GroupJoinRequests
+            .Where(request => request.RequesterUserId == recipientUserId &&
+                groups.Any(group => group.Id == request.GroupId) &&
+                dbContext.GroupMembers.Any(member => member.GroupId == request.GroupId && member.UserId == recipientUserId))
+            .Select(request => request.Id);
+        var visibleGroupInviteIds = dbContext.GroupInvites
+            .Where(invite => invite.InviteeUserId == recipientUserId && groups.Any(group => group.Id == invite.GroupId))
+            .Select(invite => invite.Id);
+        var visiblePageInviteIds = dbContext.PageRoleInvitations
+            .Where(invite => invite.InviteeUserId == recipientUserId && invite.Status == PageRoleInvitationStatus.PENDING &&
+                pages.Any(page => page.Id == invite.PageId))
+            .Select(invite => invite.Id);
 
-    internal Task<Guid?> FindPostIdAsync(Guid commentId, CancellationToken cancellationToken) =>
-        dbContext.Comments.AsNoTracking()
-            .Where(comment => comment.Id == commentId && comment.DeletedAtUtc == null)
-            .Select(comment => (Guid?)comment.PostId)
-            .SingleOrDefaultAsync(cancellationToken);
-
-    internal Task<Post?> FindPostAsync(Guid postId, CancellationToken cancellationToken) =>
-        dbContext.Posts.AsNoTracking().SingleOrDefaultAsync(
-            item => item.Id == postId && item.DeletedAtUtc == null,
-            cancellationToken);
-
-    internal Task<bool> HasPostAuthorBlockAsync(Guid recipientUserId, Post post, CancellationToken cancellationToken) =>
-        dbContext.BlockedUsers.AsNoTracking().AnyAsync(
-                block =>
-                    (block.BlockerUserId == recipientUserId && block.BlockedAccountId == post.AuthorUserId) ||
-                    (block.BlockerUserId == post.AuthorUserId && block.BlockedAccountId == recipientUserId),
-                cancellationToken);
-
-    internal Task<bool> HasPostAuthorFriendshipAsync(Guid recipientUserId, Post post, CancellationToken cancellationToken) =>
-        dbContext.Friendships.AsNoTracking().AnyAsync(
-            friendship =>
-                (friendship.User1Id == recipientUserId && friendship.User2Id == post.AuthorUserId) ||
-                (friendship.User1Id == post.AuthorUserId && friendship.User2Id == recipientUserId),
-            cancellationToken);
-
-    internal Task<Group?> FindActiveGroupAsync(Guid groupId, CancellationToken cancellationToken) =>
-        dbContext.Groups.AsNoTracking().SingleOrDefaultAsync(
-            item => item.Id == groupId && item.DeletedAtUtc == null,
-            cancellationToken);
-
-    internal Task<bool> IsGroupMemberAsync(Guid groupId, Guid recipientUserId, CancellationToken cancellationToken) =>
-        dbContext.GroupMembers.AsNoTracking().AnyAsync(
-            member => member.GroupId == groupId && member.UserId == recipientUserId,
-            cancellationToken);
-
-    internal Task<Page?> FindActivePageAsync(Guid pageId, CancellationToken cancellationToken) =>
-        dbContext.Pages.AsNoTracking().SingleOrDefaultAsync(
-            item => item.Id == pageId && item.DeletedAtUtc == null,
-            cancellationToken);
-
-    internal Task<bool> IsPageMemberAsync(Guid pageId, Guid recipientUserId, CancellationToken cancellationToken) =>
-        dbContext.PageMembers.AsNoTracking().AnyAsync(
-            member => member.PageId == pageId && member.UserId == recipientUserId,
-            cancellationToken);
-
-    internal Task<bool> HasPendingPageInvitationAsync(
-        Guid invitationId,
-        Guid recipientUserId,
-        CancellationToken cancellationToken) =>
-        (from invitation in dbContext.PageRoleInvitations.AsNoTracking()
-         join page in dbContext.Pages.AsNoTracking() on invitation.PageId equals page.Id
-         where invitation.Id == invitationId && invitation.InviteeUserId == recipientUserId &&
-               invitation.Status == Fookbase.Api.Modules.Pages.Domain.Enums.PageRoleInvitationStatus.PENDING &&
-               page.DeletedAtUtc == null
-         select invitation.Id).AnyAsync(cancellationToken);
-
-    internal Task<bool> HasPendingGroupJoinRequestAsync(
-        Guid recipientUserId,
-        Guid requestId,
-        CancellationToken cancellationToken) =>
-        (from request in dbContext.GroupJoinRequests.AsNoTracking()
-         join itemGroup in dbContext.Groups.AsNoTracking() on request.GroupId equals itemGroup.Id
-         join member in dbContext.GroupMembers.AsNoTracking()
-             on new { request.GroupId, UserId = recipientUserId }
-             equals new { member.GroupId, member.UserId }
-         where request.Id == requestId &&
-               request.RequesterUserId == recipientUserId &&
-               itemGroup.DeletedAtUtc == null
-         select request.Id).AnyAsync(cancellationToken);
-
-    internal Task<bool> HasPendingGroupInvitationAsync(
-        Guid inviteId,
-        Guid recipientUserId,
-        CancellationToken cancellationToken) =>
-        (from invite in dbContext.GroupInvites.AsNoTracking()
-         join itemGroup in dbContext.Groups.AsNoTracking() on invite.GroupId equals itemGroup.Id
-         where invite.Id == inviteId &&
-               invite.InviteeUserId == recipientUserId &&
-               itemGroup.DeletedAtUtc == null
-         select invite.Id).AnyAsync(cancellationToken);
-
-    internal Task<bool> HasEventInvitationAsync(
-        Notification notification,
-        Guid recipientUserId,
-        CancellationToken cancellationToken) =>
-        dbContext.EventInvitations.AsNoTracking().AnyAsync(invitation =>
-            invitation.Id == notification.EntityId && invitation.InviteeUserId == recipientUserId &&
-            invitation.Status == Fookbase.Api.Modules.Events.Domain.Enums.EventInvitationStatus.PENDING &&
-            dbContext.Events.Any(item => item.Id == invitation.EventId && item.DeletedAtUtc == null &&
-                item.Status == Fookbase.Api.Modules.Events.Domain.Enums.EventStatus.PUBLISHED), cancellationToken);
-
-    internal Task<bool> HasActiveEventAsync(
-        Notification notification,
-        Guid recipientUserId,
-        CancellationToken cancellationToken) =>
-        dbContext.Events.AsNoTracking().AnyAsync(item => item.Id == notification.EntityId &&
-            item.DeletedAtUtc == null && item.Status != Fookbase.Api.Modules.Events.Domain.Enums.EventStatus.DRAFT &&
-            (item.Privacy == Fookbase.Api.Modules.Events.Domain.Enums.EventPrivacy.PUBLIC ||
+        var pendingEventInvites = dbContext.EventInvitations.Where(invite =>
+            invite.InviteeUserId == recipientUserId && invite.Status == EventInvitationStatus.PENDING);
+        var activeEvents = dbContext.Events.Where(item => item.DeletedAtUtc == null);
+        var visibleEventInviteIds = pendingEventInvites.Where(invite =>
+                activeEvents.Any(item => item.Id == invite.EventId && item.Status == EventStatus.PUBLISHED))
+            .Select(invite => invite.Id);
+        var visibleEventIds = activeEvents.Where(item => item.Status != EventStatus.DRAFT &&
+            (item.Privacy == EventPrivacy.PUBLIC ||
              dbContext.EventParticipants.Any(participant => participant.EventId == item.Id && participant.UserId == recipientUserId) ||
-             dbContext.EventInvitations.Any(invitation => invitation.EventId == item.Id && invitation.InviteeUserId == recipientUserId &&
-                 invitation.Status == Fookbase.Api.Modules.Events.Domain.Enums.EventInvitationStatus.PENDING)), cancellationToken);
+             pendingEventInvites.Any(invite => invite.EventId == item.Id)))
+            .Select(item => item.Id);
+
+        var visibleFriendRequests = QueryVisibleFriendRequestNotifications(recipientUserId);
+        return dbContext.Notifications.AsNoTracking()
+            .Where(notification => notification.RecipientUserId == recipientUserId)
+            .Where(notification => notification.EntityType == NotificationEntityType.FRIEND_REQUEST
+                ? visibleFriendRequests.Any(request => request.Id == notification.Id)
+                : notification.ActorUserId == null || !blockedUserIds.Contains(notification.ActorUserId.Value) ||
+                  notification.EntityType == NotificationEntityType.POST && pagePostIds.Any(id => id == notification.EntityId) ||
+                  notification.EntityType == NotificationEntityType.COMMENT && pageCommentIds.Any(id => id == notification.EntityId))
+            .Where(notification =>
+                (notification.EntityType != NotificationEntityType.POST || visiblePosts.Any(post => post.Id == notification.EntityId)) &&
+                (notification.EntityType != NotificationEntityType.COMMENT || visibleCommentIds.Any(id => id == notification.EntityId)) &&
+                (notification.EntityType != NotificationEntityType.GROUP || visibleGroupIds.Any(id => id == notification.EntityId)) &&
+                (notification.EntityType != NotificationEntityType.GROUP_JOIN_REQUEST || visibleGroupJoinRequestIds.Any(id => id == notification.EntityId)) &&
+                (notification.EntityType != NotificationEntityType.GROUP_INVITE || visibleGroupInviteIds.Any(id => id == notification.EntityId)) &&
+                (notification.EntityType != NotificationEntityType.STORY || visibleStoryIds.Any(id => id == notification.EntityId)) &&
+                (notification.EntityType != NotificationEntityType.PAGE || visiblePageIds.Any(id => id == notification.EntityId)) &&
+                (notification.EntityType != NotificationEntityType.PAGE_ROLE_INVITATION || visiblePageInviteIds.Any(id => id == notification.EntityId)) &&
+                (notification.EntityType != NotificationEntityType.EVENT ||
+                 (notification.Type == NotificationType.EVENT_INVITE
+                     ? visibleEventInviteIds.Any(id => id == notification.EntityId)
+                     : visibleEventIds.Any(id => id == notification.EntityId))));
+    }
 
     internal Task<Dictionary<Guid, Guid>> LoadCommentPostIdsAsync(Guid[] commentIds, CancellationToken cancellationToken) =>
         dbContext.Comments.AsNoTracking()
