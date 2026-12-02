@@ -1,13 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { adsApi } from '../../../api/ads'
+import { adsApi, sidebarAdQueryKey } from '../../../api/ads'
 import { usePreferences } from '../../../preferences'
 
 export default function SidebarAd() {
   const { t } = usePreferences()
   const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null)
   const { data: banner } = useQuery({
-    queryKey: ['ads', 'sidebar'],
+    queryKey: sidebarAdQueryKey,
     queryFn: ({ signal }) => adsApi.getSidebar({ signal }),
     refetchOnWindowFocus: 'always',
   })

@@ -21,12 +21,14 @@ export interface AdProposal extends AdProposalDraft {
   rejectionReason: string | null
 }
 
-interface AdProposalPage {
+export interface AdProposalPage {
   items: AdProposal[]
   offset: number
   limit: number
   total: number
 }
+
+export const sidebarAdQueryKey = ['ads', 'sidebar']
 
 export const adsApi = {
   getSidebar: async (init?: RequestInit) =>
@@ -35,4 +37,6 @@ export const adsApi = {
     apiRequest<AdProposalPage>(`/api/ads/proposals?offset=${offset}`, init),
   submitProposal: (draft: AdProposalDraft) =>
     apiRequest<AdProposal>('/api/ads/proposals', { method: 'POST', body: JSON.stringify(draft) }),
+  updateProposal: (id: string, draft: AdProposalDraft) =>
+    apiRequest<AdProposal>(`/api/ads/proposals/${id}`, { method: 'PUT', body: JSON.stringify(draft) }),
 }
