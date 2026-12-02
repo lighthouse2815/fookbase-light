@@ -63,6 +63,9 @@ services:
       AiChat__RequestTimeoutSeconds: ${AiChat__RequestTimeoutSeconds:-45}
       AiChat__MaximumInputCharacters: ${AiChat__MaximumInputCharacters:-4000}
       AiChat__MaximumHistoryMessages: ${AiChat__MaximumHistoryMessages:-10}
+      RateLimiting__PermitLimit: ${RateLimiting__PermitLimit:-120}
+      RateLimiting__AuthenticatedReadPermitLimit: ${RateLimiting__AuthenticatedReadPermitLimit:-240}
+      RateLimiting__WindowSeconds: ${RateLimiting__WindowSeconds:-60}
       RateLimiting__AiChat__PermitLimit: ${RateLimiting__AiChat__PermitLimit:-10}
       RateLimiting__AiChat__WindowSeconds: ${RateLimiting__AiChat__WindowSeconds:-60}
       Email__Enabled: ${Email__Enabled:-false}

@@ -105,6 +105,7 @@ using Npgsql;
 using StackExchange.Redis;
 using System.Threading.RateLimiting;
 using System.Net;
+using System.Globalization;
 using Volo.Abp.DependencyInjection;
 using Volo.Abp.Domain.Entities;
 using Volo.Abp.Domain.Repositories;
@@ -161,6 +162,7 @@ var forwardedHeadersOptions = builder.Configuration.GetSection(AppForwardedHeade
     .Get<AppForwardedHeadersOptions>() ?? new AppForwardedHeadersOptions();
 forwardedHeadersOptions.Validate(builder.Environment.IsProduction());
 var rateLimitPermitLimit = builder.Configuration.GetValue("RateLimiting:PermitLimit", 120);
+var authenticatedReadPermitLimit = builder.Configuration.GetValue("RateLimiting:AuthenticatedReadPermitLimit", 240);
 var rateLimitWindowSeconds = builder.Configuration.GetValue("RateLimiting:WindowSeconds", 60);
 var authLoginPermitLimit = builder.Configuration.GetValue("RateLimiting:SensitiveAuth:LoginPermitLimit", 10);
 var authRecoveryPermitLimit = builder.Configuration.GetValue("RateLimiting:SensitiveAuth:RecoveryPermitLimit", 5);
@@ -175,6 +177,7 @@ var searchRateLimitWindowSeconds = builder.Configuration.GetValue("RateLimiting:
 var aiChatPermitLimit = builder.Configuration.GetValue("RateLimiting:AiChat:PermitLimit", 10);
 var aiChatRateLimitWindowSeconds = builder.Configuration.GetValue("RateLimiting:AiChat:WindowSeconds", 60);
 if (rateLimitPermitLimit <= 0 ||
+    authenticatedReadPermitLimit <= 0 ||
     rateLimitWindowSeconds <= 0 ||
     authLoginPermitLimit <= 0 ||
     authRecoveryPermitLimit <= 0 ||
@@ -559,20 +562,34 @@ if (allowedOrigins.Length > 0)
         .WithOrigins(allowedOrigins)
         .AllowAnyHeader()
         .AllowAnyMethod()
+        .WithExposedHeaders("Retry-After")
         .AllowCredentials()));
 }
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = (context, _) =>
+    {
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+        {
+            context.HttpContext.Response.Headers.RetryAfter =
+                Math.Max(1, (long)Math.Ceiling(retryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+        }
+
+        return ValueTask.CompletedTask;
+    };
+
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
     {
         var userId = context.User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
-        var partitionKey = string.IsNullOrWhiteSpace(userId)
+        var anonymous = string.IsNullOrWhiteSpace(userId);
+        var authenticatedRead = !anonymous && (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method));
+        var partitionKey = anonymous
             ? $"ip:{context.Connection.RemoteIpAddress}"
-            : $"user:{userId}";
+            : authenticatedRead ? $"user-read:{userId}" : $"user:{userId}";
         return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
         {
-            PermitLimit = rateLimitPermitLimit,
+            PermitLimit = authenticatedRead ? authenticatedReadPermitLimit : rateLimitPermitLimit,
             Window = TimeSpan.FromSeconds(rateLimitWindowSeconds),
             QueueLimit = 0,
             AutoReplenishment = true
