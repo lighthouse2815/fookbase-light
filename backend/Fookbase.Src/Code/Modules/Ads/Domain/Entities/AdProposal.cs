@@ -1,4 +1,7 @@
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
+using System.Security.Cryptography;
+using System.Text.Json;
 using Fookbase.Api.Modules.Ads.Domain.Enums;
 using Fookbase.Api.Modules.Identity.Entities;
 using Fookbase.Api.Modules.Media.Entities;
@@ -44,6 +47,10 @@ public sealed class AdProposal : Entity
     [MaxLength(MaximumRejectionReasonLength)]
     public string? RejectionReason { get; private set; }
 
+    [NotMapped]
+    public string ContentVersion => Convert.ToHexString(SHA256.HashData(
+        JsonSerializer.SerializeToUtf8Bytes(new { Id, SponsorName, AltText, MediaId, TargetUrl })));
+
     private AdProposal() { }
 
     public AdProposal(Guid id, Guid userId, string sponsorName, string altText, Guid mediaId,
@@ -60,6 +67,18 @@ public sealed class AdProposal : Entity
     }
 
     public override object[] GetKeys() => [Id];
+
+    internal void Resubmit(string sponsorName, string altText, Guid mediaId, string targetUrl)
+    {
+        SponsorName = sponsorName;
+        AltText = altText;
+        MediaId = mediaId;
+        TargetUrl = targetUrl;
+        Status = AdProposalStatus.PENDING;
+        ReviewedByUserId = null;
+        ReviewedAtUtc = null;
+        RejectionReason = null;
+    }
 
     public void Review(Guid reviewerUserId, DateTimeOffset reviewedAtUtc, string? rejectionReason)
     {

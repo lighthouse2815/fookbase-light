@@ -31,4 +31,12 @@ public sealed class AdsController(AdBannerService service, AdProposalService pro
             ? Results.Json(result.Value, statusCode: StatusCodes.Status201Created)
             : result.Error!.ToHttpResult();
     }
+
+    [HttpPut("proposals/{id:guid}")]
+    public async Task<IResult> UpdateProposalAsync(Guid id, [FromBody] CreateAdProposalRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await proposals.UpdateAsync(id, User.GetUserId(), request, cancellationToken);
+        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+    }
 }

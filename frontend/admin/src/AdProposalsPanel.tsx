@@ -25,8 +25,7 @@ export default function AdProposalsPanel() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [imageUrl, setImageUrl] = useState<string | null>(null)
-  const [imageError, setImageError] = useState(false)
+  const [image, setImage] = useState<{ contentVersion?: string; url?: string } | null>(null)
   const [previewRevision, setPreviewRevision] = useState(0)
   const [isRejecting, setIsRejecting] = useState(false)
   const [reason, setReason] = useState('')
@@ -36,6 +35,10 @@ export default function AdProposalsPanel() {
   const actionInFlight = useRef(false)
   const dateFormat = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' })
   const selected = page?.items.find((proposal) => proposal.id === selectedId)
+  const previewId = selected?.id
+  const contentVersion = selected?.contentVersion
+  const preview = image?.contentVersion === contentVersion ? image : null
+  const imageError = preview !== null && !preview.url
   const isPublished = banner?.enabled && banner.sourceProposalId === selected?.id
 
   useEffect(() => {
@@ -55,13 +58,13 @@ export default function AdProposalsPanel() {
   }, [status, offset, revision, t])
 
   useEffect(() => {
-    if (!selectedId) return
+    if (!previewId) return
     const request = new AbortController()
-    void adminAdsApi.getImage(selectedId, { signal: request.signal })
-      .then(({ url }) => { if (!request.signal.aborted) setImageUrl(url) })
-      .catch(() => { if (!request.signal.aborted) setImageError(true) })
+    void adminAdsApi.getImage(previewId, contentVersion, { signal: request.signal })
+      .then(({ url }) => { if (!request.signal.aborted) setImage({ contentVersion, url }) })
+      .catch(() => { if (!request.signal.aborted) setImage({ contentVersion }) })
     return () => request.abort()
-  }, [selectedId, previewRevision])
+  }, [previewId, contentVersion, previewRevision])
 
   const reload = () => {
     setLoadError(null)
@@ -71,8 +74,7 @@ export default function AdProposalsPanel() {
 
   const selectProposal = (id: string | null) => {
     setSelectedId(id)
-    setImageUrl(null)
-    setImageError(false)
+    setImage(null)
     setPreviewRevision((current) => current + 1)
     setIsRejecting(false)
     setReason('')
@@ -94,12 +96,12 @@ export default function AdProposalsPanel() {
     setNotice(null)
     try {
       if (decision === 'publish') {
-        setBanner(await adminAdsApi.publish(selected.id))
+        setBanner(await adminAdsApi.publish(selected.id, selected.contentVersion))
         setNotice(t('adPublished'))
       } else {
         const reviewed = decision === 'approve'
-          ? await adminAdsApi.approve(selected.id)
-          : await adminAdsApi.reject(selected.id, reason.trim())
+          ? await adminAdsApi.approve(selected.id, selected.contentVersion)
+          : await adminAdsApi.reject(selected.id, reason.trim(), selected.contentVersion)
         const belongsToFilter = !status || reviewed.status === status
         if (!belongsToFilter) {
           selectProposal(null)
@@ -190,8 +192,9 @@ export default function AdProposalsPanel() {
           <div className="ad-preview-stage">
             {imageError ? <div className="flex flex-wrap items-center justify-center gap-3 text-sm">
               <p role="alert" className="text-danger">{t('unableLoadAdImage')}</p>
-              <button type="button" className={actionClass} onClick={() => selectProposal(selected.id)}>{t('retry')}</button>
-            </div> : imageUrl ? <img src={imageUrl} alt={selected.altText} onError={() => setImageError(true)}
+              <button type="button" className={actionClass} disabled={loading}
+                onClick={() => { selectProposal(selected.id); reload() }}>{t('retry')}</button>
+            </div> : preview?.url ? <img src={preview.url} alt={selected.altText} onError={() => setImage({ contentVersion })}
               className="aspect-[6/5] w-full max-w-[320px] rounded-lg object-contain" />
               : <p role="status" className="text-sm text-text-muted">{t('loadingAdImage')}</p>}
           </div>
@@ -216,7 +219,7 @@ export default function AdProposalsPanel() {
               </div>
             </form>
           ) : <div className="flex flex-wrap gap-2">
-            <button type="button" className={primaryClass} disabled={!imageUrl || imageError || action !== null || loading}
+            <button type="button" className={primaryClass} disabled={!preview?.url || action !== null || loading}
               onClick={() => void decide('approve')}>{t('approveAd')}</button>
             <button type="button" className={actionClass} disabled={action !== null || loading} onClick={() => setIsRejecting(true)}>{t('rejectAd')}</button>
           </div>)}

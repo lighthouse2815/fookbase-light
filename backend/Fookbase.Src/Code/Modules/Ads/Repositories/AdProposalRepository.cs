@@ -13,8 +13,10 @@ public sealed class AdProposalRepository(FookbaseDbContextProvider dbContextProv
     internal Task<AdProposal?> FindReadOnlyAsync(Guid id, CancellationToken cancellationToken) =>
         dbContext.AdProposals.AsNoTracking().SingleOrDefaultAsync(proposal => proposal.Id == id, cancellationToken);
 
-    internal Task<AdProposal?> FindForReviewAsync(Guid id, CancellationToken cancellationToken) =>
-        dbContext.AdProposals.SingleOrDefaultAsync(proposal => proposal.Id == id, cancellationToken);
+    internal Task<AdProposal?> FindForUpdateAsync(Guid id, CancellationToken cancellationToken) =>
+        dbContext.AdProposals
+            .FromSqlInterpolated($"SELECT * FROM \"AdProposals\" WHERE \"Id\" = {id} FOR NO KEY UPDATE")
+            .SingleOrDefaultAsync(cancellationToken);
 
     internal async Task<(List<AdProposal> Items, int Total)> ListAsync(Guid? userId, AdProposalStatus? status,
         int offset, int limit, CancellationToken cancellationToken)

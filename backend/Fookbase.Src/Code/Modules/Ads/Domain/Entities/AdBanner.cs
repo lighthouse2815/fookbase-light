@@ -66,6 +66,13 @@ public sealed class AdBanner : Entity
 
     public override object[] GetKeys() => [Id];
 
+    internal void Disable(Guid actorUserId, DateTimeOffset updatedAtUtc)
+    {
+        Enabled = false;
+        UpdatedByUserId = actorUserId;
+        UpdatedAtUtc = updatedAtUtc;
+    }
+
     public void Update(
         Guid? userId,
         string sponsorName,

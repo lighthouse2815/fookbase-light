@@ -13,6 +13,7 @@ export interface AdProposal {
   createdAtUtc: string
   reviewedAtUtc: string | null
   rejectionReason: string | null
+  contentVersion?: string
 }
 
 interface SidebarBanner {
@@ -23,6 +24,11 @@ interface SidebarBanner {
 
 const basePath = '/api/admin/ads'
 
+function proposalAction(id: string, action: string, contentVersion?: string) {
+  const path = `${basePath}/proposals/${id}/${action}`
+  return contentVersion ? `${path}?${new URLSearchParams({ contentVersion })}` : path
+}
+
 export const adminAdsApi = {
   getSidebar: (init?: RequestInit) => apiRequest<SidebarBanner | undefined>(`${basePath}/sidebar`, init),
   list: (status: AdProposalStatus | '', offset: number, init?: RequestInit) => {
@@ -30,10 +36,12 @@ export const adminAdsApi = {
     if (status) query.set('status', status)
     return apiRequest<PagedResponse<AdProposal>>(`${basePath}/proposals?${query}`, init)
   },
-  getImage: (id: string, init?: RequestInit) => apiRequest<{ url: string }>(`${basePath}/proposals/${id}/image`, init),
-  approve: (id: string) => apiRequest<AdProposal>(`${basePath}/proposals/${id}/approve`, { method: 'POST' }),
-  reject: (id: string, reason: string) => apiRequest<AdProposal>(`${basePath}/proposals/${id}/reject`, {
-    method: 'POST', body: JSON.stringify({ reason }),
-  }),
-  publish: (id: string) => apiRequest<SidebarBanner>(`${basePath}/proposals/${id}/publish`, { method: 'PUT' }),
+  getImage: (id: string, contentVersion?: string, init?: RequestInit) =>
+    apiRequest<{ url: string }>(proposalAction(id, 'image', contentVersion), init),
+  approve: (id: string, contentVersion?: string) =>
+    apiRequest<AdProposal>(proposalAction(id, 'approve', contentVersion), { method: 'POST' }),
+  reject: (id: string, reason: string, contentVersion?: string) =>
+    apiRequest<AdProposal>(proposalAction(id, 'reject', contentVersion), { method: 'POST', body: JSON.stringify({ reason }) }),
+  publish: (id: string, contentVersion?: string) =>
+    apiRequest<SidebarBanner>(proposalAction(id, 'publish', contentVersion), { method: 'PUT' }),
 }

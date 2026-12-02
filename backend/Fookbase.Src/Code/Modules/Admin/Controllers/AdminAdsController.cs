@@ -40,34 +40,37 @@ public sealed class AdminAdsController(AdBannerService service, AdProposalServic
         Results.Ok(await proposals.ListForReviewAsync(status, page, cancellationToken));
 
     [HttpGet("proposals/{id:guid}/image")]
-    public async Task<IResult> GetProposalImageAsync(Guid id, CancellationToken cancellationToken)
+    public async Task<IResult> GetProposalImageAsync(Guid id, [FromQuery] string? contentVersion,
+        CancellationToken cancellationToken)
     {
-        var result = await proposals.GetPreviewAsync(id, cancellationToken);
+        var result = await proposals.GetPreviewAsync(id, cancellationToken, contentVersion);
         return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
     }
 
     [HttpPost("proposals/{id:guid}/approve")]
     [AdminAudit]
-    public async Task<IResult> ApproveProposalAsync(Guid id, CancellationToken cancellationToken)
+    public async Task<IResult> ApproveProposalAsync(Guid id, [FromQuery] string? contentVersion,
+        CancellationToken cancellationToken)
     {
-        var result = await proposals.ApproveAsync(id, User.GetUserId(), cancellationToken);
+        var result = await proposals.ApproveAsync(id, User.GetUserId(), cancellationToken, contentVersion);
         return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
     }
 
     [HttpPost("proposals/{id:guid}/reject")]
     [AdminAudit]
     public async Task<IResult> RejectProposalAsync(Guid id, [FromBody] RejectAdProposalRequest request,
-        CancellationToken cancellationToken)
+        [FromQuery] string? contentVersion, CancellationToken cancellationToken)
     {
-        var result = await proposals.RejectAsync(id, User.GetUserId(), request, cancellationToken);
+        var result = await proposals.RejectAsync(id, User.GetUserId(), request, cancellationToken, contentVersion);
         return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
     }
 
     [HttpPut("proposals/{id:guid}/publish")]
     [AdminAudit]
-    public async Task<IResult> PublishProposalAsync(Guid id, CancellationToken cancellationToken)
+    public async Task<IResult> PublishProposalAsync(Guid id, [FromQuery] string? contentVersion,
+        CancellationToken cancellationToken)
     {
-        var result = await proposals.PublishAsync(id, User.GetUserId(), cancellationToken);
+        var result = await proposals.PublishAsync(id, User.GetUserId(), cancellationToken, contentVersion);
         return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
     }
 }

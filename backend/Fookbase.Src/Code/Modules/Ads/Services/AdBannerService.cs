@@ -33,9 +33,18 @@ public sealed class AdBannerService(
     public Task<AdBannerSettingsResponse?> GetSettingsAsync(CancellationToken cancellationToken = default) =>
         repository.FindSidebarSettingsAsync(cancellationToken);
 
-    public Task<ApplicationResult<AdBannerSettingsResponse>> UpdateSidebarAsync(
-        Guid actorUserId, UpdateAdBannerRequest request, CancellationToken cancellationToken = default) =>
-        SaveSidebarAsync(actorUserId, actorUserId, request, null, cancellationToken);
+    public async Task<ApplicationResult<AdBannerSettingsResponse>> UpdateSidebarAsync(
+        Guid actorUserId, UpdateAdBannerRequest request, CancellationToken cancellationToken = default)
+    {
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        var result = await SaveSidebarAsync(actorUserId, actorUserId, request, null, cancellationToken);
+        if (result.Succeeded)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        return result;
+    }
 
     internal Task<ApplicationResult<AdBannerSettingsResponse>> PublishProposalAsync(
         Guid actorUserId, AdProposal proposal, CancellationToken cancellationToken) =>
@@ -43,10 +52,16 @@ public sealed class AdBannerService(
             proposal.UserId, proposal.SponsorName, proposal.AltText, proposal.MediaId, proposal.TargetUrl, true),
             proposal.Id, cancellationToken);
 
+    internal async Task<AdBanner?> FindPublishedBannerForUpdateAsync(Guid proposalId, CancellationToken cancellationToken)
+    {
+        await repository.LockSidebarAsync(cancellationToken);
+        var banner = await repository.FindSidebarForUpdateAsync(cancellationToken);
+        return banner is { Enabled: true } && banner.SourceProposalId == proposalId ? banner : null;
+    }
+
     private async Task<ApplicationResult<AdBannerSettingsResponse>> SaveSidebarAsync(Guid actorUserId, Guid mediaOwnerUserId,
         UpdateAdBannerRequest request, Guid? sourceProposalId, CancellationToken cancellationToken)
     {
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         await repository.LockSidebarAsync(cancellationToken);
         var banner = await repository.FindSidebarForUpdateAsync(cancellationToken);
 
@@ -85,7 +100,6 @@ public sealed class AdBannerService(
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
         return ApplicationResult<AdBannerSettingsResponse>.Success(AdsMapper.ToSettingsResponse(banner));
     }
 

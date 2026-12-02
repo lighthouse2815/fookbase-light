@@ -10,7 +10,8 @@ public sealed record AdProposalResponse(
     string Status,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset? ReviewedAtUtc,
-    string? RejectionReason);
+    string? RejectionReason,
+    string ContentVersion);
 
 public sealed record AdProposalPageResponse(
     IReadOnlyList<AdProposalResponse> Items,
