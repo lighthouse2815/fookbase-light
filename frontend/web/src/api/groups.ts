@@ -132,11 +132,6 @@ export const groupsApi = {
       method: 'POST',
       ...jsonBody({ title, description, sortOrder }),
     }),
-  updateRule: (groupId: string, ruleId: string, title: string, description: string, sortOrder: number) =>
-    apiRequest<GroupRule>(`/api/groups/${groupId}/rules/${ruleId}`, {
-      method: 'PATCH',
-      ...jsonBody({ title, description, sortOrder }),
-    }),
   deleteRule: (groupId: string, ruleId: string) =>
     apiRequest<void>(`/api/groups/${groupId}/rules/${ruleId}`, { method: 'DELETE' }),
   getPosts: (groupId: string, cursor?: string) =>

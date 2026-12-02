@@ -57,15 +57,10 @@ export const authApi = {
   verifyTwoFactor: (challenge: string, code: string) => apiRequest<AuthenticationResponse>('/api/auth/2fa/verify', {
     method: 'POST', ...jsonBody({ challenge, code }),
   }),
-  refresh: (refreshToken?: string) => apiRequest<AuthenticationResponse>('/api/auth/refresh', {
-    method: 'POST',
-    ...jsonBody(refreshToken ? { refreshToken } : {}),
-  }),
   logout: (refreshToken?: string) => apiRequest<void>('/api/auth/logout', {
     method: 'POST',
     ...jsonBody(refreshToken ? { refreshToken } : {}),
   }),
-  getCurrentUser: () => apiRequest<AuthenticatedUser>('/api/auth/me'),
   getSecurity: (signal: AbortSignal) => apiRequest<SecurityState>('/api/auth/security', { signal }),
   getSessions: (signal: AbortSignal) => apiRequest<AuthSessionInfo[]>('/api/auth/sessions', { signal }),
   revokeSession: (id: string) => apiRequest<void>(`/api/auth/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),

@@ -41,8 +41,6 @@ export interface IncomingMessage {
 }
 
 export const messagesApi = {
-  getOrCreateConversation: (userId: string) =>
-    apiRequest<Conversation>(`/api/messages/conversations/${userId}`, { method: 'POST' }),
   getConversations: (limit = 30, before?: string) =>
     apiRequest<PagedResponse<Conversation>>(
       `/api/messages/conversations?${new URLSearchParams({ limit: String(limit), ...(before ? { before } : {}) })}`,

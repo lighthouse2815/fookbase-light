@@ -41,7 +41,6 @@ export const mediaApi = {
   complete: (mediaId: string) =>
     apiRequest<Media>(`/api/media/${mediaId}/complete`, { method: 'POST' }),
   getMetadata: (mediaId: string) => apiRequest<Media>(`/api/media/${mediaId}`),
-  delete: (mediaId: string) => apiRequest<void>(`/api/media/${mediaId}`, { method: 'DELETE' }),
   uploadFile: async (file: File, onProgress?: (progress: number) => void) => {
     const completed = await mediaApi.uploadFileWithMetadata(file, onProgress)
     return completed.id

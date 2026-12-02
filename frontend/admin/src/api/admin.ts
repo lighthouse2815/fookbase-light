@@ -144,10 +144,6 @@ export const adminApi = {
     const params = cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''
     return apiRequest<ModerationHistoryPage>(`/api/admin/users/${encodeURIComponent(userId)}/moderation-history${params}`, { signal })
   },
-  updateUserStatus: (userId: string, isActive: boolean) => apiRequest<AdminUser>(`/api/admin/users/${userId}/status`, {
-    method: 'PATCH',
-    ...jsonBody({ isActive }),
-  }),
   getReports: (status?: ReportStatus, offset = 0, limit = 20, signal?: AbortSignal) => {
     const params = new URLSearchParams({ offset: String(offset), limit: String(limit) })
     if (status) params.set('status', status)
@@ -159,11 +155,6 @@ export const adminApi = {
     if (cursor) params.set('cursor', cursor)
     return apiRequest<ModerationQueuePage>(`/api/admin/reports?${params}`, { signal })
   },
-  updateReportStatus: (reportId: string, status: Exclude<ReportStatus, 'pending'>) => apiRequest<ModerationReport>(`/api/admin/reports/${reportId}/status`, {
-    method: 'PATCH',
-    ...jsonBody({ status }),
-  }),
-  deletePost: (postId: string) => apiRequest<void>(`/api/admin/posts/${postId}`, { method: 'DELETE' }),
   getReport: (reportId: string, signal?: AbortSignal) => apiRequest<ReportDetail>(`/api/admin/reports/${reportId}`, { signal }),
   restrictReportedCommunity: (reportId: string, reason: string) =>
     apiRequest<ModerationAction>(`/api/admin/reports/${reportId}/restrict-community`, {

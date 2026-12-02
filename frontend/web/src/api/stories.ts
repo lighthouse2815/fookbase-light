@@ -70,7 +70,6 @@ export const storiesApi = {
       method: 'POST',
       body: JSON.stringify({ mediaId, caption: caption || null, privacy }),
     }),
-  remove: (storyId: string) => apiRequest<void>(`/api/stories/${storyId}`, { method: 'DELETE' }),
   markViewed: (storyId: string) => apiRequest<void>(`/api/stories/${storyId}/view`, { method: 'POST' }),
   viewers: (storyId: string, cursor?: string) => {
     const query = new URLSearchParams({ limit: '30' })

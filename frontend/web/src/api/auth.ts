@@ -115,18 +115,12 @@ export const authApi = {
       method: 'POST',
       ...jsonBody(credentials),
     }),
-  refresh: (refreshToken?: string) =>
-    apiRequest<AuthenticationResponse>('/api/auth/refresh', {
-      method: 'POST',
-      ...jsonBody(refreshToken ? { refreshToken } : {}),
-    }),
   verifyTwoFactor: (challenge: string, code: string) => apiRequest<AuthenticationResponse>('/api/auth/2fa/verify', { method: 'POST', ...jsonBody({ challenge, code }) }),
   logout: (refreshToken?: string) =>
     apiRequest<void>('/api/auth/logout', {
       method: 'POST',
       ...jsonBody(refreshToken ? { refreshToken } : {}),
     }),
-  getCurrentUser: () => apiRequest<AuthenticatedUser>('/api/auth/me'),
   requestPasswordReset: (identifier: string) =>
     apiRequest<void>('/api/auth/password/forgot', {
       method: 'POST',
@@ -156,5 +150,4 @@ export const authApi = {
   setupTwoFactor: () => apiRequest<TwoFactorSetup>('/api/auth/2fa/setup', { method: 'POST' }),
   enableTwoFactor: (code: string) => apiRequest<RecoveryCodes>('/api/auth/2fa/enable', { method: 'POST', ...jsonBody({ code }) }),
   regenerateRecoveryCodes: () => apiRequest<RecoveryCodes>('/api/auth/2fa/recovery-codes/regenerate', { method: 'POST' }),
-  disableTwoFactor: (currentPassword: string) => apiRequest<void>('/api/auth/2fa/disable', { method: 'POST', ...jsonBody({ currentPassword }) }),
 }

@@ -1,5 +1,5 @@
 import { apiRequest } from './client'
-import type { Comment, Post } from './posts'
+import type { Post } from './posts'
 import type { MediaReadUrl } from './media'
 
 export interface ReelAuthor {
@@ -62,6 +62,4 @@ export const reelsApi = {
       method: 'POST',
       body: JSON.stringify({ watchDurationMs, completed, replayed }),
     }),
-  getComments: (reelId: string) =>
-    apiRequest<{ items: Comment[] }>(`/api/posts/${reelId}/comments?offset=0&limit=100`),
 }
