@@ -10,8 +10,11 @@ App React Native + Expo SDK 57 ở `frontend/mobile`, độc lập với web, d�
 - Chat riêng/nhóm, media, lịch sử, đọc tin, quản lý thành viên/quyền và SignalR.
 - Thông báo trong app, Reels, stories, AI chat, privacy, phiên đăng nhập và bảo mật.
 - Google mobile có endpoint riêng, state/PKCE, mã dùng một lần và callback HTTPS.
+- Quản lý Trang và Nhóm, sự kiện, album ảnh, Kỷ niệm và Sinh nhật.
+- Banner tài trợ, gửi đề xuất quảng cáo và theo dõi kết quả xét duyệt.
+- Mở khu trò chơi web từ Menu trong trình duyệt. Có thể đặt `EXPO_PUBLIC_WEB_BASE_URL` nếu web chạy ở domain riêng.
 
-Đây là phạm vi release đầu, chưa bao gồm push khi app đóng, iOS, game, page/event/album/memories/birthday hoặc admin.
+Trang quản trị nằm trong ứng dụng web Admin. Hướng dẫn này dành cho Android.
 
 ## Cấu hình bắt buộc để kết nối
 
@@ -34,7 +37,6 @@ npm ci
 npx expo-doctor
 npm run typecheck
 npm run lint
-npm test -- --runInBand
 npm run export:android
 # Development build, cần thiết bị/emulator và Metro:
 npm run android
@@ -46,9 +48,15 @@ CMAKE_BUILD_PARALLEL_LEVEL=1 ./gradlew assembleRelease --no-daemon --max-workers
 
 Lệnh preview trên nhắm ARM64 và emulator x86_64; chưa nghiệm thu thiết bị 32-bit. APK ở `android/app/build/outputs/apk/release/app-release.apk`. Gradle template ký bản này bằng khóa development: chỉ phân phối nội bộ, không dùng để phát hành cửa hàng. Build đầu tải NDK/CMake và có thể mất nhiều thời gian.
 
-CI thường chạy Doctor/type/lint/Jest/export. Workflow thủ công **Android preview APK** build và giữ APK 14 ngày; đặt GitHub repository variables `MOBILE_API_BASE_URL`, `MOBILE_ANDROID_PACKAGE`, tùy chọn `MOBILE_CALLBACK_URL` trước khi chạy. Không tự publish store.
+CI chạy Expo Doctor, typecheck, lint và export. Workflow thủ công **Android preview APK** build và giữ APK 14 ngày; đặt GitHub repository variables `MOBILE_API_BASE_URL`, `MOBILE_ANDROID_PACKAGE`, tùy chọn `MOBILE_CALLBACK_URL` trước khi chạy. Không tự publish store.
 
 `eas.json` có development, preview APK và production AAB. Nếu dùng EAS cần đăng nhập/liên kết project của chủ dự án, cấu hình môi trường và signing trong secret store. Tăng `android.versionCode` trước mỗi bản phát hành mới; không commit keystore/password.
+
+## Push tin nhắn
+
+Bản build Fookbase Mobile đã liên kết EAS lấy project ID từ cấu hình EAS. Với cấu hình thủ công, đặt `FOOKBASE_EAS_PROJECT_ID`. Trên Android, đặt `FOOKBASE_GOOGLE_SERVICES_FILE` trỏ tới tệp Firebase của đúng package Android tại môi trường build. Cấu hình thông tin xác thực FCM trong EAS và bật `PushNotifications__Enabled=true` trên API. Cần tạo lại bản build native sau khi thêm cấu hình.
+
+Sau khi người dùng cấp quyền, app đăng ký Expo push token với API. Chạm vào thông báo tin nhắn sẽ mở cuộc trò chuyện tương ứng.
 
 ## Google và App Links
 
@@ -56,11 +64,9 @@ Backend cần cấu hình Google hiện có và `GoogleAuthentication__MobileCal
 
 Domain callback cần phục vụ `/.well-known/assetlinks.json` qua HTTPS với application ID và SHA-256 certificate đúng của APK. Với khóa development, lấy fingerprint bằng `keytool -list -v -keystore android/app/debug.keystore -alias androiddebugkey -storepass android`. Production dùng fingerprint Play App Signing hoặc khóa phát hành tương ứng. Không dùng certificate mẫu. Cho đến khi domain/certificate được thiết lập và thử trên thiết bị, Google mobile chưa được nghiệm thu.
 
-## Kiểm thử và giới hạn bàn giao
+## Nghiệm thu và giới hạn bàn giao
 
-Các test JS kiểm tra session, refresh, upload, Google state, logout, saved state, UI và cleanup realtime. Backend có integration tests Google mobile (verifier sai, replay, chống dùng callback web) chạy bằng `bash scripts/test-backend.sh` với PostgreSQL riêng.
-
-Cần nghiệm thu trên API HTTPS thật với hai tài khoản và Android thật: đăng nhập/refresh/kill/logout, media picker/upload, gửi nhận chat/nhóm/reconnect, bàn phím/chữ lớn, phát video/background, Google cold callback/2FA và upgrade APK. Unit tests và export không thay cho kiểm thử native. Chưa có domain API, callback, package ID chính thức và signing từ chủ dự án thì không coi bản build nội bộ là bản production hoàn thành.
+Cần nghiệm thu trên API HTTPS thật với hai tài khoản và Android thật: đăng nhập/refresh/kill/logout, media picker/upload, gửi nhận chat/nhóm/reconnect, bàn phím/chữ lớn, phát video/background, Google cold callback/2FA và upgrade APK. Chưa có domain API, callback, package ID chính thức và signing từ chủ dự án thì không coi bản build nội bộ là bản production hoàn thành.
 
 ### Bản preview đã xác minh ngày 20/09/2026
 

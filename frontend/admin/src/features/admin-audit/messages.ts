@@ -1,0 +1,28 @@
+export const adminAuditMessages = {
+  en: {
+    auditLog: 'Audit log', auditLogDescription: 'Review who changed what, when, and how the request ended.',
+    auditTime: 'Time', auditAction: 'Action', auditOutcome: 'Result', auditSearch: 'Search the log',
+    auditSearchHint: 'Admin username, action, target ID or request ID', auditRequestDetails: 'Request details',
+    auditLoading: 'Loading audit log…', auditLoadFailed: 'Unable to load the audit log.', auditEmpty: 'No matching entries.',
+    auditSucceeded: 'Succeeded', auditFailed: 'Failed', auditPending: 'Result pending',
+    auditTargetReport: 'Report', auditTargetSession: 'Sign-in session',
+    auditTargetAdProposal: 'Ad proposal', auditTargetBanner: 'Ad banner', auditTargetSystem: 'System',
+    auditUpdateUser: 'Updated account status', auditUpdateReport: 'Updated report status',
+    auditRemoveReportedContent: 'Removed reported content', auditRestrictCommunity: 'Restricted a reported community',
+    auditCommunityRestriction: 'Changed a community restriction', auditUpdateBanner: 'Updated the ad banner',
+    auditApproveAd: 'Approved an ad proposal', auditRejectAd: 'Rejected an ad proposal', auditPublishAd: 'Published an ad banner',
+  },
+  vi: {
+    auditLog: 'Nhật ký quản trị', auditLogDescription: 'Xem ai đã thao tác, thời điểm thực hiện, đối tượng và kết quả.',
+    auditTime: 'Thời gian', auditAction: 'Thao tác', auditOutcome: 'Kết quả', auditSearch: 'Tìm trong nhật ký',
+    auditSearchHint: 'Tên Admin, thao tác, mã đối tượng hoặc mã yêu cầu', auditRequestDetails: 'Chi tiết yêu cầu',
+    auditLoading: 'Đang tải nhật ký…', auditLoadFailed: 'Không thể tải nhật ký quản trị.', auditEmpty: 'Không có bản ghi phù hợp.',
+    auditSucceeded: 'Thành công', auditFailed: 'Thất bại', auditPending: 'Chưa có kết quả',
+    auditTargetReport: 'Báo cáo', auditTargetSession: 'Phiên đăng nhập',
+    auditTargetAdProposal: 'Đề xuất quảng cáo', auditTargetBanner: 'Banner quảng cáo', auditTargetSystem: 'Hệ thống',
+    auditUpdateUser: 'Cập nhật trạng thái tài khoản', auditUpdateReport: 'Cập nhật trạng thái báo cáo',
+    auditRemoveReportedContent: 'Gỡ nội dung bị báo cáo', auditRestrictCommunity: 'Hạn chế cộng đồng bị báo cáo',
+    auditCommunityRestriction: 'Thay đổi hạn chế cộng đồng', auditUpdateBanner: 'Cập nhật banner quảng cáo',
+    auditApproveAd: 'Duyệt đề xuất quảng cáo', auditRejectAd: 'Từ chối đề xuất quảng cáo', auditPublishAd: 'Đăng banner quảng cáo',
+  },
+} as const

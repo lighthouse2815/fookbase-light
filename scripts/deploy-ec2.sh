@@ -3,66 +3,91 @@ set -Eeuo pipefail
 
 app_dir="${APP_DIR:-/srv/fookbase-light}"
 env_file="${ENV_FILE:-$app_dir/.env.production}"
-compose_files=(
-  -f "$app_dir/compose.yml"
-  -f "$app_dir/compose.prod.yml"
-  -f "$app_dir/compose.ec2.yml"
-)
-
-if [[ ! -r "$env_file" ]]; then
-  echo "Missing production environment file: $env_file" >&2
-  exit 1
-fi
+image="${FOOKBASE_API_IMAGE:-ghcr.io/lighthouse2815/fookbase-light-api:main}"
+health_url="${FOOKBASE_HEALTH_URL:-https://13-236-68-164.sslip.io/health/ready}"
+production_image=fookbase-light-api:production
+previous_image=fookbase-light-api:previous
 
 cd "$app_dir"
+exec 9>"$app_dir/.deploy.lock"
+flock -n 9 || exit 0
 
 compose() {
-  sudo docker compose --env-file "$env_file" "${compose_files[@]}" "$@"
+  docker compose --env-file "$env_file" -f compose.yml -f compose.prod.yml -f compose.ec2.yml "$@"
 }
 
 compose config --quiet
-
-if sudo docker image inspect fookbase-light-api:production >/dev/null 2>&1; then
-  sudo docker tag fookbase-light-api:production fookbase-light-api:previous
+docker pull "$image"
+candidate=$(docker image inspect "$image" --format '{{.Id}}')
+running=$(compose ps -q api)
+if [[ -n "$running" && $(docker inspect "$running" --format '{{.Image}}') == "$candidate" ]]; then
+  exit 0
 fi
 
-# Untagged images pin old build-cache layers on the small EC2 root disk.
-sudo docker image prune --force
-sudo docker buildx prune --all --force --max-used-space 1GB
+files=$(mktemp -d)
+container=
+cleanup() {
+  if [[ -n "$container" ]]; then
+    docker rm "$container" >/dev/null
+  fi
+  rm -f -- "$files/migrations.sql" "$files/migration-ids.txt" "$files/applied-ids.txt"
+  rmdir "$files"
+}
+trap cleanup EXIT
+container=$(docker create "$candidate")
+docker cp "$container:/app/deploy/migrations.sql" "$files/migrations.sql"
+docker cp "$container:/app/deploy/migration-ids.txt" "$files/migration-ids.txt"
+test -s "$files/migrations.sql"
+test -s "$files/migration-ids.txt"
 
-sudo docker build -t fookbase-light-api:production -f backend/Fookbase.Src/Dockerfile .
+database=$(compose config --format json | python3 -c   'import json,sys; print(json.load(sys.stdin)["services"]["postgres"]["environment"]["POSTGRES_DB"])')
+[[ "$database" =~ ^[a-zA-Z0-9_]+$ ]]
 
-set -a
-# shellcheck disable=SC1090
-source "$env_file"
-set +a
+postgres() {
+  compose exec -T postgres sh -c 'database="$1"; shift; exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$database" "$@"' sh "$database" "$@"
+}
 
-database_connection="Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
-migration_env_file="$(mktemp)"
-trap 'shred -u -- "$migration_env_file"' EXIT
-umask 077
-printf '%s\n' "ConnectionStrings__FookbaseDatabase=$database_connection" > "$migration_env_file"
+postgres -Atc 'SELECT "MigrationId" FROM "__EFMigrationsHistory" ORDER BY 1' > "$files/applied-ids.txt"
+while IFS= read -r applied; do
+  if ! grep -Fxq -- "$applied" "$files/migration-ids.txt"; then
+    echo "Image does not contain applied migration $applied. Deployment stopped." >&2
+    exit 1
+  fi
+done < "$files/applied-ids.txt"
 
-sudo docker run --rm --network fookbase-light_default --env-file "$migration_env_file" \
-  -v "$app_dir:/workspace" -w /workspace mcr.microsoft.com/dotnet/sdk:10.0 \
-  sh -lc 'dotnet tool restore && dotnet restore backend/Fookbase.Src/Fookbase.Api.csproj && dotnet tool run dotnet-ef database update --project backend/Fookbase.Src --startup-project backend/Fookbase.Src'
+if [[ -n $(comm -23 "$files/migration-ids.txt" "$files/applied-ids.txt") ]]; then
+  umask 077
+  install -d -m 700 "$app_dir/private"
+  backup=$(mktemp "$app_dir/private/before-migration.XXXXXXXX.dump")
+  compose exec -T postgres sh -c 'exec pg_dump -Fc -U "$POSTGRES_USER" -d "$1"' sh "$database" > "$backup"
+  postgres -q < "$files/migrations.sql"
+fi
 
-compose up -d --no-deps --force-recreate api
+if docker image inspect "$production_image" >/dev/null 2>&1; then
+  docker tag "$production_image" "$previous_image"
+fi
 
-host="${AllowedHosts%%[;,]*}"
-if [[ -z "$host" ]]; then
-  echo "AllowedHosts must contain the public host used for the health check." >&2
+rollback() {
+  if docker image inspect "$previous_image" >/dev/null 2>&1; then
+    docker tag "$previous_image" "$production_image"
+    compose up -d --no-build --no-deps --force-recreate api
+  fi
+}
+
+docker tag "$candidate" "$production_image"
+if ! compose up -d --no-build --no-deps --force-recreate api; then
+  rollback
   exit 1
 fi
 
 for attempt in $(seq 1 30); do
-  if curl --fail --silent --show-error --header "Host: $host" http://127.0.0.1:5000/health/ready >/dev/null; then
-    echo "Deployment is ready."
+  if curl -fsS --max-time 5 "$health_url" >/dev/null; then
+    echo "API is ready on $candidate."
     exit 0
   fi
-
   sleep 2
 done
 
-echo "API did not become ready after deployment." >&2
+echo "API did not become ready. Reverting the image." >&2
+rollback
 exit 1

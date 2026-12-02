@@ -1,5 +1,5 @@
+using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
-using System.ComponentModel.DataAnnotations.Schema;
 using Fookbase.Api.Modules.Media.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -8,8 +8,22 @@ namespace Fookbase.Api.Modules.Photos.Entities;
 [PrimaryKey(nameof(AlbumId), nameof(MediaId))]
 [Index(nameof(AlbumId), nameof(SortOrder), nameof(MediaId))]
 [Index(nameof(MediaId))]
-public sealed class AlbumMedia
+public sealed class AlbumMedia : Entity
 {
+    public Guid AlbumId { get; private set; }
+
+    public PhotoAlbum Album { get; private set; } = null!;
+
+    public Guid MediaId { get; private set; }
+
+    [DeleteBehavior(DeleteBehavior.Restrict)]
+    public MediaAsset Media { get; private set; } = null!;
+
+    [MaxLength(1_000)]
+    public string? Caption { get; private set; }
+    public long SortOrder { get; private set; }
+    public DateTimeOffset AddedAtUtc { get; private set; }
+
     private AlbumMedia()
     {
     }
@@ -22,21 +36,7 @@ public sealed class AlbumMedia
         AddedAtUtc = addedAtUtc;
     }
 
-    public Guid AlbumId { get; private set; }
-
-    [InverseProperty(nameof(PhotoAlbum.MediaItems))]
-    [DeleteBehavior(DeleteBehavior.Cascade)]
-    public PhotoAlbum Album { get; private set; } = null!;
-
-    public Guid MediaId { get; private set; }
-
-    [DeleteBehavior(DeleteBehavior.Restrict)]
-    public MediaAsset Media { get; private set; } = null!;
-
-    [MaxLength(1_000)]
-    public string? Caption { get; private set; }
-    public long SortOrder { get; private set; }
-    public DateTimeOffset AddedAtUtc { get; private set; }
+    public override object[] GetKeys() => [AlbumId, MediaId];
 
     public void UpdateCaption(string? caption)
     {

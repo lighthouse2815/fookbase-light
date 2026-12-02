@@ -10,5 +10,9 @@ public enum ModerationActionType
     SUSPEND_USER,
     DISABLE_USER,
     UNSUSPEND_USER,
-    ENABLE_USER
+    ENABLE_USER,
+    HIDE_PAGE,
+    RESTORE_PAGE,
+    LOCK_GROUP,
+    UNLOCK_GROUP
 }

@@ -13,7 +13,13 @@ namespace Fookbase.Api.Modules.Groups.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/groups")]
-public sealed class GroupsController(GroupsService service, MediaService mediaService) : ControllerBase
+public sealed class GroupsController(
+    GroupsService groups,
+    GroupMembershipService membership,
+    GroupInvitationsService invitations,
+    GroupPostsService posts,
+    GroupRulesService rules,
+    MediaReadService mediaRead) : ControllerBase
 {
     [HttpPost]
     public async Task<IActionResult> CreateAsync(
@@ -25,7 +31,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
             return Unauthorized();
         }
 
-        var result = await service.CreateAsync(actorUserId, request, cancellationToken);
+        var result = await groups.CreateAsync(actorUserId, request, cancellationToken);
         return result.Succeeded
             ? Created($"/api/groups/{result.Value!.Id}", result.Value)
             : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
@@ -37,7 +43,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
         Guid groupId,
         CancellationToken cancellationToken)
     {
-        var result = await service.GetAsync(groupId, TryGetViewerUserId(User), cancellationToken);
+        var result = await groups.GetAsync(groupId, TryGetViewerUserId(User), cancellationToken);
         return result.Succeeded ? Ok(result.Value) : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
     }
 
@@ -51,7 +57,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
             return Unauthorized();
         }
 
-        var result = await service.GetMineAsync(actorUserId, request.Cursor, request.Limit, cancellationToken);
+        var result = await groups.GetMineAsync(actorUserId, request.Cursor, request.Limit, cancellationToken);
         return result.Succeeded ? Ok(result.Value) : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
     }
 
@@ -62,7 +68,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
         CancellationToken cancellationToken,
         string? query = null)
     {
-        var result = await service.DiscoverAsync(query, request.Cursor, request.Limit, cancellationToken);
+        var result = await groups.DiscoverAsync(query, request.Cursor, request.Limit, cancellationToken);
         return result.Succeeded ? Ok(result.Value) : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
     }
 
@@ -76,7 +82,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
             return Unauthorized();
         }
 
-        var result = await service.GetFeedAsync(actorUserId, request.Cursor, request.Limit, cancellationToken);
+        var result = await posts.GetFeedAsync(actorUserId, request.Cursor, request.Limit, cancellationToken);
         return result.Succeeded ? Ok(result.Value) : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
     }
 
@@ -90,7 +96,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
             return Unauthorized();
         }
 
-        var result = await service.GetMyInvitesAsync(actorUserId, request.Cursor, request.Limit, cancellationToken);
+        var result = await invitations.GetMyInvitesAsync(actorUserId, request.Cursor, request.Limit, cancellationToken);
         return result.Succeeded ? Ok(result.Value) : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
     }
 
@@ -100,7 +106,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
         Guid groupId,
         CancellationToken cancellationToken)
     {
-        var mediaId = await service.GetCoverMediaIdAsync(
+        var mediaId = await groups.GetCoverMediaIdAsync(
             groupId,
             TryGetViewerUserId(User),
             cancellationToken);
@@ -109,7 +115,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
             return new ObjectResult(mediaId.Error!.ToProblemDetails()) { StatusCode = mediaId.Error!.ToStatusCode() };
         }
 
-        var readUrl = await mediaService.CreateReadUrlAsync(mediaId.Value!, cancellationToken);
+        var readUrl = await mediaRead.CreateReadUrlAsync(mediaId.Value!, cancellationToken);
         return readUrl.Succeeded ? Redirect(readUrl.Value!.Url) : NotFound();
     }
 
@@ -123,13 +129,13 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
             return Unauthorized();
         }
 
-        var mediaId = await service.GetCoverMediaIdAsync(groupId, actorUserId, cancellationToken);
+        var mediaId = await groups.GetCoverMediaIdAsync(groupId, actorUserId, cancellationToken);
         if (!mediaId.Succeeded)
         {
             return new ObjectResult(mediaId.Error!.ToProblemDetails()) { StatusCode = mediaId.Error!.ToStatusCode() };
         }
 
-        var readUrl = await mediaService.CreateReadUrlAsync(mediaId.Value!, cancellationToken);
+        var readUrl = await mediaRead.CreateReadUrlAsync(mediaId.Value!, cancellationToken);
         return readUrl.Succeeded ? Ok(readUrl.Value) : NotFound();
     }
 
@@ -144,7 +150,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
             return Unauthorized();
         }
 
-        var result = await service.UpdateAsync(actorUserId, groupId, request, cancellationToken);
+        var result = await groups.UpdateAsync(actorUserId, groupId, request, cancellationToken);
         return result.Succeeded ? Ok(result.Value) : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
     }
 
@@ -152,7 +158,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
     public async Task<IActionResult> DeleteAsync(
         Guid groupId,
         CancellationToken cancellationToken) =>
-        await ExecuteAsync(actorUserId => service.DeleteAsync(actorUserId, groupId, cancellationToken));
+        await ExecuteAsync(actorUserId => groups.DeleteAsync(actorUserId, groupId, cancellationToken));
 
     [HttpPost("{groupId:guid}/join")]
     public async Task<IActionResult> JoinAsync(
@@ -164,7 +170,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
             return Unauthorized();
         }
 
-        var result = await service.JoinAsync(actorUserId, groupId, cancellationToken);
+        var result = await membership.JoinAsync(actorUserId, groupId, cancellationToken);
         if (!result.Succeeded)
         {
             return new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
@@ -177,7 +183,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
     public async Task<IActionResult> LeaveAsync(
         Guid groupId,
         CancellationToken cancellationToken) =>
-        await ExecuteAsync(actorUserId => service.LeaveAsync(actorUserId, groupId, cancellationToken));
+        await ExecuteAsync(actorUserId => membership.LeaveAsync(actorUserId, groupId, cancellationToken));
 
     [AllowAnonymous]
     [HttpGet("{groupId:guid}/members")]
@@ -186,7 +192,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
         [FromQuery] GroupPageRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await service.GetMembersAsync(
+        var result = await membership.GetMembersAsync(
             groupId,
             TryGetViewerUserId(User),
             request.Cursor,
@@ -207,7 +213,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
             return Unauthorized();
         }
 
-        var result = await service.ChangeMemberRoleAsync(
+        var result = await membership.ChangeMemberRoleAsync(
             actorUserId,
             groupId,
             userId,
@@ -222,7 +228,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
         Guid userId,
         CancellationToken cancellationToken) =>
         await ExecuteAsync(
-            actorUserId => service.RemoveMemberAsync(actorUserId, groupId, userId, cancellationToken));
+            actorUserId => membership.RemoveMemberAsync(actorUserId, groupId, userId, cancellationToken));
 
     [HttpGet("{groupId:guid}/join-requests")]
     public async Task<IActionResult> GetJoinRequestsAsync(
@@ -235,7 +241,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
             return Unauthorized();
         }
 
-        var result = await service.GetJoinRequestsAsync(
+        var result = await membership.GetJoinRequestsAsync(
             actorUserId,
             groupId,
             request.Cursor,
@@ -255,7 +261,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
             return Unauthorized();
         }
 
-        var result = await service.ApproveJoinRequestAsync(
+        var result = await membership.ApproveJoinRequestAsync(
             actorUserId,
             groupId,
             requestId,
@@ -274,7 +280,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
             return Unauthorized();
         }
 
-        var result = await service.DeclineJoinRequestAsync(
+        var result = await membership.DeclineJoinRequestAsync(
             actorUserId,
             groupId,
             requestId,
@@ -293,7 +299,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
             return Unauthorized();
         }
 
-        var result = await service.InviteAsync(actorUserId, groupId, request, cancellationToken);
+        var result = await invitations.InviteAsync(actorUserId, groupId, request, cancellationToken);
         return result.Succeeded
             ? Created($"/api/groups/{groupId}/invites/{result.Value!.Id}", result.Value)
             : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
@@ -310,7 +316,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
             return Unauthorized();
         }
 
-        var result = await service.AcceptInviteAsync(actorUserId, groupId, inviteId, cancellationToken);
+        var result = await invitations.AcceptInviteAsync(actorUserId, groupId, inviteId, cancellationToken);
         return result.Succeeded ? Ok(result.Value) : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
     }
 
@@ -325,7 +331,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
             return Unauthorized();
         }
 
-        var result = await service.DeclineInviteAsync(actorUserId, groupId, inviteId, cancellationToken);
+        var result = await invitations.DeclineInviteAsync(actorUserId, groupId, inviteId, cancellationToken);
         return result.Succeeded ? Ok(result.Value) : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
     }
 
@@ -335,7 +341,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
         Guid groupId,
         CancellationToken cancellationToken)
     {
-        var result = await service.GetRulesAsync(groupId, TryGetViewerUserId(User), cancellationToken);
+        var result = await rules.GetRulesAsync(groupId, TryGetViewerUserId(User), cancellationToken);
         return result.Succeeded ? Ok(result.Value) : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
     }
 
@@ -350,7 +356,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
             return Unauthorized();
         }
 
-        var result = await service.CreateRuleAsync(actorUserId, groupId, request, cancellationToken);
+        var result = await rules.CreateRuleAsync(actorUserId, groupId, request, cancellationToken);
         return result.Succeeded
             ? Created($"/api/groups/{groupId}/rules/{result.Value!.Id}", result.Value)
             : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
@@ -368,7 +374,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
             return Unauthorized();
         }
 
-        var result = await service.UpdateRuleAsync(actorUserId, groupId, ruleId, request, cancellationToken);
+        var result = await rules.UpdateRuleAsync(actorUserId, groupId, ruleId, request, cancellationToken);
         return result.Succeeded ? Ok(result.Value) : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
     }
 
@@ -377,7 +383,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
         Guid groupId,
         Guid ruleId,
         CancellationToken cancellationToken) =>
-        await ExecuteAsync(actorUserId => service.DeleteRuleAsync(
+        await ExecuteAsync(actorUserId => rules.DeleteRuleAsync(
             actorUserId,
             groupId,
             ruleId,
@@ -390,7 +396,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
         [FromQuery] GroupPageRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await service.GetPostsAsync(
+        var result = await posts.GetPostsAsync(
             groupId,
             TryGetViewerUserId(User),
             request.Cursor,
@@ -410,7 +416,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
             return Unauthorized();
         }
 
-        var result = await service.CreatePostAsync(actorUserId, groupId, request, cancellationToken);
+        var result = await posts.CreatePostAsync(actorUserId, groupId, request, cancellationToken);
         return result.Succeeded
             ? Created($"/api/posts/{result.Value!.Id}", result.Value)
             : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
@@ -421,7 +427,7 @@ public sealed class GroupsController(GroupsService service, MediaService mediaSe
         Guid groupId,
         Guid postId,
         CancellationToken cancellationToken) =>
-        await ExecuteAsync(actorUserId => service.RemovePostAsync(
+        await ExecuteAsync(actorUserId => posts.RemovePostAsync(
             actorUserId,
             groupId,
             postId,

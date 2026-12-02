@@ -1,10 +1,10 @@
+using Fookbase.Api.Modules.Photos.Repositories;
 using Fookbase.Api.Modules.Photos.Domain.Enums;
 using Fookbase.Api.Modules.Photos.Entities;
-using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Photos.Services;
 
-public sealed class PhotoAccessService(FookbaseDbContext db)
+public sealed class PhotoAccessService(PhotosRepository repository)
 {
     public async Task<bool> CanViewAsync(PhotoAlbum album, Guid? viewerId, CancellationToken ct = default)
     {
@@ -15,12 +15,8 @@ public sealed class PhotoAccessService(FookbaseDbContext db)
     }
 
     public Task<bool> IsBlockedAsync(Guid firstId, Guid secondId, CancellationToken ct = default) =>
-        db.BlockedUsers.AsNoTracking().AnyAsync(item =>
-            (item.BlockerUserId == firstId && item.BlockedAccountId == secondId) ||
-            (item.BlockerUserId == secondId && item.BlockedAccountId == firstId), ct);
+        repository.IsBlockedAsync(firstId, secondId, ct);
 
     private Task<bool> AreFriendsAsync(Guid firstId, Guid secondId, CancellationToken ct) =>
-        db.Friendships.AsNoTracking().AnyAsync(item =>
-            (item.User1Id == firstId && item.User2Id == secondId) ||
-            (item.User1Id == secondId && item.User2Id == firstId), ct);
+        repository.AreFriendsAsync(firstId, secondId, ct);
 }

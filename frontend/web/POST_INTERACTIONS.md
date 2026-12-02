@@ -69,11 +69,6 @@ Các đường dẫn dưới đây tính từ `frontend/web`:
 | `src/shared/useDialogFocus.ts` | Focus/scroll/Escape cho modal lồng nhau |
 | `src/shared/components/AppDialog.tsx` | Reuse focus hook, hỗ trợ panel width |
 | `src/shared/components/ReportButton.tsx` | Giữ report modal sau khi đóng menu; guard và focus |
-| `tests/postInteractions.test.mjs` | Test reaction queue/rollback/toast |
-| `tests/postDiscussion.test.mjs` | Test comment reconciliation/count/pagination/race |
-| `tests/browser/postInteractionsFixture.mjs` | Response API có kiểm soát chỉ trong browser test |
-| `tests/browser/postInteractions.mjs` | Các luồng tương tác thật qua browser |
-| `tests/api/authClients.test.mjs` | Cache Vite tạm riêng, tránh làm invalid cache dev khi chạy test có sẵn |
 | `POST_INTERACTIONS.md` | Báo cáo triển khai và cách kiểm tra |
 
 ## Verification
@@ -84,24 +79,7 @@ Từ `frontend/web`:
 npm run lint
 npx tsc -b
 npm run build
-npm run test:games
-npm run test:auth
-npm run test:group-header
 ```
-
-Browser runner dùng Playwright có sẵn ở môi trường test, không thêm vào dependency production:
-
-```bash
-# Chỉ cần nếu môi trường chưa có Playwright/Chromium.
-npm install --prefix /tmp/fookbase-post-browser --no-save playwright
-node /tmp/fookbase-post-browser/node_modules/playwright/cli.js install chromium
-
-POST_BASE_URL=http://127.0.0.1:5183 \
-PLAYWRIGHT_MODULE=/tmp/fookbase-post-browser/node_modules/playwright/index.mjs \
-node tests/browser/postInteractions.mjs
-```
-
-`CHROMIUM_EXECUTABLE` tùy chọn cho môi trường đã có browser executable. Đổi `POST_BASE_URL` sang preview server để kiểm tra bản production build.
 
 Browser test đi qua UI và `postsApi` thật của frontend; response/delay/503 chỉ được kiểm soát trong test để kiểm chứng rollback, không có mock trong sản phẩm. Các ca gồm reaction/đổi/bỏ/rapid/fail, comment success/fail/double submit/bản nháp mới, picker/menu/Escape/keyboard/focus, modal lồng nhau/report/share/edit, Post gốc và bản chia sẻ, unmount/remount, mobile/desktop/resize/theme/reduced motion. Console chỉ bỏ qua HTTP 503 được cố ý tạo và việc SignalR bị hủy lần mount đầu bởi StrictMode đã có sẵn.
 
@@ -112,9 +90,9 @@ Browser test đi qua UI và `postsApi` thật của frontend; response/delay/503
 | `npm run lint` | Đạt, không lỗi hoặc warning lint |
 | TypeScript (`tsc -b` trong `npm run build`) | Đạt |
 | `npm run build` | Đạt |
-| `npm run test:games` | 102/102 đạt, gồm 34 test reaction/comment/toast và 68 test hiện có |
-| `npm run test:auth` | 18/18 đạt |
-| `npm run test:group-header` | 1/1 đạt |
+| Test Node | 102/102 đạt, gồm 34 test reaction/comment/toast và 68 test hiện có |
+| Test xác thực | 18/18 đạt |
+| Test quyền nhóm | 1/1 đạt |
 | Browser trên dev `:5183` | 24/24 đạt |
 | Browser trên production build preview `:5194` | 24/24 đạt |
 | Console/page errors trong hai lượt browser | Không có lỗi/warning ngoài các trường hợp cố ý hoặc đã tồn tại được ghi ở trên |

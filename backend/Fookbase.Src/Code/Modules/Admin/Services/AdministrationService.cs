@@ -1,3 +1,5 @@
+using Fookbase.Api.Modules.Admin.Mappers;
+using Fookbase.Api.Modules.Admin.Repositories;
 using Fookbase.Api.Modules.Admin.DTOs.Responses;
 using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Identity.DTOs.Responses;
@@ -9,14 +11,14 @@ using Microsoft.EntityFrameworkCore;
 namespace Fookbase.Api.Modules.Admin.Services;
 
 public sealed class AdministrationService(
-    FookbaseDbContext dbContext,
+    AdminRepository repository,
     UserManager<User> userManager)
 {
     public Task<int> CountUsersAsync(CancellationToken cancellationToken = default) =>
-        dbContext.Users.CountAsync(cancellationToken);
+        repository.CountUsersAsync(cancellationToken);
 
     public Task<int> CountActiveUsersAsync(CancellationToken cancellationToken = default) =>
-        dbContext.Users.CountAsync(user => user.IsActive, cancellationToken);
+        repository.CountActiveUsersAsync(cancellationToken);
 
     public async Task<ApplicationResult<PagedResponse<AdminUserResponse>>> SearchUsersAsync(
         string? query,
@@ -25,7 +27,7 @@ public sealed class AdministrationService(
         CancellationToken cancellationToken = default)
     {
         var normalizedQuery = query?.Trim().ToLowerInvariant();
-        var users = dbContext.Users.AsNoTracking();
+        var users = repository.QueryUsers();
         if (!string.IsNullOrWhiteSpace(normalizedQuery))
         {
             users = users.Where(user =>
@@ -39,17 +41,17 @@ public sealed class AdministrationService(
             .ThenBy(user => user.Id)
             .Skip(offset)
             .Take(limit)
+            .Select(user => new { User = user, user.Profile!.AvatarMediaId })
             .ToListAsync(cancellationToken);
-        var userIds = items.Select(user => user.Id).ToArray();
+        var userIds = items.Select(item => item.User.Id).ToArray();
         var moderationStates = userIds.Length == 0
             ? new Dictionary<Guid, Fookbase.Api.Modules.Admin.Entities.UserModerationState>()
-            : await dbContext.UserModerationStates.AsNoTracking().Where(state => userIds.Contains(state.UserId))
-                .ToDictionaryAsync(state => state.UserId, cancellationToken);
+            : await repository.LoadModerationStatesAsync(userIds, cancellationToken);
         var rolesByUserId = userIds.Length == 0
             ? new Dictionary<Guid, string[]>()
             : (await (
-                from userRole in dbContext.UserRoles.AsNoTracking()
-                join role in dbContext.Roles.AsNoTracking() on userRole.RoleId equals role.Id
+                from userRole in repository.QueryUserRoles()
+                join role in repository.QueryRoles() on userRole.RoleId equals role.Id
                 where userIds.Contains(userRole.UserId)
                 orderby role.Name
                 select new { userRole.UserId, RoleName = role.Name! })
@@ -62,7 +64,11 @@ public sealed class AdministrationService(
                         .Order(StringComparer.OrdinalIgnoreCase)
                         .ToArray());
         var responses = items
-            .Select(user => ToResponse(user, rolesByUserId.GetValueOrDefault(user.Id, []), moderationStates.GetValueOrDefault(user.Id)))
+            .Select(item => AdminMapper.ToUserResponse(
+                item.User,
+                rolesByUserId.GetValueOrDefault(item.User.Id, []),
+                item.AvatarMediaId,
+                moderationStates.GetValueOrDefault(item.User.Id)))
             .ToArray();
 
         return ApplicationResult<PagedResponse<AdminUserResponse>>.Success(
@@ -114,18 +120,16 @@ public sealed class AdministrationService(
             }
         }
 
-        return ApplicationResult<AdminUserResponse>.Success(await ToResponseAsync(user));
-    }
-
-    private async Task<AdminUserResponse> ToResponseAsync(User user) =>
-        ToResponse(
+        var avatarMediaId = await repository.QueryUsers()
+            .Where(item => item.Id == user.Id)
+            .Select(item => item.Profile!.AvatarMediaId)
+            .SingleOrDefaultAsync(cancellationToken);
+        var response = AdminMapper.ToUserResponse(
             user,
-            (await userManager.GetRolesAsync(user)).Order(StringComparer.OrdinalIgnoreCase).ToArray(), null);
-
-    private static AdminUserResponse ToResponse(User user, IReadOnlyList<string> roles,
-        Fookbase.Api.Modules.Admin.Entities.UserModerationState? state = null) =>
-        new(user.Id, user.Email!, user.UserName!, user.IsActive, user.CreatedAt, roles,
-            state?.WarningCount ?? 0, state?.SuspendedUntilUtc, state?.DisabledAtUtc);
+            (await userManager.GetRolesAsync(user)).Order(StringComparer.OrdinalIgnoreCase).ToArray(),
+            avatarMediaId);
+        return ApplicationResult<AdminUserResponse>.Success(response);
+    }
 
     private static ApplicationError Forbidden(string message) =>
         new("admin_action_forbidden", message, ApplicationErrorType.FORBIDDEN);

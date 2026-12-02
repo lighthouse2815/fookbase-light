@@ -1,5 +1,5 @@
+using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
-using System.ComponentModel.DataAnnotations.Schema;
 using Fookbase.Api.Modules.Groups.Domain.Enums;
 using Fookbase.Api.Modules.Identity.Entities;
 using Fookbase.Api.Persistence.Annotations;
@@ -10,26 +10,13 @@ namespace Fookbase.Api.Modules.Groups.Entities;
 [Index(nameof(GroupId), nameof(RequesterUserId), IsUnique = true)]
 [IndexFilter("\"Status\" = 0", nameof(GroupId), nameof(RequesterUserId))]
 [Index(nameof(GroupId), nameof(Status), nameof(CreatedAtUtc))]
-public sealed class GroupJoinRequest
+public sealed class GroupJoinRequest : Entity
 {
-    private GroupJoinRequest() { }
-
-    public GroupJoinRequest(Guid id, Guid groupId, Guid requesterUserId, DateTimeOffset createdAtUtc)
-    {
-        Id = id;
-        GroupId = groupId;
-        RequesterUserId = requesterUserId;
-        Status = GroupJoinRequestStatus.PENDING;
-        CreatedAtUtc = createdAtUtc;
-    }
-
     [Key]
     public Guid Id { get; private set; }
 
     public Guid GroupId { get; private set; }
 
-    [InverseProperty(nameof(Group.JoinRequests))]
-    [DeleteBehavior(DeleteBehavior.Cascade)]
     public Group Group { get; private set; } = null!;
 
     public Guid RequesterUserId { get; private set; }
@@ -47,6 +34,19 @@ public sealed class GroupJoinRequest
     public DateTimeOffset CreatedAtUtc { get; private set; }
 
     public DateTimeOffset? RespondedAtUtc { get; private set; }
+
+    private GroupJoinRequest() { }
+
+    public GroupJoinRequest(Guid id, Guid groupId, Guid requesterUserId, DateTimeOffset createdAtUtc)
+    {
+        Id = id;
+        GroupId = groupId;
+        RequesterUserId = requesterUserId;
+        Status = GroupJoinRequestStatus.PENDING;
+        CreatedAtUtc = createdAtUtc;
+    }
+
+    public override object[] GetKeys() => [Id];
 
     public void Approve(Guid actorUserId, DateTimeOffset respondedAtUtc)
     {

@@ -1,3 +1,4 @@
+using Fookbase.Api.Modules.Admin.Repositories;
 using Fookbase.Api.Modules.Admin.DTOs.Responses;
 using Fookbase.Api.Modules.Admin.Domain.Enums;
 using Fookbase.Api.Shared.Common;
@@ -10,7 +11,8 @@ public sealed class AdministrationUseCase(
     AdministrationService administrationService,
     ReportsService reportsService,
     PostsService postsService,
-    FookbaseDbContext dbContext)
+    AdminRepository repository,
+    FookbaseUnitOfWork unitOfWork)
 {
     public async Task<AdminDashboardResponse> GetDashboardAsync(
         CancellationToken cancellationToken = default)
@@ -24,25 +26,10 @@ public sealed class AdministrationUseCase(
 
         // Aggregate in PostgreSQL and return every UTC day, including days without activity.
         // Keep queries sequential because the services share the same DbContext.
-        var usersByDay = await dbContext.Users
-            .Where(user => user.CreatedAt >= start && user.CreatedAt < end)
-            .GroupBy(user => user.CreatedAt.DateTime.Date)
-            .Select(group => new { Date = group.Key, Count = group.Count() })
-            .ToDictionaryAsync(item => item.Date, item => item.Count, cancellationToken);
-        var postsByDay = await dbContext.Posts
-            .Where(post => post.CreatedAtUtc >= start && post.CreatedAtUtc < end && post.DeletedAtUtc == null)
-            .GroupBy(post => post.CreatedAtUtc.DateTime.Date)
-            .Select(group => new { Date = group.Key, Count = group.Count() })
-            .ToDictionaryAsync(item => item.Date, item => item.Count, cancellationToken);
-        var reportsByDay = await dbContext.ContentReports
-            .Where(report => report.CreatedAtUtc >= start && report.CreatedAtUtc < end)
-            .GroupBy(report => report.CreatedAtUtc.DateTime.Date)
-            .Select(group => new { Date = group.Key, Count = group.Count() })
-            .ToDictionaryAsync(item => item.Date, item => item.Count, cancellationToken);
-        var reportsByStatus = await dbContext.ContentReports
-            .GroupBy(report => report.Status)
-            .Select(group => new { Status = group.Key, Count = group.Count() })
-            .ToDictionaryAsync(item => item.Status, item => item.Count, cancellationToken);
+        var usersByDay = await repository.LoadUsersByDayAsync(start, end, cancellationToken);
+        var postsByDay = await repository.LoadPostsByDayAsync(start, end, cancellationToken);
+        var reportsByDay = await repository.LoadReportsByDayAsync(start, end, cancellationToken);
+        var reportsByStatus = await repository.LoadReportsByStatusAsync(cancellationToken);
 
         return new AdminDashboardResponse(
             totalUsers,
@@ -67,7 +54,7 @@ public sealed class AdministrationUseCase(
         Guid postId,
         CancellationToken cancellationToken = default)
     {
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         try
         {
             var result = await postsService.DeletePostForModerationAsync(postId, cancellationToken);

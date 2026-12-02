@@ -88,7 +88,8 @@ export function refreshAuthSession() {
 function canRetryWithRefresh(path: string, accessToken: string | null) {
   return accessToken !== null &&
     path !== '/api/auth/login' &&
-    path !== '/api/auth/refresh'
+    path !== '/api/auth/refresh' &&
+    path !== '/api/auth/2fa/verify'
 }
 
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {

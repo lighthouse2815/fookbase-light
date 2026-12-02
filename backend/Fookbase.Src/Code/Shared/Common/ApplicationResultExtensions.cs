@@ -30,7 +30,10 @@ internal static class ApplicationResultExtensions
         ApplicationErrorType.UNAUTHORIZED => StatusCodes.Status401Unauthorized,
         ApplicationErrorType.FORBIDDEN => StatusCodes.Status403Forbidden,
         ApplicationErrorType.NOT_FOUND => StatusCodes.Status404NotFound,
+        ApplicationErrorType.METHOD_NOT_ALLOWED => StatusCodes.Status405MethodNotAllowed,
         ApplicationErrorType.CONFLICT => StatusCodes.Status409Conflict,
+        ApplicationErrorType.UNSUPPORTED_MEDIA_TYPE => StatusCodes.Status415UnsupportedMediaType,
+        ApplicationErrorType.TOO_MANY_REQUESTS => StatusCodes.Status429TooManyRequests,
         _ => StatusCodes.Status500InternalServerError
     };
 }

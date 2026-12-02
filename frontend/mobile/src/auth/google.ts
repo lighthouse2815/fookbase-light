@@ -8,7 +8,9 @@ import type { LoginResponse } from '../api/auth';
 
 const transactionKey = 'fookbase.google-transaction';
 type Transaction = { verifier: string; state: string; createdAt: number };
-export type GoogleResult = { kind: 'link'; url: string } | { kind: 'session'; response: LoginResponse; generation: number };
+export type GooglePrompt = { kind: 'link' | 'register'; url: string };
+export type GoogleCompletionDetails = { password?: string; dateOfBirth?: string; gender?: string };
+export type GoogleResult = GooglePrompt | { kind: 'session'; response: LoginResponse; generation: number };
 let completion: { key: string; generation: number; promise: Promise<GoogleResult> } | null = null;
 export function callbackUrl() {
   const value = process.env.EXPO_PUBLIC_MOBILE_CALLBACK_URL;
@@ -31,7 +33,7 @@ export async function beginGoogleLogin(): Promise<string | null> {
   if (result.type === 'success') return result.url;
   await SecureStore.deleteItemAsync(transactionKey); return null;
 }
-export async function completeGoogleLogin(value: string, password?: string): Promise<GoogleResult> {
+export async function completeGoogleLogin(value: string, { password, dateOfBirth, gender }: GoogleCompletionDetails = {}): Promise<GoogleResult> {
   if (!isGoogleCallback(value)) throw new Error('Liên kết đăng nhập không hợp lệ.');
   const generation = getSessionGeneration();
   const url = new URL(value); const raw = await SecureStore.getItemAsync(transactionKey);
@@ -41,10 +43,19 @@ export async function completeGoogleLogin(value: string, password?: string): Pro
   }
   const transaction = JSON.parse(raw) as Transaction;
   const code = url.searchParams.get('code'); const state = url.searchParams.get('state'); const mode = url.searchParams.get('mode');
-  if (!transaction.verifier || state !== transaction.state || Date.now() - transaction.createdAt > 300_000 || !code || code.length > 4096 || !['link','login'].includes(mode ?? '') || url.searchParams.getAll('code').length !== 1 || url.searchParams.getAll('state').length !== 1) throw new Error('Đăng nhập Google không hợp lệ hoặc đã hết hạn.');
-  if (mode === 'link' && !password) return { kind:'link', url:value };
+  if (!transaction.verifier || state !== transaction.state || Date.now() - transaction.createdAt > 300_000 ||
+      !code || code.length > 4096 || !['link', 'login', 'register'].includes(mode ?? '') ||
+      url.searchParams.getAll('code').length !== 1 || url.searchParams.getAll('state').length !== 1) {
+    throw new Error('Đăng nhập Google không hợp lệ hoặc đã hết hạn.');
+  }
   if (completion?.key === value && completion.generation === generation) return completion.promise;
-  const promise = apiRequest<LoginResponse>(`/api/auth/google/mobile/${mode === 'link' ? 'link' : 'exchange'}`, { method:'POST', body:JSON.stringify({ code, verifier:transaction.verifier, password }) })
+  if (mode === 'link' && !password) return { kind: 'link', url: value };
+  if (mode === 'register' && (!dateOfBirth || !gender)) return { kind: 'register', url: value };
+
+  const promise = apiRequest<LoginResponse>(`/api/auth/google/mobile/${mode === 'link' ? 'link' : 'exchange'}`, {
+    method: 'POST',
+    body: JSON.stringify({ code, verifier: transaction.verifier, password, dateOfBirth, gender }),
+  })
     .then(async response => { await SecureStore.deleteItemAsync(transactionKey); return { kind:'session' as const, response, generation }; })
     .catch(error => { completion = null; throw error; });
   completion = { key:value, generation, promise }; return promise;

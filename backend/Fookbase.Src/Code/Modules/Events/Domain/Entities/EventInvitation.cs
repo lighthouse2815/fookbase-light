@@ -1,5 +1,5 @@
+using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
-using System.ComponentModel.DataAnnotations.Schema;
 using Fookbase.Api.Modules.Events.Domain.Enums;
 using Fookbase.Api.Modules.Identity.Entities;
 using Fookbase.Api.Persistence.Annotations;
@@ -10,32 +10,13 @@ namespace Fookbase.Api.Modules.Events.Entities;
 [Index(nameof(EventId), nameof(InviteeUserId))]
 [IndexFilter("\"Status\" = 0", nameof(EventId), nameof(InviteeUserId))]
 [Index(nameof(InviteeUserId), nameof(Status), nameof(CreatedAtUtc))]
-public sealed class EventInvitation
+public sealed class EventInvitation : Entity
 {
-    private EventInvitation() { }
-
-    public EventInvitation(
-        Guid id,
-        Guid eventId,
-        Guid inviterUserId,
-        Guid inviteeUserId,
-        DateTimeOffset now)
-    {
-        Id = id;
-        EventId = eventId;
-        InviterUserId = inviterUserId;
-        InviteeUserId = inviteeUserId;
-        Status = EventInvitationStatus.PENDING;
-        CreatedAtUtc = now;
-    }
-
     [Key]
     public Guid Id { get; private set; }
 
     public Guid EventId { get; private set; }
 
-    [InverseProperty(nameof(Event.Invitations))]
-    [DeleteBehavior(DeleteBehavior.Cascade)]
     public Event Event { get; private set; } = null!;
 
     public Guid InviterUserId { get; private set; }
@@ -53,6 +34,25 @@ public sealed class EventInvitation
     public DateTimeOffset CreatedAtUtc { get; private set; }
 
     public DateTimeOffset? RespondedAtUtc { get; private set; }
+
+    private EventInvitation() { }
+
+    public EventInvitation(
+        Guid id,
+        Guid eventId,
+        Guid inviterUserId,
+        Guid inviteeUserId,
+        DateTimeOffset now)
+    {
+        Id = id;
+        EventId = eventId;
+        InviterUserId = inviterUserId;
+        InviteeUserId = inviteeUserId;
+        Status = EventInvitationStatus.PENDING;
+        CreatedAtUtc = now;
+    }
+
+    public override object[] GetKeys() => [Id];
 
     public void Accept(DateTimeOffset now)
     {

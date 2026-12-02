@@ -1,3 +1,4 @@
+using Fookbase.Api.Modules.Pages.Repositories;
 using Fookbase.Api.Modules.Pages.Domain.Enums;
 using Fookbase.Api.Modules.Pages.Entities;
 using Fookbase.Api.Modules.Posts.Domain.Enums;
@@ -7,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Pages.Services;
 
-public sealed class PagePostAccessService(FookbaseDbContext dbContext)
+public sealed class PagePostAccessService(PagesRepository repository)
 {
     public Task<bool> CanViewPageAsync(Guid pageId, Guid? viewerUserId,
         CancellationToken cancellationToken = default) =>
@@ -22,26 +23,16 @@ public sealed class PagePostAccessService(FookbaseDbContext dbContext)
     }
 
     public Task<bool> IsMemberAsync(Guid pageId, Guid userId, CancellationToken cancellationToken = default) =>
-        dbContext.PageMembers.AsNoTracking().AnyAsync(
-            member => member.PageId == pageId && member.UserId == userId, cancellationToken);
+        repository.IsPageMemberAsync(pageId, userId, cancellationToken);
 
     public Task<PageRole?> GetRoleAsync(Guid pageId, Guid userId, CancellationToken cancellationToken = default) =>
-        dbContext.PageMembers.AsNoTracking()
-            .Where(member => member.PageId == pageId && member.UserId == userId)
-            .Select(member => (PageRole?)member.Role)
-            .SingleOrDefaultAsync(cancellationToken);
+        repository.GetRoleAsync(pageId, userId, cancellationToken);
 
     public async Task<bool> CanCreatePostAsync(Guid pageId, Guid userId, CancellationToken cancellationToken = default) =>
-        await IsActivePageAsync(pageId, cancellationToken) && await dbContext.PageMembers.AsNoTracking().AnyAsync(member =>
-            member.PageId == pageId && member.UserId == userId &&
-            (member.Role == PageRole.OWNER || member.Role == PageRole.ADMIN || member.Role == PageRole.EDITOR),
-            cancellationToken);
+        await IsActivePageAsync(pageId, cancellationToken) && await repository.HasPublishingRoleAsync(pageId, userId, cancellationToken);
 
     public async Task<bool> CanModeratePostAsync(Guid pageId, Guid userId, CancellationToken cancellationToken = default) =>
-        await IsActivePageAsync(pageId, cancellationToken) && await dbContext.PageMembers.AsNoTracking().AnyAsync(member =>
-            member.PageId == pageId && member.UserId == userId &&
-            (member.Role == PageRole.OWNER || member.Role == PageRole.ADMIN || member.Role == PageRole.MODERATOR),
-            cancellationToken);
+        await IsActivePageAsync(pageId, cancellationToken) && await repository.HasModerationRoleAsync(pageId, userId, cancellationToken);
 
     public async Task<bool> CanAccessPostAsync(Post post, PostViewerContext? viewer,
         CancellationToken cancellationToken = default) =>
@@ -56,24 +47,18 @@ public sealed class PagePostAccessService(FookbaseDbContext dbContext)
     public async Task<bool> CanModerateCommentAsync(Guid postId, Guid actorUserId,
         CancellationToken cancellationToken = default)
     {
-        var pageId = await dbContext.Posts.AsNoTracking()
-            .Where(post => post.Id == postId && post.DeletedAtUtc == null && post.ContainerType == PostContainerType.PAGE)
-            .Select(post => (Guid?)post.ContainerId)
-            .SingleOrDefaultAsync(cancellationToken);
+        var pageId = await repository.FindCommentPageIdAsync(postId, cancellationToken);
         return pageId is not null && await CanModeratePostAsync(pageId.Value, actorUserId, cancellationToken);
     }
 
     private Task<bool> IsActivePageAsync(Guid pageId, CancellationToken cancellationToken) =>
-        dbContext.Pages.AsNoTracking().AnyAsync(
-            page => page.Id == pageId && page.DeletedAtUtc == null, cancellationToken);
+        repository.ActivePageExistsAsync(pageId, cancellationToken);
 
     private IQueryable<Page> VisiblePages(Guid? viewerUserId)
     {
-        var pages = dbContext.Pages.AsNoTracking().Where(page => page.DeletedAtUtc == null);
+        var pages = repository.QueryPages();
         return viewerUserId is null
             ? pages.Where(page => page.Status == PageStatus.PUBLISHED)
-            : pages.Where(page => page.Status == PageStatus.PUBLISHED ||
-                dbContext.PageMembers.Any(member =>
-                    member.PageId == page.Id && member.UserId == viewerUserId.Value));
+            : repository.QueryVisiblePages(pages, viewerUserId.Value);
     }
 }

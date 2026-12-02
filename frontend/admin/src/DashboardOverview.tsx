@@ -2,12 +2,20 @@ import { useState } from 'react'
 import { Activity, ArrowRight, CheckCheck, FileText, Flag, ShieldCheck, Users, UserCheck } from 'lucide-react'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { AdminDashboard } from './api/admin'
+import HashtagOverview from './HashtagOverview'
 import { usePreferences } from './preferences'
 
-const chartColors = { users: '#0d9488', posts: '#8b7ad8', pending: '#f0aa4e', reviewed: '#7c8ee6', resolved: '#28aa91', dismissed: '#a6adb9' }
+const chartColors = {
+  users: 'var(--color-primary-light)',
+  posts: 'var(--chart-violet)',
+  pending: 'var(--color-warning)',
+  reviewed: 'var(--color-primary-light)',
+  resolved: 'var(--color-secondary)',
+  dismissed: 'var(--chart-neutral)',
+}
 const tooltipStyle = { background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 12, color: 'var(--color-text)', fontSize: 12 }
 
-export default function DashboardOverview({ data, onOpenReports }: { data: AdminDashboard; onOpenReports: () => void }) {
+export default function DashboardOverview({ data, onOpenReports, refreshedAt }: { data: AdminDashboard; onOpenReports: () => void; refreshedAt: number }) {
   const { language, t } = usePreferences()
   const [days, setDays] = useState(30)
   const locale = language === 'vi' ? 'vi-VN' : 'en-US'
@@ -22,17 +30,17 @@ export default function DashboardOverview({ data, onOpenReports }: { data: Admin
   const inactiveUsers = Math.max(0, data.totalUsers - data.activeUsers)
   const activePercent = data.totalUsers ? Math.round(data.activeUsers / data.totalUsers * 100) : 0
   const cards = [
-    { label: 'totalAccounts', value: data.totalUsers, hint: 'registeredAccounts', icon: Users, tone: 'teal' },
-    { label: 'activeAccounts', value: data.activeUsers, hint: 'enabledAccounts', icon: UserCheck, tone: 'blue' },
+    { label: 'totalAccounts', value: data.totalUsers, hint: 'registeredAccounts', icon: Users, tone: 'blue' },
+    { label: 'activeAccounts', value: data.activeUsers, hint: 'enabledAccounts', icon: UserCheck, tone: 'green' },
     { label: 'visiblePosts', value: data.activePosts, hint: 'publishedContent', icon: FileText, tone: 'purple' },
     { label: 'pendingReports', value: data.pendingReports, hint: 'needsAttention', icon: Flag, tone: 'amber' },
   ]
 
   return <div className="overview-content">
     <div className="metrics-grid">{cards.map(({ label, value, hint, icon: Icon, tone }) => <article className={`metric-card metric-${tone}`} key={label}>
-      <div className="metric-top"><span>{t(label)}</span><span className={`icon-tile ${tone}`}><Icon size={19} /></span></div>
+      <div className="metric-top"><span>{t(label)}</span><span className="icon-tile"><Icon size={19} aria-hidden="true" /></span></div>
       <strong className="metric-value">{number(value)}</strong>
-      <p className="metric-hint"><span className={`status-dot ${tone}`} />{t(hint)}</p>
+      <p className="metric-hint"><span className="status-dot" />{t(hint)}</p>
     </article>)}</div>
 
     <div className="analytics-grid">
@@ -83,9 +91,10 @@ export default function DashboardOverview({ data, onOpenReports }: { data: Admin
         <div className="panel-heading"><div><h2 id="health-title">{t('accountHealth')}</h2><p>{t('accountHealthDescription')}</p></div><span className="panel-symbol"><ShieldCheck size={19} /></span></div>
         <div className="health-number"><strong>{activePercent}<span>%</span></strong><span>{t('accountsEnabled')}</span></div>
         <div className="health-bar" role="img" aria-label={`${t('activeAccounts')}: ${activePercent}%`}><span style={{ width: `${activePercent}%` }} /></div>
-        <div className="health-legend"><span><i className="legend-dot" style={{ background: chartColors.users }} />{t('active')}<strong>{number(data.activeUsers)}</strong></span><span><i className="legend-dot" style={{ background: 'var(--color-border)' }} />{t('disabled')}<strong>{number(inactiveUsers)}</strong></span></div>
+        <div className="health-legend"><span><i className="legend-dot" style={{ background: chartColors.resolved }} />{t('active')}<strong>{number(data.activeUsers)}</strong></span><span><i className="legend-dot" style={{ background: 'var(--color-border)' }} />{t('disabled')}<strong>{number(inactiveUsers)}</strong></span></div>
         <div className={`queue-summary ${data.pendingReports ? 'has-pending' : ''}`}>{data.pendingReports ? <Activity size={19} /> : <CheckCheck size={19} />}<div><strong>{t(data.pendingReports ? 'moderationPriority' : 'queueClear')}</strong><p>{data.pendingReports ? `${number(data.pendingReports)} ${t('pendingSummary')}` : t('queueClearDescription')}</p></div></div>
       </section>
     </div>
+    <HashtagOverview days={days} refreshedAt={refreshedAt} onDaysChange={setDays} />
   </div>
 }

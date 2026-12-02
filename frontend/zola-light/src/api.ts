@@ -131,8 +131,8 @@ export const authApi = {
   login: (identifier: string, password: string) => request<AuthSession | TwoFactorChallenge>('/api/auth/login', {
     method: 'POST', body: JSON.stringify({ identifier, password }),
   }),
-  completeGoogle: (code: string) => request<GoogleLoginResponse>('/api/auth/google/exchange', {
-    method: 'POST', body: JSON.stringify({ code, client: 'zola-light' }),
+  completeGoogle: (code: string, registration?: { dateOfBirth: string; gender: string }) => request<GoogleLoginResponse>('/api/auth/google/exchange', {
+    method: 'POST', body: JSON.stringify({ code, client: 'zola-light', ...registration }),
   }),
   linkGoogle: (code: string, password: string) => request<GoogleLoginResponse>('/api/auth/google/link', {
     method: 'POST', body: JSON.stringify({ code, password, client: 'zola-light' }),
@@ -233,9 +233,9 @@ export const messengerApi = {
   changeRole: (id: string, userId: string, role: string) => request<void>(`/api/messages/conversations/${id}/participants/${userId}/role`, { method: 'PATCH', body: JSON.stringify({ role }) }),
   leave: (id: string) => request<void>(`/api/messages/conversations/${id}/leave`, { method: 'POST' }),
   transferOwnership: (id: string, userId: string) => request<void>(`/api/messages/conversations/${id}/transfer-ownership`, { method: 'POST', body: JSON.stringify({ userId }) }),
-  currentUser: () => request<UserProfile>('/api/users/me'),
-  user: (userId: string) => request<UserProfile>(`/api/users/${userId}`),
-  searchUsers: (value: string) => request<{ items: UserProfile[] }>(`/api/users/search?${query({ query: value, offset: '0', limit: '10' })}`),
+  currentUser: () => request<UserProfile>('/api/user-profiles/me'),
+  user: (userId: string) => request<UserProfile>(`/api/user-profiles/${userId}`),
+  searchUsers: (value: string) => request<{ items: UserProfile[] }>(`/api/user-profiles/search?${query({ query: value, offset: '0', limit: '10' })}`),
   upload: async (file: File) => {
     const intent = await request<{ mediaId: string; uploadUrl: string; uploadMethod: 'POST'; uploadParameters: Record<string, string> }>('/api/media/uploads', {
       method: 'POST', body: JSON.stringify({ fileName: file.name, contentType: file.type, sizeBytes: file.size }),

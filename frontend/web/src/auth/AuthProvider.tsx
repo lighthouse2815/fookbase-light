@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { authApi } from '../api/auth'
-import type { ChangePasswordDetails, Credentials, RegistrationChallenge, RegistrationDetails } from '../api/auth'
+import type { ChangePasswordDetails, Credentials, GoogleRegistrationDetails, RegistrationChallenge, RegistrationDetails } from '../api/auth'
 import { authSessionChangedEvent, clearAuthSession, getAuthSession, saveAuthSession } from './session'
 import type { AuthSession } from './session'
 import { AuthContext } from './context'
@@ -26,8 +26,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return response
   }
 
-  const completeGoogleSignIn = async (code: string) => {
-    const response = await authApi.completeGoogle(code)
+  const completeGoogleSignIn = async (code: string, registration?: GoogleRegistrationDetails) => {
+    const response = await authApi.completeGoogle(code, registration)
     if (!('twoFactorRequired' in response)) applySession(response)
     return response
   }

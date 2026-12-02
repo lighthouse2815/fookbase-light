@@ -1,3 +1,5 @@
+using Fookbase.Api.Shared.ErrorHandling;
+
 namespace Fookbase.Api.Shared.Common;
 
 public enum ApplicationErrorType
@@ -6,14 +8,26 @@ public enum ApplicationErrorType
     UNAUTHORIZED,
     FORBIDDEN,
     NOT_FOUND,
-    CONFLICT
+    CONFLICT,
+    METHOD_NOT_ALLOWED,
+    UNSUPPORTED_MEDIA_TYPE,
+    TOO_MANY_REQUESTS,
+    INTERNAL_SERVER_ERROR
 }
 
 public sealed record ApplicationError(
     string Code,
     string Message,
     ApplicationErrorType Type,
-    IReadOnlyDictionary<string, string[]>? Details = null);
+    IReadOnlyDictionary<string, string[]>? Details = null)
+{
+    internal ApplicationError(
+        ErrorCode errorCode,
+        IReadOnlyDictionary<string, string[]>? details = null)
+        : this(errorCode.Code, errorCode.Message, errorCode.Type, details)
+    {
+    }
+}
 
 public sealed class ApplicationResult
 {

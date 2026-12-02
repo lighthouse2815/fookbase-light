@@ -1,8 +1,8 @@
+using Fookbase.Api.Modules.Media.Repositories;
 using Fookbase.Api.Modules.Media.Domain.Enums;
 using Fookbase.Api.Modules.Media.Abstractions;
 using Fookbase.Api.Modules.Media.Config;
 using Fookbase.Api.Modules.Media.Entities;
-using Fookbase.Api.Modules.Media.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Media.Background;
@@ -45,45 +45,28 @@ internal sealed class VideoProcessingWorker(
     private async Task<bool> ProcessNextAsync(CancellationToken stoppingToken)
     {
         using var scope = scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<FookbaseDbContext>();
+        var repository = scope.ServiceProvider.GetRequiredService<MediaRepository>();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<FookbaseUnitOfWork>();
         var now = timeProvider.GetUtcNow();
         var staleBefore = now.AddSeconds(-options.VideoProcessingTimeoutSeconds);
-        var candidate = await db.MediaProcessingJobs.AsNoTracking()
-            .Where(item =>
-                (item.Status == MediaProcessingJobStatus.PENDING && item.NextAttemptAtUtc <= now) ||
-                (item.Status == MediaProcessingJobStatus.PROCESSING &&
-                 item.StartedAtUtc != null && item.StartedAtUtc < staleBefore))
-            .OrderBy(item => item.NextAttemptAtUtc)
-            .ThenBy(item => item.CreatedAtUtc)
-            .Select(item => new { item.Id })
-            .FirstOrDefaultAsync(stoppingToken);
-        if (candidate is null)
+        var jobId = await repository.FindClaimableVideoJobIdAsync(now, staleBefore, stoppingToken);
+        if (jobId is null)
         {
             return false;
         }
 
-        var claimed = await db.MediaProcessingJobs
-            .Where(item => item.Id == candidate.Id &&
-                ((item.Status == MediaProcessingJobStatus.PENDING && item.NextAttemptAtUtc <= now) ||
-                 (item.Status == MediaProcessingJobStatus.PROCESSING &&
-                  item.StartedAtUtc != null && item.StartedAtUtc < staleBefore)))
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(item => item.Status, MediaProcessingJobStatus.PROCESSING)
-                .SetProperty(item => item.AttemptCount, item => item.AttemptCount + 1)
-                .SetProperty(item => item.StartedAtUtc, now)
-                .SetProperty(item => item.LastError, (string?)null), stoppingToken);
+        var claimed = await repository.TryClaimVideoJobAsync(jobId.Value, now, staleBefore, stoppingToken);
         if (claimed == 0)
         {
             return true;
         }
 
-        var job = await db.MediaProcessingJobs.SingleAsync(item => item.Id == candidate.Id, stoppingToken);
-
-        var asset = await db.MediaAssets.SingleOrDefaultAsync(asset => asset.Id == job.MediaId, stoppingToken);
+        var job = await repository.GetVideoJobForUpdateAsync(jobId.Value, stoppingToken);
+        var asset = await repository.FindAssetForUpdateAsync(job.MediaId, stoppingToken);
         if (asset is null || asset.Status != MediaStatus.PROCESSING || asset.MediaType != MediaType.VIDEO)
         {
             job.Fail(timeProvider.GetUtcNow(), "The media asset is no longer available for processing.");
-            await db.SaveChangesAsync(stoppingToken);
+            await unitOfWork.SaveChangesAsync(stoppingToken);
             return true;
         }
 
@@ -116,7 +99,7 @@ internal sealed class VideoProcessingWorker(
                 metadata.Height,
                 completedAt);
             job.Succeed(completedAt);
-            await db.SaveChangesAsync(stoppingToken);
+            await unitOfWork.SaveChangesAsync(stoppingToken);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -130,10 +113,10 @@ internal sealed class VideoProcessingWorker(
             {
                 asset.MarkProcessingFailed("Video processing failed.");
                 job.Fail(completedAt, exception.Message);
-                db.ObjectDeletions.Add(new ObjectDeletion(Guid.NewGuid(), asset.Id, asset.ObjectKey, completedAt));
-                db.ObjectDeletions.Add(new ObjectDeletion(Guid.NewGuid(),
+                repository.AddObjectDeletion(new ObjectDeletion(Guid.NewGuid(), asset.Id, asset.ObjectKey, completedAt));
+                repository.AddObjectDeletion(new ObjectDeletion(Guid.NewGuid(),
                     asset.Id, MediaAsset.ProcessedKey(asset.OwnerUserId, asset.Id), completedAt));
-                db.ObjectDeletions.Add(new ObjectDeletion(Guid.NewGuid(),
+                repository.AddObjectDeletion(new ObjectDeletion(Guid.NewGuid(),
                     asset.Id, MediaAsset.PosterKey(asset.OwnerUserId, asset.Id), completedAt));
             }
             else
@@ -141,7 +124,7 @@ internal sealed class VideoProcessingWorker(
                 job.Retry(completedAt.AddSeconds(options.VideoProcessingRetryDelaySeconds), exception.Message);
             }
 
-            await db.SaveChangesAsync(stoppingToken);
+            await unitOfWork.SaveChangesAsync(stoppingToken);
         }
         finally
         {

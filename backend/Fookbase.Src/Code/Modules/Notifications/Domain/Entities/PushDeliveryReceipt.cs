@@ -1,26 +1,14 @@
+using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
-using System.ComponentModel.DataAnnotations.Schema;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Notifications.Entities;
 
 [Index(nameof(ExpoReceiptId), IsUnique = true)]
 [Index(nameof(CheckedAtUtc), nameof(AvailableAtUtc))]
-public sealed class PushDeliveryReceipt
+public sealed class PushDeliveryReceipt : Entity
 {
     public const int MaximumExpoReceiptIdLength = 64;
-
-    private PushDeliveryReceipt()
-    {
-    }
-
-    public PushDeliveryReceipt(Guid id, Guid pushDeviceId, string expoReceiptId, DateTimeOffset availableAtUtc)
-    {
-        Id = id;
-        PushDeviceId = pushDeviceId;
-        ExpoReceiptId = expoReceiptId;
-        AvailableAtUtc = availableAtUtc;
-    }
 
     [Key]
     public Guid Id { get; private set; }
@@ -37,9 +25,21 @@ public sealed class PushDeliveryReceipt
 
     public int CheckAttempts { get; private set; }
 
-    [InverseProperty(nameof(PushDevice.DeliveryReceipts))]
-    [DeleteBehavior(DeleteBehavior.Cascade)]
     public PushDevice PushDevice { get; private set; } = null!;
+
+    private PushDeliveryReceipt()
+    {
+    }
+
+    public PushDeliveryReceipt(Guid id, Guid pushDeviceId, string expoReceiptId, DateTimeOffset availableAtUtc)
+    {
+        Id = id;
+        PushDeviceId = pushDeviceId;
+        ExpoReceiptId = expoReceiptId;
+        AvailableAtUtc = availableAtUtc;
+    }
+
+    public override object[] GetKeys() => [Id];
 
     public void MarkChecked(DateTimeOffset checkedAtUtc) => CheckedAtUtc ??= checkedAtUtc;
 

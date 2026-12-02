@@ -15,7 +15,7 @@ Không chạy nhiều replica API trong V1. SignalR và Zola Light presence là 
 - Compose giữ named volume cho PostgreSQL (`identity-postgres-data`) và Data Protection (`data-protection-keys`); hai volume này phải sống qua recreation container.
 - API không ghi media vào filesystem container. Browser upload trực tiếp bằng Cloudinary signed form; asset dùng authenticated delivery.
 - `/health/live` chỉ xác nhận process còn sống. `/health/ready` kiểm tra PostgreSQL và Cloudinary, nên chỉ endpoint này dùng để nhận traffic.
-- Swagger UI và OpenAPI chỉ bật ở môi trường Development/Testing; production không công khai `/swagger`. Đây chỉ là tài liệu/test API, không thay thế health check.
+- Swagger UI và OpenAPI bật ở môi trường Development để tra cứu API.
 - PostgreSQL chỉ bind vào `127.0.0.1` trên EC2. Khi cần truy cập từ máy cá nhân, dùng SSH tunnel; không mở cổng `5432` ra Internet.
 
 ## Chuẩn bị cấu hình
@@ -118,7 +118,7 @@ API không tin `X-Forwarded-*` khi setting này tắt hoặc proxy không nằm 
 
 ## Deploy
 
-`compose.yml` là stack local. Production dùng override, không public port service nội bộ:
+`compose.yml` khai báo PostgreSQL. `compose.prod.yml` thêm API và khởi tạo key ring cho production, với các service chạy trên mạng nội bộ Docker.
 
 ```bash
 set -a; . ./.env.production; set +a
@@ -128,12 +128,9 @@ BACKUP_DIR=/srv/fookbase-backups bash scripts/backup-postgres.sh
 docker compose -f compose.yml -f compose.prod.yml build api
 ```
 
-Trước lần deploy đầu tiên sau khi gộp 53 migration thành baseline
-`20261010061733_InitialFookbaseBaseline`, backup, kiểm tra đủ lịch sử cũ và chạy
-`scripts/baseline-migrations.sql` theo [hướng dẫn chuyển lịch sử](migration-history.md#database-hiện-có).
-Bước này chỉ thêm bản ghi lịch sử, giữ nguyên schema và dữ liệu.
-Chuẩn bị database trước khi push kích hoạt deploy tự động hoặc chạy workflow thủ công.
-Database mới chỉ cần chạy migration bình thường.
+Baseline mới áp dụng trên database trống. Với database production đang dùng bộ
+migration cũ, chuẩn bị kế hoạch chuyển dữ liệu trước khi chạy deploy.
+[Quy ước migration EF Core](migration-history.md#database-hiện-có)
 
 Chạy migration một lần trước khi đổi traffic. `Database__ApplyMigrationsOnStartup=false` trong production để tránh race khi sau này có replica:
 
@@ -161,15 +158,27 @@ Nếu deploy lỗi, giữ volume, rollback image/application tương thích sche
 
 CI tự động đang tạm dừng; workflow `.github/workflows/ci.yml` chỉ chạy thủ công từ tab Actions trên GitHub. Để bật lại CI tự động, khôi phục trigger `push` và `pull_request` cho workflow này.
 
-Workflow `.github/workflows/deploy-ec2.yml` vẫn chạy tự động sau mỗi push vào `main` và có thể chạy thủ công từ tab Actions. Nó chạy trên self-hosted runner mang label `fookbase-production` tại EC2, build main web, publish source release, build API, chạy migration, chờ `/health/ready`, rồi publish static assets. Runner chủ động kết nối GitHub nên không phải mở port SSH cho dải IP GitHub Actions.
+Workflow `.github/workflows/deploy-ec2.yml` build API trên GitHub-hosted runner
+khi push vào `main`. Image được đưa lên GHCR với tag theo commit và tag `main`.
+Web, Admin và Zola vẫn build riêng trên Cloudflare Pages.
 
-Runner phải chạy qua systemd service `actions.runner.lighthouse2815-fookbase-light.fookbase-production.service` dưới user `ubuntu`, có quyền chạy Docker và `sudo` cho các thao tác deploy. Web hiện được publish là `frontend/web`; admin và Zola Light chỉ nên thêm vào workflow sau khi có host/path production riêng.
+Trên EC2, service systemd chạy `scripts/deploy-ec2.sh` mỗi 5 phút. Script kéo
+image từ GHCR, đối chiếu lịch sử migration với PostgreSQL, sao lưu trước khi áp
+dụng migration mới và chờ readiness sau khi đổi image. Image cũ được giữ với
+tag `fookbase-light-api:previous`. Khi đổi schema, migration cần tương thích với
+image trước để có thể quay lại image mà vẫn giữ dữ liệu.
 
-Trước mỗi build API, `scripts/deploy-ec2.sh` giữ tag image hiện tại và image rollback,
-dọn image không còn tag rồi dọn cache build chưa dùng với ngưỡng Docker Buildx
-`--max-used-space 1GB`. Runner cần Buildx hỗ trợ tùy chọn này. Các volume PostgreSQL
-và Data Protection được giữ nguyên. Dọn image trước giúp giải phóng tham chiếu đang
-giữ các layer cache cũ.
+Cài service trên EC2 sau khi bản tương thích với database hiện tại đã có trên
+`main`. Nếu image GHCR private, đăng nhập GHCR cho root bằng credential chỉ có
+quyền đọc image qua `docker login --password-stdin`. Sau đó chạy:
+
+```bash
+sudo install -m 755 scripts/deploy-ec2.sh /usr/local/sbin/fookbase-deploy-image
+sudo install -m 644 scripts/systemd/fookbase-image-deploy.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start fookbase-image-deploy.service
+sudo systemctl enable --now fookbase-image-deploy.timer
+```
 
 Nếu ổ đĩa đầy khiến runner không bắt đầu được job, dùng SSH kiểm tra `df -h /`,
 `sudo docker system df` và health PostgreSQL. Có thể chạy riêng hai bước dọn cache:
@@ -213,15 +222,9 @@ Compose production đặt grace period API 45 giây để `BackgroundService` nh
 
 Application logs JSON ra stdout ở Production, không ghi file log trong container. Runtime Docker phải cấu hình log rotation (ví dụ `json-file` với `max-size`/`max-file`) hoặc thu stdout. Log request gồm method/path/status/duration/request ID và UserId khi đã xác thực; không log body, token, password, key, recovery code hay connection string. Client có thể cung cấp `X-Request-Id` từ error ProblemDetails để operator tìm log.
 
-## Test và migration policy
+## Quy trình migration
 
-Không chạy `dotnet test FookbaseLight.sln` làm integration regression vì projects từng dùng chung database có thể race migration. Lệnh chuẩn là:
-
-```bash
-bash scripts/test-backend.sh
-```
-
-Script tạo một PostgreSQL container tạm, database riêng cho từng nhóm test và chạy tuần tự. `scripts/check-migrations.sh` kiểm tra ID migration trùng/future-dated; thêm `CHECK_EF_MODEL=true` với connection string design-time để kiểm tra pending model changes. Luôn backup, migration một lần, start/restart một API, chờ readiness rồi smoke test.
+`scripts/check-migrations.sh` kiểm tra ID migration trùng/future-dated; thêm `CHECK_EF_MODEL=true` với connection string design-time để kiểm tra pending model changes. Luôn backup, migration một lần, start/restart một API, chờ readiness rồi smoke test.
 
 ## Đường scale được hoãn
 

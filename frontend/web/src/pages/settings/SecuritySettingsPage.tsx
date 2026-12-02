@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { authApi, type AuthSessionInfo, type RecoveryCodes, type SecurityState, type TwoFactorSetup } from '../../api/auth'
+import { ApiError } from '../../api/client'
 import { useAuth } from '../../auth/useAuth'
 import { Mascot } from 'page-mascot'
 import { usePreferences } from '../../preferences'
@@ -20,9 +21,73 @@ function SessionDeviceIcon({ deviceType }: { deviceType: ReturnType<typeof getSe
 export default function SecuritySettingsPage() {
   const { language, t } = usePreferences()
   const sessionDateFormat = new Intl.DateTimeFormat(language === 'vi' ? 'vi-VN' : 'en-US', { dateStyle: 'short', timeStyle: 'short' })
-  const { changePassword } = useAuth(); const [security, setSecurity] = useState<SecurityState | null>(null); const [sessions, setSessions] = useState<AuthSessionInfo[]>([]); const [setup, setSetup] = useState<TwoFactorSetup | null>(null); const [code, setCode] = useState(''); const [codes, setCodes] = useState<RecoveryCodes | null>(null); const [currentPassword, setCurrentPassword] = useState(''); const [newPassword, setNewPassword] = useState('')
-  const load = () => { void authApi.security().then(setSecurity); void authApi.sessions().then(setSessions) }; useEffect(load, [])
-  return <main className="mx-auto max-w-2xl space-y-6 p-6 text-text"><div className="flex items-center gap-4"><Mascot directions="/mascots/knight-directions.webp" reactions="/mascots/knight-reactions.webp" size={64} label="Security Knight Mascot" /><h1 className="text-2xl font-bold">Bảo mật</h1></div><section className="rounded-xl border border-border bg-surface p-4"><h2 className="font-bold">Đổi mật khẩu</h2><input className="m-1 rounded bg-surface-2 p-2" type="password" placeholder="Mật khẩu hiện tại" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} /><input className="m-1 rounded bg-surface-2 p-2" type="password" placeholder="Mật khẩu mới" value={newPassword} onChange={e => setNewPassword(e.target.value)} /><button className="rounded bg-primary px-3 py-2 text-white" onClick={() => void changePassword({ currentPassword, newPassword, confirmPassword: newPassword })}>Đổi</button></section>
+  const { session, changePassword } = useAuth()
+  const [security, setSecurity] = useState<SecurityState | null>(null)
+  const [securityLoadFailed, setSecurityLoadFailed] = useState(false)
+  const [sessions, setSessions] = useState<AuthSessionInfo[]>([])
+  const [setup, setSetup] = useState<TwoFactorSetup | null>(null)
+  const [code, setCode] = useState('')
+  const [codes, setCodes] = useState<RecoveryCodes | null>(null)
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [passwordLinkStatus, setPasswordLinkStatus] = useState<'idle' | 'sending' | 'sent'>('idle')
+  const [passwordLinkError, setPasswordLinkError] = useState<string | null>(null)
+  const hasPassword = security?.hasPassword
+  const passwordStatusKnown = typeof hasPassword === 'boolean'
+  const needsPassword = hasPassword === false
+  const verifiedEmail = session?.user.emailConfirmed ? session.user.email : null
+
+  const load = () => {
+    void authApi.security().then(setSecurity).catch(() => setSecurityLoadFailed(true))
+    void authApi.sessions().then(setSessions)
+  }
+  useEffect(load, [])
+
+  const sendPasswordSetupLink = async () => {
+    if (!needsPassword || !verifiedEmail || passwordLinkStatus === 'sending') return
+
+    setPasswordLinkStatus('sending')
+    setPasswordLinkError(null)
+    try {
+      await authApi.requestPasswordReset(verifiedEmail)
+      setPasswordLinkStatus('sent')
+    } catch (error) {
+      setPasswordLinkError(error instanceof ApiError ? error.message : t('passwordSetupEmailFailed'))
+      setPasswordLinkStatus('idle')
+    }
+  }
+
+  return <main className="mx-auto max-w-2xl space-y-6 p-6 text-text"><div className="flex items-center gap-4"><Mascot directions="/mascots/knight-directions.webp" reactions="/mascots/knight-reactions.webp" size={64} label="Security Knight Mascot" /><h1 className="text-2xl font-bold">Bảo mật</h1></div>
+    <section className="space-y-3 rounded-xl border border-border bg-surface p-4" aria-labelledby="password-settings-title">
+      <h2 id="password-settings-title" className="font-bold">{t(passwordStatusKnown ? needsPassword ? 'setPassword' : 'changePassword' : 'password')}</h2>
+      {!passwordStatusKnown && (securityLoadFailed || security ? (
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <p role="alert">{t('unableLoadPasswordStatus')}</p>
+          <button type="button" className="font-semibold text-primary" onClick={() => { setSecurity(null); setSecurityLoadFailed(false); load() }}>{t('retry')}</button>
+        </div>
+      ) : <p role="status" className="text-sm text-text-muted">{t('loading')}</p>)}
+      {needsPassword && (
+        <>
+          <p className="text-sm text-text-muted">
+            {verifiedEmail ? t('passwordSetupDescription').replace('{email}', () => verifiedEmail) : t('passwordSetupEmailRequired')}
+          </p>
+          {verifiedEmail && passwordLinkStatus !== 'sent' && (
+            <button type="button" className="rounded bg-primary px-3 py-2 text-white disabled:opacity-60" disabled={passwordLinkStatus === 'sending'} onClick={() => void sendPasswordSetupLink()}>
+              {t(passwordLinkStatus === 'sending' ? 'pleaseWait' : 'setPassword')}
+            </button>
+          )}
+          {passwordLinkStatus === 'sent' && <p role="status" className="text-sm text-secondary">{t('passwordSetupEmailSent')}</p>}
+          {passwordLinkError && <p role="alert" className="text-sm text-danger">{passwordLinkError}</p>}
+        </>
+      )}
+      {hasPassword === true && (
+        <>
+          <input className="m-1 rounded bg-surface-2 p-2" type="password" autoComplete="current-password" aria-label={t('currentPassword')} placeholder={t('currentPassword')} value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} />
+          <input className="m-1 rounded bg-surface-2 p-2" type="password" autoComplete="new-password" aria-label={t('newPassword')} placeholder={t('newPassword')} value={newPassword} onChange={e => setNewPassword(e.target.value)} />
+          <button type="button" className="rounded bg-primary px-3 py-2 text-white" onClick={() => void changePassword({ currentPassword, newPassword, confirmPassword: newPassword })}>{t('changePassword')}</button>
+        </>
+      )}
+    </section>
     <section className="rounded-xl border border-border bg-surface p-4 sm:p-5" aria-labelledby="active-sessions-title">
       <div className="mb-4">
         <div className="flex items-center gap-2">

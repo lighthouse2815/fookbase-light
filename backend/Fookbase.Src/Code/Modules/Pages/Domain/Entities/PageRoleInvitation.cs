@@ -1,5 +1,5 @@
+using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
-using System.ComponentModel.DataAnnotations.Schema;
 using Fookbase.Api.Modules.Identity.Entities;
 using Fookbase.Api.Modules.Pages.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -8,34 +8,13 @@ namespace Fookbase.Api.Modules.Pages.Entities;
 
 [Index(nameof(PageId), nameof(InviteeUserId), IsUnique = true)]
 [Index(nameof(InviteeUserId), nameof(Status), nameof(CreatedAtUtc))]
-public sealed class PageRoleInvitation
+public sealed class PageRoleInvitation : Entity
 {
-    private PageRoleInvitation() { }
-
-    public PageRoleInvitation(
-        Guid id,
-        Guid pageId,
-        Guid inviterUserId,
-        Guid inviteeUserId,
-        PageRole role,
-        DateTimeOffset createdAtUtc)
-    {
-        Id = id;
-        PageId = pageId;
-        InviterUserId = inviterUserId;
-        InviteeUserId = inviteeUserId;
-        Role = role;
-        Status = PageRoleInvitationStatus.PENDING;
-        CreatedAtUtc = createdAtUtc;
-    }
-
     [Key]
     public Guid Id { get; private set; }
 
     public Guid PageId { get; private set; }
 
-    [InverseProperty(nameof(Page.RoleInvitations))]
-    [DeleteBehavior(DeleteBehavior.Cascade)]
     public Page Page { get; private set; } = null!;
 
     public Guid InviterUserId { get; private set; }
@@ -55,6 +34,27 @@ public sealed class PageRoleInvitation
     public DateTimeOffset CreatedAtUtc { get; private set; }
 
     public DateTimeOffset? RespondedAtUtc { get; private set; }
+
+    private PageRoleInvitation() { }
+
+    public PageRoleInvitation(
+        Guid id,
+        Guid pageId,
+        Guid inviterUserId,
+        Guid inviteeUserId,
+        PageRole role,
+        DateTimeOffset createdAtUtc)
+    {
+        Id = id;
+        PageId = pageId;
+        InviterUserId = inviterUserId;
+        InviteeUserId = inviteeUserId;
+        Role = role;
+        Status = PageRoleInvitationStatus.PENDING;
+        CreatedAtUtc = createdAtUtc;
+    }
+
+    public override object[] GetKeys() => [Id];
 
     public void Accept(DateTimeOffset respondedAtUtc) => Respond(PageRoleInvitationStatus.ACCEPTED, respondedAtUtc);
 

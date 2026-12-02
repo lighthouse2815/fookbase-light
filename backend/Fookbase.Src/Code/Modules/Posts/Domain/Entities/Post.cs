@@ -4,6 +4,7 @@ using Fookbase.Api.Modules.Identity.Entities;
 using Fookbase.Api.Modules.Posts.Common;
 using Fookbase.Api.Modules.Posts.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Volo.Abp.Domain.Entities;
 
 namespace Fookbase.Api.Modules.Posts.Entities;
 
@@ -14,42 +15,9 @@ namespace Fookbase.Api.Modules.Posts.Entities;
 [Index(nameof(ContainerType), nameof(ContainerId), nameof(CreatedAtUtc), nameof(Id))]
 [Index(nameof(PostType), nameof(CreatedAtUtc), nameof(Id))]
 [Index(nameof(PostType), nameof(AuthorUserId), nameof(CreatedAtUtc), nameof(Id))]
-public sealed class Post
+public sealed class Post : Entity
 {
     public const string CoverUpdatedPostContent = "đã cập nhật ảnh bìa.";
-    private Post() { }
-
-    public Post(
-        Guid id,
-        Guid authorUserId,
-        string content,
-        PostPrivacy privacy,
-        DateTimeOffset createdAtUtc,
-        PostType postType = PostType.STANDARD)
-        : this(id, authorUserId, content, privacy, PostContainerType.PROFILE, authorUserId,
-            createdAtUtc, postType)
-    {
-    }
-
-    public Post(
-        Guid id,
-        Guid authorUserId,
-        string content,
-        PostPrivacy privacy,
-        PostContainerType containerType,
-        Guid containerId,
-        DateTimeOffset createdAtUtc,
-        PostType postType = PostType.STANDARD)
-    {
-        Id = id;
-        AuthorUserId = authorUserId;
-        Content = PostNormalization.NormalizeContent(content);
-        Privacy = privacy;
-        ContainerType = containerType;
-        ContainerId = containerId;
-        PostType = postType;
-        CreatedAtUtc = createdAtUtc;
-    }
 
     public Guid Id { get; private set; }
 
@@ -95,6 +63,42 @@ public sealed class Post
     public ICollection<PostSave> Saves { get; private set; } = new List<PostSave>();
 
     public ICollection<PostShare> Shares { get; private set; } = new List<PostShare>();
+
+    private Post() { }
+
+    public Post(
+        Guid id,
+        Guid authorUserId,
+        string content,
+        PostPrivacy privacy,
+        DateTimeOffset createdAtUtc,
+        PostType postType = PostType.STANDARD)
+        : this(id, authorUserId, content, privacy, PostContainerType.PROFILE, authorUserId,
+            createdAtUtc, postType)
+    {
+    }
+
+    public Post(
+        Guid id,
+        Guid authorUserId,
+        string content,
+        PostPrivacy privacy,
+        PostContainerType containerType,
+        Guid containerId,
+        DateTimeOffset createdAtUtc,
+        PostType postType = PostType.STANDARD)
+    {
+        Id = id;
+        AuthorUserId = authorUserId;
+        Content = PostNormalization.NormalizeContent(content);
+        Privacy = privacy;
+        ContainerType = containerType;
+        ContainerId = containerId;
+        PostType = postType;
+        CreatedAtUtc = createdAtUtc;
+    }
+
+    public override object[] GetKeys() => [Id];
 
     public void Update(string content, PostPrivacy privacy, DateTimeOffset updatedAtUtc)
     {

@@ -1,5 +1,6 @@
 using Fookbase.Api.Shared.Common;
 using System.Security.Claims;
+using Fookbase.Api.Modules.AdminAudit.Common;
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Identity.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -25,6 +26,7 @@ public sealed class SessionsController(
     }
 
     [HttpDelete("{sessionId:guid}")]
+    [AdminAudit]
     [Authorize]
     public async Task<IResult> RevokeSessionAsync(
         [FromRoute] Guid sessionId,
@@ -37,6 +39,7 @@ public sealed class SessionsController(
     }
 
     [HttpPost("revoke-others")]
+    [AdminAudit]
     [Authorize]
     public async Task<IResult> RevokeOtherSessionsAsync(
         CancellationToken cancellationToken)

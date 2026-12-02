@@ -11,7 +11,7 @@ namespace Fookbase.Api.Modules.Media.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/media")]
-public sealed class MediaController(MediaService service) : ControllerBase
+public sealed class MediaController(MediaService service, MediaReadService mediaRead) : ControllerBase
 {
     [HttpPost("uploads")]
     public async Task<IActionResult> CreateUploadAsync(
@@ -57,7 +57,7 @@ public sealed class MediaController(MediaService service) : ControllerBase
         Guid mediaId, CancellationToken cancellationToken)
     {
         if (!TryGetActorUserId(User, out var ownerUserId)) return Unauthorized();
-        var result = await service.CreateOwnerReadUrlAsync(ownerUserId, mediaId, false, cancellationToken);
+        var result = await mediaRead.CreateOwnerReadUrlAsync(ownerUserId, mediaId, false, cancellationToken);
         return result.Succeeded ? Ok(result.Value) : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
     }
 
@@ -66,7 +66,7 @@ public sealed class MediaController(MediaService service) : ControllerBase
         Guid mediaId, CancellationToken cancellationToken)
     {
         if (!TryGetActorUserId(User, out var ownerUserId)) return Unauthorized();
-        var result = await service.CreateOwnerReadUrlAsync(ownerUserId, mediaId, true, cancellationToken);
+        var result = await mediaRead.CreateOwnerReadUrlAsync(ownerUserId, mediaId, true, cancellationToken);
         return result.Succeeded ? Ok(result.Value) : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
     }
 

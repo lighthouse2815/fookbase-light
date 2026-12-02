@@ -1,3 +1,6 @@
+using Fookbase.Api.Modules.Posts.Mappers;
+using Fookbase.Api.Modules.Reels.Mappers;
+using Fookbase.Api.Modules.Reels.Repositories;
 using Microsoft.AspNetCore.WebUtilities;
 using System.Globalization;
 using System.Text;
@@ -8,20 +11,25 @@ using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Posts.DTOs.Responses;
 using Fookbase.Api.Modules.Posts.Domain.Enums;
 using Fookbase.Api.Modules.Posts.Entities;
+using Fookbase.Api.Modules.Posts.Repositories;
 using Fookbase.Api.Modules.Posts.Services;
 using Fookbase.Api.Modules.Reels.DTOs.Responses;
 using Fookbase.Api.Modules.Reels.Entities;
-using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.EntityFrameworkCore;
+using Volo.Abp.Domain.Repositories;
 using PublicProfileHandle = Fookbase.Api.Modules.Users.Common.PublicProfileHandle;
+using UserProfileRoutes = Fookbase.Api.Modules.Users.Common.UserProfileRoutes;
 
 namespace Fookbase.Api.Modules.Reels.Services;
 
 public sealed class ReelsService(
-    FookbaseDbContext dbContext,
-    FriendsService friendsService,
+    ReelsRepository repository,
+    IRepository<PostMedia> postMediaRepository,
+    FookbaseUnitOfWork unitOfWork,
+    RelationshipQueryService relationshipQueries,
     MediaService mediaService,
-    SocialInteractionsService socialInteractionsService,
+    MediaReadService mediaRead,
+    PostMetadataService postMetadataService,
     TimeProvider timeProvider)
 {
     public const int DefaultPageSize = 20;
@@ -44,15 +52,16 @@ public sealed class ReelsService(
             return ApplicationResult<ReelResponse>.Failure(mediaValidation.Error!);
         }
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         try
         {
             var post = new Post(
                 Guid.NewGuid(), actorUserId, normalizedCaption, parsedPrivacy, timeProvider.GetUtcNow(), postType: PostType.REEL);
-            dbContext.Posts.Add(post);
-            dbContext.PostMedia.Add(new PostMedia(post.Id, videoMediaId, 0));
-            await dbContext.SaveChangesAsync(cancellationToken);
-            await socialInteractionsService.SynchronizePostMetadataAsync(post.Id, actorUserId, cancellationToken);
+            await repository.InsertAsync(post, cancellationToken: cancellationToken);
+            await postMediaRepository.InsertAsync(
+                new PostMedia(post.Id, videoMediaId, 0), cancellationToken: cancellationToken);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+            await postMetadataService.SynchronizeAsync(post.Id, actorUserId, cancellationToken);
 
             await transaction.CommitAsync(cancellationToken);
             return ApplicationResult<ReelResponse>.Success(
@@ -71,7 +80,7 @@ public sealed class ReelsService(
         CancellationToken cancellationToken = default)
     {
         var viewer = await CreateViewerContextAsync(viewerUserId, cancellationToken);
-        var reel = await ReelMediaQuery.ApplyReadyMedia(dbContext.Posts.AsNoTracking(), dbContext)
+        var reel = await repository.ApplyReadyMedia(repository.QueryPosts())
             .SingleOrDefaultAsync(
             post => post.Id == reelId && post.PostType == PostType.REEL &&
                     post.ContainerType == PostContainerType.PROFILE && post.DeletedAtUtc == null,
@@ -105,35 +114,22 @@ public sealed class ReelsService(
         }
 
         var viewer = await CreateRequiredViewerContextAsync(viewerUserId, cancellationToken);
-        var query = ReelMediaQuery.ApplyReadyMedia(
-            PostVisibility.ApplyDirectAccess(dbContext.Posts.AsNoTracking(), viewer), dbContext)
+        var query = repository.ApplyReadyMedia(PostVisibility.ApplyDirectAccess(repository.QueryPosts(), viewer))
             .Where(post => post.PostType == PostType.REEL);
         if (following)
         {
-            var followingUserIds = dbContext.UserFollows.AsNoTracking()
-                .Where(follow => follow.FollowerUserId == viewerUserId)
-                .Select(follow => follow.FollowingUserId);
+            var followingUserIds = repository.QueryFollowingUserIds(viewerUserId);
             query = query.Where(post => followingUserIds.Contains(post.AuthorUserId));
         }
         List<Post> reels;
         string? nextCursor;
         if (!following)
         {
-            var followedAuthorIds = dbContext.UserFollows.AsNoTracking()
-                .Where(follow => follow.FollowerUserId == viewerUserId)
-                .Select(follow => follow.FollowingUserId);
-            var reactedReelIds = dbContext.PostReactions.AsNoTracking()
-                .Where(reaction => reaction.UserId == viewerUserId)
-                .Select(reaction => reaction.PostId);
-            var commentedReelIds = dbContext.Comments.AsNoTracking()
-                .Where(comment => comment.AuthorUserId == viewerUserId && comment.DeletedAtUtc == null)
-                .Select(comment => comment.PostId);
-            var completedReelIds = dbContext.ReelViews.AsNoTracking()
-                .Where(view => view.ViewerUserId == viewerUserId && view.Completed)
-                .Select(view => view.ReelPostId);
-            var viewedReelIds = dbContext.ReelViews.AsNoTracking()
-                .Where(view => view.ViewerUserId == viewerUserId)
-                .Select(view => view.ReelPostId);
+            var followedAuthorIds = repository.QueryFollowedAuthorIds(viewerUserId);
+            var reactedReelIds = repository.QueryReactedReelIds(viewerUserId);
+            var commentedReelIds = repository.QueryCommentedReelIds(viewerUserId);
+            var completedReelIds = repository.QueryCompletedReelIds(viewerUserId);
+            var viewedReelIds = repository.QueryViewedReelIds(viewerUserId);
             var ranked = query.Select(reel => new
             {
                 Reel = reel,
@@ -193,10 +189,7 @@ public sealed class ReelsService(
         CancellationToken cancellationToken = default)
     {
         var viewer = await CreateRequiredViewerContextAsync(viewerUserId, cancellationToken);
-        var reel = await dbContext.Posts.AsNoTracking().SingleOrDefaultAsync(
-            post => post.Id == reelId && post.PostType == PostType.REEL &&
-                    post.ContainerType == PostContainerType.PROFILE && post.DeletedAtUtc == null,
-            cancellationToken);
+        var reel = await repository.FindActiveReelAsync(reelId, cancellationToken);
         if (reel is null || !PostVisibility.CanDirectlyAccess(reel, viewer))
         {
             return NotFound<ReelMediaAccessResponse>();
@@ -209,19 +202,14 @@ public sealed class ReelsService(
         }
 
         var access = poster
-            ? await mediaService.CreatePosterReadUrlAsync(videoMediaId.Value, cancellationToken)
-            : await mediaService.CreateReadUrlAsync(videoMediaId.Value, cancellationToken);
+            ? await mediaRead.CreatePosterReadUrlAsync(videoMediaId.Value, cancellationToken)
+            : await mediaRead.CreateReadUrlAsync(videoMediaId.Value, cancellationToken);
         if (!access.Succeeded)
         {
             return NotFound<ReelMediaAccessResponse>();
         }
 
-        return ApplicationResult<ReelMediaAccessResponse>.Success(new ReelMediaAccessResponse(
-            access.Value!.MediaId,
-            access.Value.Url,
-            access.Value.ExpiresAtUtc,
-            access.Value.MediaType,
-            access.Value.ContentType));
+        return ApplicationResult<ReelMediaAccessResponse>.Success(ReelsMapper.ToMediaAccessResponse(access.Value!));
     }
 
     public async Task<ApplicationResult> RecordViewAsync(
@@ -233,10 +221,7 @@ public sealed class ReelsService(
         CancellationToken cancellationToken = default)
     {
         var viewer = await CreateRequiredViewerContextAsync(viewerUserId, cancellationToken);
-        var reel = await dbContext.Posts.AsNoTracking().SingleOrDefaultAsync(
-            post => post.Id == reelId && post.PostType == PostType.REEL &&
-                    post.ContainerType == PostContainerType.PROFILE && post.DeletedAtUtc == null,
-            cancellationToken);
+        var reel = await repository.FindActiveReelAsync(reelId, cancellationToken);
         if (reel is null || !PostVisibility.CanDirectlyAccess(reel, viewer))
         {
             return NotFound();
@@ -254,7 +239,7 @@ public sealed class ReelsService(
                 "Watch duration cannot exceed the reel duration.");
         }
 
-        dbContext.ReelViews.Add(new ReelView(
+        repository.AddReelView(new ReelView(
             Guid.NewGuid(),
             reelId,
             viewerUserId,
@@ -262,7 +247,7 @@ public sealed class ReelsService(
             completed,
             replayed,
             timeProvider.GetUtcNow()));
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
         return ApplicationResult.Success();
     }
 
@@ -278,66 +263,34 @@ public sealed class ReelsService(
 
         var reelIds = reels.Select(reel => reel.Id).ToArray();
         var authorIds = reels.Select(reel => reel.AuthorUserId).Distinct().ToArray();
-        var mediaRows = await (
-            from postMedia in dbContext.PostMedia.AsNoTracking()
-            join asset in ReelMediaQuery.ReadyVideos(dbContext.MediaAssets.AsNoTracking())
-                on postMedia.MediaId equals asset.Id
-            where reelIds.Contains(postMedia.PostId)
-            select new ReelMediaRow(
-                postMedia.PostId,
-                asset.Id,
-                asset.DurationMs ?? 0,
-                asset.Width ?? 0,
-                asset.Height ?? 0))
-            .ToDictionaryAsync(row => row.PostId, cancellationToken);
-        var profiles = await dbContext.UserProfiles.AsNoTracking()
-            .Where(profile => authorIds.Contains(profile.UserId))
+        var mediaRows = await repository.LoadReadyMediaAsync(reelIds, cancellationToken);
+        var profiles = await repository.QueryProfiles(authorIds)
             .Select(profile => new AuthorProfile(
                 profile.UserId,
-                profile.Username,
                 profile.DisplayName,
-                profile.AvatarUrl,
                 profile.AvatarMediaId))
             .ToDictionaryAsync(profile => profile.UserId, cancellationToken);
-        var users = await dbContext.Users.AsNoTracking()
-            .Where(user => authorIds.Contains(user.Id))
+        var users = await repository.QueryUsers(authorIds)
             .Select(user => new AuthorUser(user.Id, user.UserName))
             .ToDictionaryAsync(user => user.UserId, cancellationToken);
-        var commentCounts = await dbContext.Comments.AsNoTracking()
-            .Where(comment => reelIds.Contains(comment.PostId) && comment.DeletedAtUtc == null)
-            .GroupBy(comment => comment.PostId)
-            .Select(group => new CountRow(group.Key, group.Count()))
-            .ToDictionaryAsync(row => row.Id, row => row.Count, cancellationToken);
-        var reactions = await dbContext.PostReactions.AsNoTracking()
-            .Where(reaction => reelIds.Contains(reaction.PostId))
+        var commentCounts = await repository.LoadCommentCountsAsync(reelIds, cancellationToken);
+        var reactions = await repository.QueryReactions(reelIds)
             .GroupBy(reaction => new { reaction.PostId, reaction.Type })
             .Select(group => new ReactionRow(group.Key.PostId, group.Key.Type, group.Count()))
             .ToListAsync(cancellationToken);
         var viewerReactions = viewerUserId is null
             ? []
-            : await dbContext.PostReactions.AsNoTracking()
-                .Where(reaction => reelIds.Contains(reaction.PostId) && reaction.UserId == viewerUserId.Value)
-                .ToDictionaryAsync(
-                    reaction => reaction.PostId,
-                    reaction => reaction.Type.ToString().ToLowerInvariant(),
-                    cancellationToken);
+            : await repository.LoadViewerReactionsAsync(reelIds, viewerUserId.Value, cancellationToken);
         var savedReelIds = viewerUserId is null
             ? new HashSet<Guid>()
-            : (await dbContext.PostSaves.AsNoTracking()
-                .Where(save => save.UserId == viewerUserId.Value && reelIds.Contains(save.PostId))
-                .Select(save => save.PostId)
-                .ToListAsync(cancellationToken))
+            : (await repository.LoadSavedReelIdsAsync(viewerUserId.Value, reelIds, cancellationToken))
                 .ToHashSet();
         var followedAuthorIds = viewerUserId is null
             ? new HashSet<Guid>()
-            : (await dbContext.UserFollows.AsNoTracking()
-                .Where(follow => follow.FollowerUserId == viewerUserId.Value && authorIds.Contains(follow.FollowingUserId))
-                .Select(follow => follow.FollowingUserId)
-                .ToListAsync(cancellationToken))
+            : (await repository.LoadFollowedAuthorIdsAsync(viewerUserId.Value, authorIds, cancellationToken))
                 .ToHashSet();
-        var mentionRows = await dbContext.PostMentions.AsNoTracking()
-            .Where(mention => reelIds.Contains(mention.PostId))
-            .Select(mention => new MentionRow(
+        var mentionRows = await repository.QueryMentionRows(reelIds)
+            .Select(mention => new ContentMentionRow(
                 mention.PostId,
                 mention.MentionedUserId,
                 mention.StartIndex,
@@ -346,12 +299,8 @@ public sealed class ReelsService(
         var mentionedUserIds = mentionRows.Select(mention => mention.UserId).Distinct().ToArray();
         var mentionedProfiles = mentionedUserIds.Length == 0
             ? new Dictionary<Guid, string>()
-            : await dbContext.UserProfiles.AsNoTracking()
-                .Where(profile => mentionedUserIds.Contains(profile.UserId))
-                .ToDictionaryAsync(profile => profile.UserId, profile => profile.Username, cancellationToken);
-        var viewCounts = await dbContext.ReelViews.AsNoTracking()
-            .Where(view => reelIds.Contains(view.ReelPostId))
-            .GroupBy(view => view.ReelPostId)
+            : await repository.LoadMentionedProfilesAsync(mentionedUserIds, cancellationToken);
+        var viewCounts = await repository.QueryViewCounts(reelIds)
             .Select(group => new ViewCountRow(group.Key, group.LongCount(), group.LongCount(view => view.Completed)))
             .ToDictionaryAsync(row => row.ReelPostId, cancellationToken);
 
@@ -360,7 +309,7 @@ public sealed class ReelsService(
             var media = mediaRows[reel.Id];
             var profile = profiles.GetValueOrDefault(reel.AuthorUserId);
             var user = users.GetValueOrDefault(reel.AuthorUserId);
-            var username = PublicProfileHandle.From(profile?.Username ?? user?.Username ?? string.Empty);
+            var username = PublicProfileHandle.From(user?.Username);
             var displayName = profile?.DisplayName ?? (string.IsNullOrWhiteSpace(username) ? "Người dùng" : username);
             var reactionCounts = reactions
                 .Where(reaction => reaction.PostId == reel.Id)
@@ -368,24 +317,15 @@ public sealed class ReelsService(
                     reaction => reaction.Type.ToString().ToLowerInvariant(),
                     reaction => reaction.Count);
             var views = viewCounts.GetValueOrDefault(reel.Id);
-            return new ReelResponse(
-                reel.Id,
+            return ReelsMapper.ToReelResponse(
+                reel,
                 new ReelAuthorResponse(
                     reel.AuthorUserId,
                     username,
                     displayName,
-                    profile?.AvatarMediaId is not null
-                        ? "/api/users/" + reel.AuthorUserId + "/avatar"
-                        : profile?.AvatarUrl),
-                reel.Content,
-                PrivacyName(reel.Privacy),
-                reel.CreatedAtUtc,
-                reel.UpdatedAtUtc,
-                new ReelVideoResponse(
-                    media.MediaId,
-                    media.DurationMs,
-                    media.Width,
-                    media.Height,
+                    UserProfileRoutes.AvatarUrl(reel.AuthorUserId, profile?.AvatarMediaId)),
+                ReelsMapper.ToVideoResponse(
+                    media,
                     "video/mp4",
                     "/api/reels/" + reel.Id + "/video/access",
                     "/api/reels/" + reel.Id + "/poster/access"),
@@ -400,34 +340,16 @@ public sealed class ReelsService(
                 mentionRows
                     .Where(mention => mention.SourceId == reel.Id && mentionedProfiles.ContainsKey(mention.UserId))
                     .OrderBy(mention => mention.StartIndex)
-                    .Select(mention => new ContentMentionResponse(
-                        mention.UserId,
-                        mentionedProfiles[mention.UserId],
-                        mention.StartIndex,
-                        mention.Length))
+                    .Select(mention => PostsMapper.ToMentionResponse(mention, mentionedProfiles[mention.UserId]))
                     .ToList());
         }).ToList();
     }
 
     private async Task<Guid?> GetReadyVideoMediaIdAsync(Guid reelId, CancellationToken cancellationToken) =>
-        await dbContext.PostMedia.AsNoTracking()
-            .Where(postMedia => postMedia.PostId == reelId)
-            .Join(
-                ReelMediaQuery.ReadyVideos(dbContext.MediaAssets.AsNoTracking()),
-                postMedia => postMedia.MediaId,
-                asset => asset.Id,
-                (postMedia, _) => (Guid?)postMedia.MediaId)
-            .SingleOrDefaultAsync(cancellationToken);
+        await repository.LoadReadyVideoMediaIdAsync(reelId, cancellationToken);
 
     private async Task<MediaAsset?> GetReadyVideoAsync(Guid reelId, CancellationToken cancellationToken) =>
-        await dbContext.PostMedia.AsNoTracking()
-            .Where(postMedia => postMedia.PostId == reelId)
-            .Join(
-                ReelMediaQuery.ReadyVideos(dbContext.MediaAssets.AsNoTracking()),
-                postMedia => postMedia.MediaId,
-                asset => asset.Id,
-                (_, asset) => asset)
-            .SingleOrDefaultAsync(cancellationToken);
+        await repository.FindReadyVideoAssetAsync(reelId, cancellationToken);
 
     private async Task<PostViewerContext?> CreateViewerContextAsync(
         Guid? viewerUserId,
@@ -438,20 +360,12 @@ public sealed class ReelsService(
         Guid viewerUserId,
         CancellationToken cancellationToken)
     {
-        var relationships = await friendsService.GetAccessSnapshotAsync(viewerUserId, cancellationToken);
+        var relationships = await relationshipQueries.GetAccessSnapshotAsync(viewerUserId, cancellationToken);
         return new PostViewerContext(
             viewerUserId,
             relationships.FriendUserIds,
             relationships.BlockedUserIds);
     }
-
-    private static string PrivacyName(PostPrivacy privacy) => privacy switch
-    {
-        PostPrivacy.PUBLIC => "public",
-        PostPrivacy.FRIENDS => "friends",
-        PostPrivacy.ONLY_ME => "onlyMe",
-        _ => throw new ArgumentOutOfRangeException(nameof(privacy), privacy, null)
-    };
 
     private static string EncodeCursor(int score, Post reel)
     {
@@ -498,11 +412,8 @@ public sealed class ReelsService(
             "reel_not_found", "The reel was not found.", ApplicationErrorType.NOT_FOUND));
 
     private sealed record ReelCursor(int Score, DateTimeOffset CreatedAtUtc, Guid Id);
-    private sealed record ReelMediaRow(Guid PostId, Guid MediaId, long DurationMs, int Width, int Height);
-    private sealed record AuthorProfile(Guid UserId, string Username, string DisplayName, string? AvatarUrl, Guid? AvatarMediaId);
+    private sealed record AuthorProfile(Guid UserId, string DisplayName, Guid? AvatarMediaId);
     private sealed record AuthorUser(Guid UserId, string? Username);
-    private sealed record CountRow(Guid Id, int Count);
     private sealed record ReactionRow(Guid PostId, ReactionType Type, int Count);
     private sealed record ViewCountRow(Guid ReelPostId, long ViewCount, long CompletionCount);
-    private sealed record MentionRow(Guid SourceId, Guid UserId, int StartIndex, int Length);
 }

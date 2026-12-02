@@ -1,3 +1,4 @@
+using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
 using Fookbase.Api.Modules.Identity.Common;
 using Microsoft.EntityFrameworkCore;
@@ -5,31 +6,12 @@ using Microsoft.EntityFrameworkCore;
 namespace Fookbase.Api.Modules.Identity.Entities;
 
 [Index(nameof(UserId), IsUnique = true)]
-public sealed class PasswordResetOtp
+public sealed class PasswordResetOtp : Entity
 {
-    private PasswordResetOtp(){}
-
-    public PasswordResetOtp(Guid userId, string phoneNumber, string codeHash, DateTimeOffset now)
-    {
-        IdentityInputValidator.ValidateText(phoneNumber, 32, nameof(phoneNumber));
-        IdentityInputValidator.ValidateSha256Hex(codeHash, "Mã băm OTP", nameof(codeHash));
-
-        Id = Guid.NewGuid();
-        UserId = userId;
-        PhoneNumber = phoneNumber;
-        CodeHash = codeHash;
-        CreatedAtUtc = now;
-        ExpiresAtUtc = now.AddMinutes(10);
-        NextResendAllowedAtUtc = now.AddMinutes(1);
-        SendLimitWindowStartedAtUtc = now;
-        SendCount = 1;
-    }
-
     public Guid Id { get; private set; }
 
     public Guid UserId { get; private set; }
 
-    [DeleteBehavior(DeleteBehavior.Cascade)]
     public User User { get; private set; } = null!;
 
     [MaxLength(32)]
@@ -51,6 +33,26 @@ public sealed class PasswordResetOtp
     public DateTimeOffset SendLimitWindowStartedAtUtc { get; private set; }
 
     public DateTimeOffset? ConsumedAtUtc { get; private set; }
+
+    private PasswordResetOtp(){}
+
+    public PasswordResetOtp(Guid userId, string phoneNumber, string codeHash, DateTimeOffset now)
+    {
+        IdentityInputValidator.ValidateText(phoneNumber, 32, nameof(phoneNumber));
+        IdentityInputValidator.ValidateSha256Hex(codeHash, "Mã băm OTP", nameof(codeHash));
+
+        Id = Guid.NewGuid();
+        UserId = userId;
+        PhoneNumber = phoneNumber;
+        CodeHash = codeHash;
+        CreatedAtUtc = now;
+        ExpiresAtUtc = now.AddMinutes(10);
+        NextResendAllowedAtUtc = now.AddMinutes(1);
+        SendLimitWindowStartedAtUtc = now;
+        SendCount = 1;
+    }
+
+    public override object[] GetKeys() => [Id];
 
     public bool IsUsableAt(DateTimeOffset now) =>
         ConsumedAtUtc is null && FailedAttemptCount < IdentityModuleConstants.Challenges.MaximumFailedAttempts && ExpiresAtUtc > now;

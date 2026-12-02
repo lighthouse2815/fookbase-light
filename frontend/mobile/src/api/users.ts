@@ -1,6 +1,8 @@
 import { apiRequest } from './client'
 import { getApiBaseUrl } from '../config/env'
 
+export const maximumDisplayNameLength = 20
+
 export interface UserProfile {
   userId: string
   username: string
@@ -11,7 +13,6 @@ export interface UserProfile {
   dateOfBirth: string | null
   currentCity: string | null
   createdAt: string
-  updatedAt: string
   followerCount: number
   followingCount: number
   isFollowing: boolean | null
@@ -55,16 +56,16 @@ export interface UserFriend {
 }
 
 export const usersApi = {
-  getById: (userId: string) => apiRequest<UserProfile>(`/api/users/${userId}`),
+  getById: (userId: string) => apiRequest<UserProfile>(`/api/user-profiles/${userId}`),
   search: (query = '', offset = 0, limit = 20) => {
     const params = new URLSearchParams({ offset: String(offset), limit: String(limit) })
     if (query.trim()) params.set('query', query.trim())
 
-    return apiRequest<UserSearchResponse>(`/api/users/search?${params.toString()}`)
+    return apiRequest<UserSearchResponse>(`/api/user-profiles/search?${params.toString()}`)
   },
-  getCurrent: () => apiRequest<UserProfile>('/api/users/me'),
+  getCurrent: () => apiRequest<UserProfile>('/api/user-profiles/me'),
   updateCurrent: (details: UpdateUserProfileDetails) =>
-    apiRequest<UserProfile>('/api/users/me', {
+    apiRequest<UserProfile>('/api/user-profiles/me', {
       method: 'PATCH',
       body: JSON.stringify(details),
     }),

@@ -1,8 +1,9 @@
-using Fookbase.Api.Modules.Admin.Common;
+using Fookbase.Api.Modules.AdminAudit.Common;
 using Fookbase.Api.Modules.Admin.DTOs.Requests;
 using Fookbase.Api.Modules.Admin.DTOs.Responses;
 using Fookbase.Api.Modules.Admin.Services;
 using Fookbase.Api.Modules.Identity.Common;
+using Fookbase.Api.Modules.Posts.Services;
 using Fookbase.Api.Shared.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -16,11 +17,22 @@ public sealed class AdminController(
     AdministrationUseCase useCase,
     AdministrationService administrationService,
     ReportsService reportsService,
-    ModerationService moderationService) : ControllerBase
+    ModerationService moderationService,
+    CommunityModerationService communityModeration,
+    HashtagsService hashtagsService) : ControllerBase
 {
     [HttpGet("dashboard")]
     public async Task<AdminDashboardResponse> GetDashboardAsync(CancellationToken cancellationToken) =>
         await useCase.GetDashboardAsync(cancellationToken);
+
+    [HttpGet("hashtags")]
+    public async Task<IResult> GetTopHashtagsAsync(CancellationToken cancellationToken, [FromQuery] int days = 7)
+    {
+        if (days is not (7 or 30))
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["days"] = ["Use 7 or 30 days."] });
+
+        return Results.Ok(await hashtagsService.GetTopPublicHashtagsAsync(days, cancellationToken));
+    }
 
     [HttpGet("users")]
     public async Task<IResult> GetUsersAsync(
@@ -32,6 +44,7 @@ public sealed class AdminController(
     }
 
     [HttpPatch("users/{userId:guid}/status")]
+    [AdminAudit]
     public async Task<IResult> UpdateUserStatusAsync(
         [FromRoute] Guid userId,
         [FromBody] UpdateUserStatusRequest request,
@@ -58,6 +71,7 @@ public sealed class AdminController(
     }
 
     [HttpPatch("reports/{reportId:guid}/status")]
+    [AdminAudit]
     public async Task<IResult> UpdateReportStatusAsync(
         [FromRoute] Guid reportId,
         [FromBody] UpdateReportStatusRequest request,
@@ -75,6 +89,7 @@ public sealed class AdminController(
     }
 
     [HttpPost("reports/{reportId:guid}/dismiss")]
+    [AdminAudit]
     public async Task<IResult> DismissReportAsync(
         [FromRoute] Guid reportId,
         [FromBody] DismissReportRequest request,
@@ -86,6 +101,7 @@ public sealed class AdminController(
     }
 
     [HttpPost("reports/{reportId:guid}/remove-content")]
+    [AdminAudit]
     public async Task<IResult> RemoveReportedContentAsync(
         [FromRoute] Guid reportId,
         [FromBody] ModerationReasonRequest request,
@@ -97,6 +113,7 @@ public sealed class AdminController(
     }
 
     [HttpPost("reports/{reportId:guid}/warn-user")]
+    [AdminAudit]
     public async Task<IResult> WarnReportedUserAsync(
         [FromRoute] Guid reportId,
         [FromBody] ModerationReasonRequest request,
@@ -107,7 +124,18 @@ public sealed class AdminController(
         return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
     }
 
+    [HttpPost("reports/{reportId:guid}/restrict-community")]
+    [AdminAudit]
+    public async Task<IResult> RestrictReportedCommunityAsync(
+        Guid reportId, ModerationReasonRequest request, CancellationToken cancellationToken)
+    {
+        var result = await communityModeration.RestrictFromReportAsync(
+            User.GetUserId(), reportId, request, cancellationToken);
+        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+    }
+
     [HttpPost("reports/{reportId:guid}/suspend-user")]
+    [AdminAudit]
     public async Task<IResult> SuspendReportedUserAsync(
         [FromRoute] Guid reportId,
         [FromBody] SuspendUserRequest request,
@@ -140,6 +168,7 @@ public sealed class AdminController(
     }
 
     [HttpPost("users/{userId:guid}/warn")]
+    [AdminAudit]
     public async Task<IResult> WarnUserAsync(
         [FromRoute] Guid userId,
         [FromBody] ModerationReasonRequest request,
@@ -151,6 +180,7 @@ public sealed class AdminController(
     }
 
     [HttpPost("users/{userId:guid}/suspend")]
+    [AdminAudit]
     public async Task<IResult> SuspendUserAsync(
         [FromRoute] Guid userId,
         [FromBody] SuspendUserRequest request,
@@ -162,6 +192,7 @@ public sealed class AdminController(
     }
 
     [HttpPost("users/{userId:guid}/unsuspend")]
+    [AdminAudit]
     public async Task<IResult> UnsuspendUserAsync(
         [FromRoute] Guid userId,
         [FromBody] ModerationReasonRequest request,
@@ -173,6 +204,7 @@ public sealed class AdminController(
     }
 
     [HttpPost("users/{userId:guid}/disable")]
+    [AdminAudit]
     public async Task<IResult> DisableUserAsync(
         [FromRoute] Guid userId,
         [FromBody] ModerationReasonRequest request,
@@ -184,6 +216,7 @@ public sealed class AdminController(
     }
 
     [HttpPost("users/{userId:guid}/enable")]
+    [AdminAudit]
     public async Task<IResult> EnableUserAsync(
         [FromRoute] Guid userId,
         [FromBody] ModerationReasonRequest request,
@@ -195,6 +228,7 @@ public sealed class AdminController(
     }
 
     [HttpDelete("posts/{postId:guid}")]
+    [AdminAudit]
     public async Task<IResult> DeletePostAsync([FromRoute] Guid postId, CancellationToken cancellationToken)
     {
         var result = await useCase.DeletePostAsync(postId, cancellationToken);

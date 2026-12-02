@@ -1,5 +1,5 @@
+using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
-using System.ComponentModel.DataAnnotations.Schema;
 using Fookbase.Api.Modules.Media.Domain.Enums;
 using Fookbase.Api.Persistence.Annotations;
 using Microsoft.EntityFrameworkCore;
@@ -11,39 +11,12 @@ namespace Fookbase.Api.Modules.Media.Entities;
 [Index(nameof(Status), nameof(UploadExpiresAtUtc))]
 [Index(nameof(Status), nameof(CreatedAtUtc))]
 [IndexFilter("\"Status\" = 4", nameof(Status), nameof(CreatedAtUtc))]
-public sealed class MediaAsset
+public sealed class MediaAsset : Entity
 {
     public const int MaximumObjectKeyLength = 256;
     public const int MaximumFileNameLength = 255;
     public const int MaximumContentTypeLength = 100;
     public const int MaximumProcessingErrorLength = 1000;
-
-    private MediaAsset()
-    {
-    }
-
-    public MediaAsset(
-        Guid id,
-        Guid ownerUserId,
-        MediaType mediaType,
-        string objectKey,
-        string originalFileName,
-        string contentType,
-        long declaredSizeBytes,
-        DateTimeOffset createdAtUtc,
-        DateTimeOffset uploadExpiresAtUtc)
-    {
-        Id = id;
-        OwnerUserId = ownerUserId;
-        MediaType = mediaType;
-        Status = MediaStatus.PENDING_UPLOAD;
-        ObjectKey = objectKey;
-        OriginalFileName = originalFileName;
-        ContentType = contentType;
-        DeclaredSizeBytes = declaredSizeBytes;
-        CreatedAtUtc = createdAtUtc;
-        UploadExpiresAtUtc = uploadExpiresAtUtc;
-    }
 
     [Key]
     public Guid Id { get; private set; }
@@ -80,11 +53,38 @@ public sealed class MediaAsset
     public string? ProcessingError { get; private set; }
     public DateTimeOffset? ProcessedAtUtc { get; private set; }
 
-    [InverseProperty(nameof(ObjectDeletion.Media))]
     public ICollection<ObjectDeletion> ObjectDeletions { get; private set; } = new List<ObjectDeletion>();
 
-    [InverseProperty(nameof(MediaProcessingJob.Media))]
     public MediaProcessingJob? ProcessingJob { get; private set; }
+
+    private MediaAsset()
+    {
+    }
+
+    public MediaAsset(
+        Guid id,
+        Guid ownerUserId,
+        MediaType mediaType,
+        string objectKey,
+        string originalFileName,
+        string contentType,
+        long declaredSizeBytes,
+        DateTimeOffset createdAtUtc,
+        DateTimeOffset uploadExpiresAtUtc)
+    {
+        Id = id;
+        OwnerUserId = ownerUserId;
+        MediaType = mediaType;
+        Status = MediaStatus.PENDING_UPLOAD;
+        ObjectKey = objectKey;
+        OriginalFileName = originalFileName;
+        ContentType = contentType;
+        DeclaredSizeBytes = declaredSizeBytes;
+        CreatedAtUtc = createdAtUtc;
+        UploadExpiresAtUtc = uploadExpiresAtUtc;
+    }
+
+    public override object[] GetKeys() => [Id];
 
     public bool MarkReady(long actualSizeBytes, DateTimeOffset uploadedAtUtc)
     {

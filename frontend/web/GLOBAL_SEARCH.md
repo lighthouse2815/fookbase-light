@@ -48,10 +48,6 @@ Suggestions dedupe theo type + ID, không theo tên. Cursor results merge theo I
 | `src/pages/search/searchPresentation.ts` | Mapping, selection, dedupe và highlight dùng chung |
 | `src/pages/search/HighlightedText.tsx` | Render các đoạn text match an toàn |
 | `src/pages/search/recentSearches.ts` | Lịch sử localStorage có xử lý lỗi |
-| `tests/globalSearch.test.mjs` | 8 test routes/selection/highlight/dedupe/backward compatibility |
-| `tests/recentSearches.test.mjs` | 5 test lịch sử, giới hạn và storage lỗi |
-| `tests/browser/globalSearchFixture.mjs` | API fixture, delay/error/cursor và Post detail cho browser tests |
-| `tests/browser/globalSearch.mjs` | 30 checks Search, mặc định chạy toàn bộ; screenshots ngoài repo |
 | `GLOBAL_SEARCH.md` | Audit, behavior, kiểm chứng và hướng chạy lại |
 
 ## Kiểm chứng thực tế — 04/10/2026
@@ -61,9 +57,9 @@ Suggestions dedupe theo type + ID, không theo tên. Cursor results merge theo I
 | `npm ci` | Đạt, không đổi lockfile/dependency; audit 0 vulnerabilities |
 | `npm run lint` | Đạt |
 | `npm run build` | Đạt, gồm TypeScript |
-| `npm run test:games` | 141/141 đạt, gồm 13 focused Search tests |
-| `npm run test:auth` | 18/18 đạt |
-| `npm run test:group-header` | 1/1 đạt |
+| Test Node | 141/141 đạt, gồm 13 focused Search tests |
+| Test xác thực | 18/18 đạt |
+| Test quyền nhóm | 1/1 đạt |
 | Search browser — dev `:5186` | 30/30 đạt |
 | Search browser — production preview `:5196` | 30/30 đạt |
 | Post interactions browser — dev `:5186` | 24/24 đạt |
@@ -78,21 +74,7 @@ Không có console/page error ngoài HTTP 503 cố ý trong fixture và SignalR 
 npm ci
 npm run lint
 npm run build
-npm run test:games
-npm run test:auth
-npm run test:group-header
-node --test tests/globalSearch.test.mjs tests/recentSearches.test.mjs
-
-# Chạy server ở terminal riêng.
-npm run dev -- --host 127.0.0.1 --port 5186 --strictPort
-# npm run preview -- --host 127.0.0.1 --port 5196 --strictPort
-
-PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs \
-SEARCH_BASE_URL=http://127.0.0.1:5186 SEARCH_VARIANT=dev \
-node tests/browser/globalSearch.mjs
 ```
-
-Đổi base URL sang `:5196` và `SEARCH_VARIANT=preview` để chạy production build. Playwright/Chromium dùng từ môi trường browser check đã có, không thêm dependency cho Web. Screenshots mặc định ở `/tmp/global-search-artifacts`; đổi bằng `SEARCH_ARTIFACTS`. Có thể chạy phần riêng với `SEARCH_CHECK_PHASE=links|autocomplete|results|history|mobile`; mặc định `full`.
 
 ## Commit và giới hạn API
 

@@ -9,4 +9,5 @@ public sealed record AdminUserResponse(
     IReadOnlyList<string> Roles,
     int WarningCount = 0,
     DateTimeOffset? SuspendedUntilUtc = null,
-    DateTimeOffset? ModerationDisabledAtUtc = null);
+    DateTimeOffset? ModerationDisabledAtUtc = null,
+    string? AvatarUrl = null);

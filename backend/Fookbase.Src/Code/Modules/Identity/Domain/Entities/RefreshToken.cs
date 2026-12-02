@@ -1,3 +1,4 @@
+using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
 using Microsoft.EntityFrameworkCore;
 
@@ -6,26 +7,8 @@ namespace Fookbase.Api.Modules.Identity.Entities;
 [Index(nameof(TokenHash), IsUnique = true)]
 [Index(nameof(UserId), nameof(ExpiresAt))]
 [Index(nameof(SessionId), nameof(ExpiresAt))]
-public sealed class RefreshToken
+public sealed class RefreshToken : Entity
 {
-    private RefreshToken(){}
-
-    public RefreshToken(
-        Guid id,
-        Guid userId,
-        string tokenHash,
-        Guid sessionId,
-        DateTimeOffset createdAt,
-        DateTimeOffset expiresAt)
-    {
-        Id = id;
-        UserId = userId;
-        TokenHash = tokenHash;
-        SessionId = sessionId;
-        CreatedAt = createdAt;
-        ExpiresAt = expiresAt;
-    }
-
     public Guid Id { get; private set; }
 
     public Guid UserId { get; private set; }
@@ -48,6 +31,26 @@ public sealed class RefreshToken
     public Guid? ReplacedByTokenId { get; private set; }
 
     public RefreshToken? ReplacedByToken { get; private set; }
+
+    private RefreshToken(){}
+
+    public RefreshToken(
+        Guid id,
+        Guid userId,
+        string tokenHash,
+        Guid sessionId,
+        DateTimeOffset createdAt,
+        DateTimeOffset expiresAt)
+    {
+        Id = id;
+        UserId = userId;
+        TokenHash = tokenHash;
+        SessionId = sessionId;
+        CreatedAt = createdAt;
+        ExpiresAt = expiresAt;
+    }
+
+    public override object[] GetKeys() => [Id];
 
     public bool IsActiveAt(DateTimeOffset now) => RevokedAt is null && ExpiresAt > now;
 

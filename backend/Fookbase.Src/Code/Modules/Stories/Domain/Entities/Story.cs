@@ -4,34 +4,15 @@ using Fookbase.Api.Modules.Media.Entities;
 using Fookbase.Api.Modules.Posts.Domain.Enums;
 using Fookbase.Api.Modules.Stories.Common;
 using Microsoft.EntityFrameworkCore;
+using Volo.Abp.Domain.Entities;
 
 namespace Fookbase.Api.Modules.Stories.Entities;
 
 [Index(nameof(AuthorUserId), nameof(ExpiresAtUtc), nameof(CreatedAtUtc), nameof(Id))]
 [Index(nameof(ExpiresAtUtc), nameof(CreatedAtUtc))]
 [Index(nameof(MediaId))]
-public sealed class Story
+public sealed class Story : Entity
 {
-    private Story() { }
-
-    public Story(
-        Guid id,
-        Guid authorUserId,
-        Guid mediaId,
-        string? caption,
-        PostPrivacy privacy,
-        DateTimeOffset createdAtUtc,
-        DateTimeOffset expiresAtUtc)
-    {
-        Id = id;
-        AuthorUserId = authorUserId;
-        MediaId = mediaId;
-        Caption = StoryNormalization.NormalizeCaption(caption);
-        Privacy = privacy;
-        CreatedAtUtc = createdAtUtc;
-        ExpiresAtUtc = expiresAtUtc;
-    }
-
     [Key]
     public Guid Id { get; private set; }
 
@@ -59,6 +40,28 @@ public sealed class Story
     public ICollection<StoryView> Views { get; private set; } = new List<StoryView>();
 
     public ICollection<StoryReaction> Reactions { get; private set; } = new List<StoryReaction>();
+
+    private Story() { }
+
+    public Story(
+        Guid id,
+        Guid authorUserId,
+        Guid mediaId,
+        string? caption,
+        PostPrivacy privacy,
+        DateTimeOffset createdAtUtc,
+        DateTimeOffset expiresAtUtc)
+    {
+        Id = id;
+        AuthorUserId = authorUserId;
+        MediaId = mediaId;
+        Caption = StoryNormalization.NormalizeCaption(caption);
+        Privacy = privacy;
+        CreatedAtUtc = createdAtUtc;
+        ExpiresAtUtc = expiresAtUtc;
+    }
+
+    public override object[] GetKeys() => [Id];
 
     public void Delete(DateTimeOffset deletedAtUtc)
     {

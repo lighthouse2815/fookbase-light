@@ -17,28 +17,21 @@ Credential mẫu chỉ dùng cho development; không commit `.env` hoặc API ke
 
 ## Chạy backend
 
-Chạy PostgreSQL và API bằng Docker Compose:
+Chạy backend local từ thư mục gốc:
 
 ```bash
-docker compose up --build -d
-docker compose ps
-```
-
-Hoặc chạy PostgreSQL bằng Docker và API bằng .NET SDK:
-
-```bash
-docker compose up -d postgres
-docker compose stop api
 bash scripts/run-backend.sh
 ```
 
-Script tự nạp `.env` và bật migration cho development. API chạy tại
-<http://localhost:5000>; Swagger ở <http://localhost:5000/swagger> trong development.
+Script nạp `.env`, khởi động PostgreSQL bằng Docker Compose và chờ database sẵn sàng.
+Sau đó, script chạy API trên máy bằng `dotnet run` và áp dụng migration khi khởi động.
+PostgreSQL nghe ở `127.0.0.1:15432` theo mặc định. Đổi `POSTGRES_HOST_PORT` trong
+`.env` nếu cần. API ở <http://localhost:5000> và Swagger ở <http://localhost:5000/swagger>.
 
 ```bash
 curl -fsS http://localhost:5000/health/live
 curl -fsS http://localhost:5000/health/ready
-docker compose logs -f api
+docker compose logs -f postgres
 ```
 
 `/health/ready` kiểm tra PostgreSQL và Cloudinary. Tài khoản quản trị cần được gán
@@ -83,10 +76,7 @@ for app in mobile zola-mobile; do
 done
 ```
 
-Bộ test được giữ local và được Git bỏ qua; bản clone mới không có file test.
-Nếu máy có bộ test, chạy `bash scripts/test-backend.sh` và các lệnh test npm hiện có.
-`FookbaseLight.Local.sln` giữ project test để mở trong IDE; solution trên GitHub chỉ
-chứa API. CI thủ công chạy build, lint và typecheck.
+Solution `FookbaseLight.sln` chứa project API. CI thủ công chạy build, lint và typecheck.
 
 ## Vận hành
 

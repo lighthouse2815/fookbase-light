@@ -1,39 +1,19 @@
 using System.ComponentModel.DataAnnotations;
-using System.ComponentModel.DataAnnotations.Schema;
 using Fookbase.Api.Modules.Identity.Entities;
 using Fookbase.Api.Modules.Posts.Common;
 using Microsoft.EntityFrameworkCore;
+using Volo.Abp.Domain.Entities;
 
 namespace Fookbase.Api.Modules.Posts.Entities;
 
 [Index(nameof(PostId), nameof(DeletedAtUtc), nameof(CreatedAtUtc))]
 [Index(nameof(AuthorUserId), nameof(DeletedAtUtc), nameof(CreatedAtUtc), nameof(PostId))]
-public sealed class Comment
+public sealed class Comment : Entity
 {
-    private Comment() { }
-
-    public Comment(
-        Guid id,
-        Guid postId,
-        Guid authorUserId,
-        Guid? parentCommentId,
-        string content,
-        DateTimeOffset createdAtUtc)
-    {
-        Id = id;
-        PostId = postId;
-        AuthorUserId = authorUserId;
-        ParentCommentId = parentCommentId;
-        Content = CommentNormalization.NormalizeContent(content);
-        CreatedAtUtc = createdAtUtc;
-    }
-
     public Guid Id { get; private set; }
 
     public Guid PostId { get; private set; }
 
-    [InverseProperty(nameof(Post.Comments))]
-    [DeleteBehavior(DeleteBehavior.Cascade)]
     public Post Post { get; private set; } = null!;
 
     public Guid AuthorUserId { get; private set; }
@@ -43,7 +23,6 @@ public sealed class Comment
 
     public Guid? ParentCommentId { get; private set; }
 
-    [InverseProperty(nameof(Replies))]
     [DeleteBehavior(DeleteBehavior.Restrict)]
     public Comment? ParentComment { get; private set; }
 
@@ -62,6 +41,26 @@ public sealed class Comment
     public ICollection<CommentReaction> Reactions { get; private set; } = new List<CommentReaction>();
 
     public ICollection<CommentMention> Mentions { get; private set; } = new List<CommentMention>();
+
+    private Comment() { }
+
+    public Comment(
+        Guid id,
+        Guid postId,
+        Guid authorUserId,
+        Guid? parentCommentId,
+        string content,
+        DateTimeOffset createdAtUtc)
+    {
+        Id = id;
+        PostId = postId;
+        AuthorUserId = authorUserId;
+        ParentCommentId = parentCommentId;
+        Content = CommentNormalization.NormalizeContent(content);
+        CreatedAtUtc = createdAtUtc;
+    }
+
+    public override object[] GetKeys() => [Id];
 
     public void Update(string content, DateTimeOffset updatedAtUtc)
     {

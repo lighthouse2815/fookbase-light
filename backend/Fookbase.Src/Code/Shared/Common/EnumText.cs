@@ -9,6 +9,24 @@ public static class EnumText
             .ToTitleCase(value.ToString().ToLowerInvariant().Replace('_', ' '))
             .Replace(" ", string.Empty);
 
+    internal static bool TryParseOptional<TEnum>(string? text, out TEnum? value)
+        where TEnum : struct, Enum
+    {
+        value = null;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return true;
+        }
+
+        if (!TryParse(text, true, out TEnum parsed) || !Enum.IsDefined(parsed))
+        {
+            return false;
+        }
+
+        value = parsed;
+        return true;
+    }
+
     public static bool TryParse<TEnum>(string? text, bool ignoreCase, out TEnum value)
         where TEnum : struct, Enum
     {

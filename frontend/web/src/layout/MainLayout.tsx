@@ -1,5 +1,7 @@
-import { Navigate, Outlet, useLocation } from 'react-router-dom'
+import { matchPath, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
+import { adProposalsPath } from '../routes/paths'
+import CatClawTransition from '../shared/components/CatClawTransition'
 import TopNavbar from './TopNavbar'
 import Sidebar from './Sidebar'
 
@@ -11,10 +13,14 @@ export default function MainLayout() {
   const shouldShowSidebar = sidebarPaths.has(location.pathname)
   const isCenteredFeed = location.pathname === '/feed'
 
-  if (!session) return <Navigate to="/login" replace />
+  if (!session) {
+    const returnTo = matchPath(adProposalsPath, location.pathname) ? adProposalsPath : undefined
+    return <Navigate to="/login" replace state={returnTo ? { returnTo } : undefined} />
+  }
 
   return (
     <div className="flex flex-col min-h-screen bg-bg">
+      {matchPath('/feed', location.pathname) && <CatClawTransition />}
       {/* Top Navbar */}
       <TopNavbar key={session.user.id} />
 

@@ -1,28 +1,37 @@
+using Fookbase.Api.Modules.Identity.Repositories;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Fookbase.Api.Modules.Admin.Services;
 using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Identity.Domain.Enums;
+using Fookbase.Api.Modules.Identity.DTOs.Responses;
 using Fookbase.Api.Modules.Identity.Entities;
 using Fookbase.Api.Modules.Users.Services;
 using Fookbase.Api.Shared.ErrorHandling;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Fookbase.Api.Modules.Identity.Services;
 
-public sealed record GoogleCompletionResult(string Code, bool RequiresPassword, string? Email);
+public sealed record GoogleCompletionResult(string Code, string? Mode, string? Email = null);
 
 public sealed class GoogleAuthenticationService(
     UserManager<User> userManager,
-    FookbaseDbContext dbContext,
+    IdentityRepository repository,
+    FookbaseUnitOfWork unitOfWork,
     UserProfileService userProfileService,
     UserPrivacySettingsService privacySettingsService,
     AuthenticationService authenticationService,
     AccountModerationService accountModerationService,
+    IDataProtectionProvider protectionProvider,
     TimeProvider timeProvider)
 {
+    private const string RegistrationCodePrefix = "register.";
+
     public async Task<GoogleCompletionResult> CreateCompletionAsync(
         string client,
         string providerKey,
@@ -60,70 +69,108 @@ public sealed class GoogleAuthenticationService(
                 cancellationToken);
         }
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var registration = new GoogleRegistration(Guid.NewGuid(), providerKey, normalizedEmail);
+        var code = RegistrationProtector(client).Protect(JsonSerializer.Serialize(registration), TimeSpan.FromMinutes(5));
+        return new GoogleCompletionResult(RegistrationCodePrefix + code, "register");
+    }
+
+    private async Task<AuthenticationResponse> RegisterAsync(
+        string code,
+        string client,
+        DateOnly? dateOfBirth,
+        string? gender,
+        string? userAgent,
+        CancellationToken cancellationToken)
+    {
+        var registration = ReadRegistration(code, client);
+        if (dateOfBirth is not { } birthDate)
+        {
+            throw InvalidRegistrationField("dateOfBirth", "Ngày sinh là bắt buộc.");
+        }
+
+        var now = timeProvider.GetUtcNow();
+        if (!IdentityInputValidator.IsOldEnoughToRegister(birthDate, now))
+        {
+            throw InvalidRegistrationField(
+                "dateOfBirth",
+                $"Bạn phải đủ {IdentityModuleConstants.Challenges.MinimumRegistrationAge} tuổi để tạo tài khoản.");
+        }
+
+        if (!IdentityInputValidator.TryParseGender(gender, out var profileGender))
+        {
+            throw InvalidRegistrationField("gender", "Vui lòng chọn giới tính hoặc Không muốn tiết lộ.");
+        }
+
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        if (await userManager.FindByLoginAsync(IdentityModuleConstants.ExternalLogin.GoogleScheme, registration.ProviderKey) is not null ||
+            await userManager.FindByEmailAsync(registration.Email) is not null)
+        {
+            throw RegistrationConflict();
+        }
+
         try
         {
-            var now = timeProvider.GetUtcNow();
-            var username = await GenerateUsernameAsync(normalizedEmail, cancellationToken);
-            var user = new User(Guid.NewGuid(), normalizedEmail, username, now)
+            var username = await GenerateUsernameAsync(registration.Email, cancellationToken);
+            var user = new User(registration.UserId, registration.Email, username, now)
             {
                 EmailConfirmed = true
             };
-            var createUser = await userManager.CreateAsync(user);
+            var createUser = await authenticationService.CreateUserWithDefaultRoleAsync(user);
             if (!createUser.Succeeded)
             {
-                throw Failure("google_account_creation_failed", "The Google account could not be created.");
+                throw RegistrationConflict();
             }
 
-            await userProfileService.EnsureCreatedAsync(user.Id, username, cancellationToken);
+            await userProfileService.EnsureCreatedAsync(
+                user.Id, username, birthDate, profileGender, cancellationToken: cancellationToken);
             await privacySettingsService.EnsureCreatedAsync(user.Id, cancellationToken);
             var addLogin = await userManager.AddLoginAsync(user, new UserLoginInfo(
                 IdentityModuleConstants.ExternalLogin.GoogleScheme,
-                providerKey,
+                registration.ProviderKey,
                 IdentityModuleConstants.ExternalLogin.GoogleScheme));
             if (!addLogin.Succeeded)
             {
-                throw Failure("google_account_creation_failed", "The Google account could not be created.");
+                throw RegistrationConflict();
             }
 
-            var completion = await CreateCompletionAsync(
-                ExternalLoginTicketPurpose.ISSUE_SESSION,
-                client,
-                providerKey,
-                normalizedEmail,
-                user.Id,
-                cancellationToken);
-
+            var result = await authenticationService.IssueSessionAsync(user, userAgent, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            return completion;
+            return result;
         }
-        catch
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
+            { SqlState: PostgresErrorCodes.UniqueViolation })
         {
-            await transaction.RollbackAsync(CancellationToken.None);
-            throw;
+            throw RegistrationConflict();
         }
     }
 
     public async Task<object> ExchangeAsync(
         string code,
         string client,
+        DateOnly? dateOfBirth,
+        string? gender,
         string? userAgent,
         CancellationToken cancellationToken = default)
     {
+        if (code.StartsWith(RegistrationCodePrefix, StringComparison.Ordinal))
+        {
+            return await RegisterAsync(code, client, dateOfBirth, gender, userAgent, cancellationToken);
+        }
+
         var completion = await FindUsableCompletionAsync(code, client, ExternalLoginTicketPurpose.ISSUE_SESSION, cancellationToken);
         if (completion is null)
         {
-            throw Failure("invalid_google_completion", "The Google sign-in could not be completed.");
+            throw InvalidCompletion();
         }
 
         if (!await TryConsumeCompletionAsync(completion, cancellationToken))
         {
-            throw Failure("invalid_google_completion", "The Google sign-in could not be completed.");
+            throw InvalidCompletion();
         }
 
         var user = await userManager.FindByIdAsync(completion.UserId.ToString());
         return user is null
-            ? throw Failure("invalid_google_completion", "The Google sign-in could not be completed.")
+            ? throw InvalidCompletion()
             : await authenticationService.CompleteExternalLoginAsync(
                 user,
                 userAgent,
@@ -144,26 +191,26 @@ public sealed class GoogleAuthenticationService(
             cancellationToken);
         if (completion is null)
         {
-            throw Failure("invalid_google_completion", "The Google sign-in could not be completed.");
+            throw InvalidCompletion();
         }
 
         var user = await userManager.FindByIdAsync(completion.UserId.ToString());
         if (user is null || !user.IsActive || await userManager.IsLockedOutAsync(user) ||
             await accountModerationService.IsUnavailableAsync(user.Id, cancellationToken))
         {
-            throw Failure("invalid_google_completion", "The Google sign-in could not be completed.");
+            throw InvalidCompletion();
         }
 
         if (!await userManager.CheckPasswordAsync(user, password))
         {
             await userManager.AccessFailedAsync(user);
-            throw Failure(ErrorCode.InvalidCredentials, "The email or password is invalid.");
+            throw Failure(ErrorCode.INVALID_CREDENTIALS, "The email or password is invalid.");
         }
 
         await userManager.ResetAccessFailedCountAsync(user);
         if (!await TryConsumeCompletionAsync(completion, cancellationToken))
         {
-            throw Failure("invalid_google_completion", "The Google sign-in could not be completed.");
+            throw InvalidCompletion();
         }
 
         if (user.TwoFactorEnabled)
@@ -210,13 +257,33 @@ public sealed class GoogleAuthenticationService(
             email,
             userId,
             timeProvider.GetUtcNow());
-        dbContext.ExternalLoginTickets.Add(completion);
-        await dbContext.SaveChangesAsync(cancellationToken);
-        return new GoogleCompletionResult(
-            rawCode,
-            purpose == ExternalLoginTicketPurpose.LINK_EXISTING,
-            purpose == ExternalLoginTicketPurpose.LINK_EXISTING ? email : null);
+        repository.AddExternalLoginTicket(completion);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return purpose == ExternalLoginTicketPurpose.LINK_EXISTING
+            ? new GoogleCompletionResult(rawCode, "link", email)
+            : new GoogleCompletionResult(rawCode, null);
     }
+
+    private GoogleRegistration ReadRegistration(string code, string client)
+    {
+        if (code.Length > 4096)
+        {
+            throw InvalidCompletion();
+        }
+
+        try
+        {
+            var payload = RegistrationProtector(client).Unprotect(code[RegistrationCodePrefix.Length..]);
+            return JsonSerializer.Deserialize<GoogleRegistration>(payload) ?? throw InvalidCompletion();
+        }
+        catch (Exception exception) when (exception is CryptographicException or FormatException or JsonException)
+        {
+            throw InvalidCompletion();
+        }
+    }
+
+    private ITimeLimitedDataProtector RegistrationProtector(string client) =>
+        protectionProvider.CreateProtector("Fookbase.GoogleRegistration.v1", client).ToTimeLimitedDataProtector();
 
     private async Task<ExternalLoginTicket?> FindUsableCompletionAsync(
         string code,
@@ -230,9 +297,7 @@ public sealed class GoogleAuthenticationService(
         }
 
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(code)));
-        var completion = await dbContext.ExternalLoginTickets.AsNoTracking().SingleOrDefaultAsync(
-            item => item.CodeHash == hash && item.Client == client && item.Purpose == purpose,
-            cancellationToken);
+        var completion = await repository.FindCompletionTicketAsync(hash, client, purpose, cancellationToken);
         if (completion is null || !completion.IsUsableAt(timeProvider.GetUtcNow()))
         {
             return null;
@@ -250,11 +315,7 @@ public sealed class GoogleAuthenticationService(
         CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
-        return await dbContext.ExternalLoginTickets
-            .Where(item => item.Id == completion.Id && item.ConsumedAtUtc == null && item.ExpiresAtUtc > now)
-            .ExecuteUpdateAsync(
-                setters => setters.SetProperty(item => item.ConsumedAtUtc, now),
-                cancellationToken) == 1;
+        return await repository.TryConsumeCompletionTicketAsync(completion, now, cancellationToken) == 1;
     }
 
     private async Task<string> GenerateUsernameAsync(string email, CancellationToken cancellationToken)
@@ -278,4 +339,16 @@ public sealed class GoogleAuthenticationService(
 
     private static BusinessException Failure(string code, string message) =>
         new BusinessException(new ApplicationError(code, message, ApplicationErrorType.UNAUTHORIZED));
+
+    private static BusinessException InvalidCompletion() =>
+        Failure("invalid_google_completion", "The Google sign-in could not be completed.");
+
+    private static BusinessException InvalidRegistrationField(string field, string message) =>
+        new(new ApplicationError(ErrorCode.VALIDATION_FAILED, message, ApplicationErrorType.VALIDATION,
+            new Dictionary<string, string[]> { [field] = [message] }));
+
+    private static BusinessException RegistrationConflict() =>
+        new(new ApplicationError("google_registration_conflict", "Hãy bắt đầu lại với Google để tiếp tục.", ApplicationErrorType.CONFLICT));
+
+    private sealed record GoogleRegistration(Guid UserId, string ProviderKey, string Email);
 }

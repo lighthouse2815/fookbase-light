@@ -1,5 +1,5 @@
+using Fookbase.Api.Shared.ErrorHandling;
 using Fookbase.Api.Shared.Observability;
-using Microsoft.AspNetCore.WebUtilities;
 
 namespace Fookbase.Api.Shared.Common;
 
@@ -29,17 +29,19 @@ public static class ApiResponse
         string code, string message, HttpContext context, IReadOnlyDictionary<string, string[]>? details = null) =>
         new(false, null, new ApiResponseError(code, message, details), RequestCorrelation.GetId(context));
 
-    public static ApiResponse<object?> Failure(int statusCode, HttpContext context) => Failure(
-        statusCode switch
+    public static ApiResponse<object?> Failure(int statusCode, HttpContext context)
+    {
+        var errorCode = statusCode switch
         {
-            StatusCodes.Status401Unauthorized => "invalid_access_token",
-            StatusCodes.Status403Forbidden => "forbidden",
-            StatusCodes.Status404NotFound => "not_found",
-            StatusCodes.Status405MethodNotAllowed => "method_not_allowed",
-            StatusCodes.Status415UnsupportedMediaType => "unsupported_media_type",
-            StatusCodes.Status429TooManyRequests => "rate_limit_exceeded",
-            _ => "http_error"
-        },
-        ReasonPhrases.GetReasonPhrase(statusCode),
-        context);
+            StatusCodes.Status401Unauthorized => ErrorCode.INVALID_ACCESS_TOKEN,
+            StatusCodes.Status403Forbidden => ErrorCode.FORBIDDEN,
+            StatusCodes.Status404NotFound => ErrorCode.NOT_FOUND,
+            StatusCodes.Status405MethodNotAllowed => ErrorCode.METHOD_NOT_ALLOWED,
+            StatusCodes.Status415UnsupportedMediaType => ErrorCode.UNSUPPORTED_MEDIA_TYPE,
+            StatusCodes.Status429TooManyRequests => ErrorCode.RATE_LIMIT_EXCEEDED,
+            _ => ErrorCode.HTTP_ERROR
+        };
+
+        return Failure(errorCode.Code, errorCode.Message, context);
+    }
 }

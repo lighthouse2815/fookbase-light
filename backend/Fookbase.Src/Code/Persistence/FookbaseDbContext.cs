@@ -1,5 +1,7 @@
 using Fookbase.Api.Modules.Friends.Entities;
 using Fookbase.Api.Modules.Admin.Entities;
+using Fookbase.Api.Modules.AdminAudit.Entities;
+using Fookbase.Api.Modules.Ads.Entities;
 using Fookbase.Api.Modules.Events.Entities;
 using Fookbase.Api.Modules.Groups.Entities;
 using Fookbase.Api.Modules.Identity.Entities;
@@ -17,12 +19,20 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Conventions.Infrastructure;
+using Volo.Abp.EntityFrameworkCore;
 
 namespace Fookbase.Api.Persistence;
 
 public sealed class FookbaseDbContext(DbContextOptions<FookbaseDbContext> options)
-    : IdentityDbContext<User, IdentityRole<Guid>, Guid>(options)
+    : IdentityDbContext<User, IdentityRole<Guid>, Guid>(options), IEfCoreDbContext
 {
+    internal const string CommunityModerationFilter = "CommunityModeration";
+
+    Task<int> IEfCoreDbContext.SaveChangesOnDbContextAsync(
+        bool acceptAllChangesOnSuccess,
+        CancellationToken cancellationToken) =>
+        base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
 
     public DbSet<AuthSession> AuthSessions => Set<AuthSession>();
@@ -37,7 +47,11 @@ public sealed class FookbaseDbContext(DbContextOptions<FookbaseDbContext> option
 
     public DbSet<ContentReport> ContentReports => Set<ContentReport>();
     public DbSet<ModerationAction> ModerationActions => Set<ModerationAction>();
+    public DbSet<AdminAuditEntry> AdminAuditEntries => Set<AdminAuditEntry>();
     public DbSet<UserModerationState> UserModerationStates => Set<UserModerationState>();
+
+    public DbSet<AdBanner> AdBanners => Set<AdBanner>();
+    public DbSet<AdProposal> AdProposals => Set<AdProposal>();
 
     public DbSet<UserProfile> UserProfiles => Set<UserProfile>();
 
@@ -172,6 +186,16 @@ public sealed class FookbaseDbContext(DbContextOptions<FookbaseDbContext> option
             entity.HasIndex(page => new { page.Status, page.Name, page.Id }).HasFilter("\"DeletedAtUtc\" IS NULL");
             entity.HasIndex(page => new { page.CreatedByUserId, page.CreatedAtUtc }).HasFilter("\"DeletedAtUtc\" IS NULL");
         });
+
+        builder.Entity<Group>().HasQueryFilter(CommunityModerationFilter, group => group.ModerationRestrictedAtUtc == null);
+        builder.Entity<GroupMember>().HasQueryFilter(CommunityModerationFilter, member => member.Group.ModerationRestrictedAtUtc == null);
+        builder.Entity<GroupInvite>().HasQueryFilter(CommunityModerationFilter, invite => invite.Group.ModerationRestrictedAtUtc == null);
+        builder.Entity<GroupJoinRequest>().HasQueryFilter(CommunityModerationFilter, request => request.Group.ModerationRestrictedAtUtc == null);
+        builder.Entity<GroupRule>().HasQueryFilter(CommunityModerationFilter, rule => rule.Group.ModerationRestrictedAtUtc == null);
+        builder.Entity<Page>().HasQueryFilter(CommunityModerationFilter, page => page.ModerationRestrictedAtUtc == null);
+        builder.Entity<PageMember>().HasQueryFilter(CommunityModerationFilter, member => member.Page.ModerationRestrictedAtUtc == null);
+        builder.Entity<PageFollower>().HasQueryFilter(CommunityModerationFilter, follower => follower.Page.ModerationRestrictedAtUtc == null);
+        builder.Entity<PageRoleInvitation>().HasQueryFilter(CommunityModerationFilter, invite => invite.Page.ModerationRestrictedAtUtc == null);
 
         builder.Entity<PageRoleInvitation>()
             .HasIndex(invitation => new { invitation.PageId, invitation.InviteeUserId })

@@ -1,3 +1,4 @@
+using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
 using Fookbase.Api.Modules.Admin.Domain.Enums;
 using Fookbase.Api.Modules.Identity.Entities;
@@ -8,35 +9,8 @@ namespace Fookbase.Api.Modules.Admin.Entities;
 
 [Index(nameof(TargetType), nameof(TargetId), nameof(CreatedAtUtc))]
 [Index(nameof(SubjectUserId), nameof(CreatedAtUtc))]
-public sealed class ModerationAction
+public sealed class ModerationAction : Entity
 {
-    private ModerationAction(){ }
-
-    public ModerationAction(
-        Guid? reportId,
-        Guid moderatorUserId,
-        Guid subjectUserId,
-        ReportTargetType targetType,
-        Guid targetId,
-        ModerationActionType actionType,
-        string reason,
-        string? internalNote,
-        DateTimeOffset createdAtUtc,
-        DateTimeOffset? expiresAtUtc = null)
-    {
-        Id = Guid.NewGuid();
-        ModeratorUserId = moderatorUserId;
-        SubjectUserId = subjectUserId;
-        ReportId = reportId;
-        TargetType = targetType;
-        TargetId = targetId;
-        ActionType = actionType;
-        Reason = reason.Trim();
-        InternalNote = TextNormalization.NormalizeOptionalText(internalNote);
-        CreatedAtUtc = createdAtUtc;
-        ExpiresAtUtc = expiresAtUtc;
-    }
-
     [Key]
     public Guid Id { get; private set; }
 
@@ -71,4 +45,33 @@ public sealed class ModerationAction
     public DateTimeOffset CreatedAtUtc { get; private set; }
 
     public DateTimeOffset? ExpiresAtUtc { get; private set; }
+
+    private ModerationAction(){ }
+
+    public ModerationAction(
+        Guid? reportId,
+        Guid moderatorUserId,
+        Guid subjectUserId,
+        ReportTargetType targetType,
+        Guid targetId,
+        ModerationActionType actionType,
+        string reason,
+        string? internalNote,
+        DateTimeOffset createdAtUtc,
+        DateTimeOffset? expiresAtUtc = null)
+    {
+        Id = Guid.NewGuid();
+        ModeratorUserId = moderatorUserId;
+        SubjectUserId = subjectUserId;
+        ReportId = reportId;
+        TargetType = targetType;
+        TargetId = targetId;
+        ActionType = actionType;
+        Reason = reason.Trim();
+        InternalNote = TextNormalization.NormalizeOptionalText(internalNote);
+        CreatedAtUtc = createdAtUtc;
+        ExpiresAtUtc = expiresAtUtc;
+    }
+
+    public override object[] GetKeys() => [Id];
 }

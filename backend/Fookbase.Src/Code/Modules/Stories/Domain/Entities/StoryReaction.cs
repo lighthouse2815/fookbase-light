@@ -1,28 +1,16 @@
-using System.ComponentModel.DataAnnotations.Schema;
 using Fookbase.Api.Modules.Identity.Entities;
 using Fookbase.Api.Modules.Stories.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Volo.Abp.Domain.Entities;
 
 namespace Fookbase.Api.Modules.Stories.Entities;
 
 [PrimaryKey(nameof(StoryId), nameof(UserId))]
 [Index(nameof(StoryId), nameof(CreatedAtUtc))]
-public sealed class StoryReaction
+public sealed class StoryReaction : Entity
 {
-    private StoryReaction() { }
-
-    public StoryReaction(Guid storyId, Guid userId, StoryReactionType type, DateTimeOffset createdAtUtc)
-    {
-        StoryId = storyId;
-        UserId = userId;
-        Type = type;
-        CreatedAtUtc = createdAtUtc;
-    }
-
     public Guid StoryId { get; private set; }
 
-    [InverseProperty(nameof(Story.Reactions))]
-    [DeleteBehavior(DeleteBehavior.Cascade)]
     public Story Story { get; private set; } = null!;
 
     public Guid UserId { get; private set; }
@@ -34,9 +22,28 @@ public sealed class StoryReaction
 
     public DateTimeOffset CreatedAtUtc { get; private set; }
 
-    public void Change(StoryReactionType type, DateTimeOffset createdAtUtc)
+    public DateTimeOffset? UpdatedAtUtc { get; private set; }
+
+    private StoryReaction() { }
+
+    public StoryReaction(Guid storyId, Guid userId, StoryReactionType type, DateTimeOffset createdAtUtc)
     {
+        StoryId = storyId;
+        UserId = userId;
         Type = type;
         CreatedAtUtc = createdAtUtc;
+    }
+
+    public override object[] GetKeys() => [StoryId, UserId];
+
+    public void Change(StoryReactionType type, DateTimeOffset updatedAtUtc)
+    {
+        if (Type == type)
+        {
+            return;
+        }
+
+        Type = type;
+        UpdatedAtUtc = updatedAtUtc;
     }
 }

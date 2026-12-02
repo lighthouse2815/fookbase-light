@@ -6,69 +6,29 @@ using Fookbase.Api.Modules.Media.Entities;
 using Fookbase.Api.Modules.Users.Domain.Enums;
 using Fookbase.Api.Shared.Common;
 using Microsoft.EntityFrameworkCore;
+using Volo.Abp.Domain.Entities;
 
 namespace Fookbase.Api.Modules.Users.Entities;
 
-[Index(nameof(Username), IsUnique = true)]
-public sealed class UserProfile
+public sealed class UserProfile : Entity
 {
-    private UserProfile() { }
-
-    public UserProfile(
-        Guid userId,
-        string username,
-        DateTimeOffset createdAt)
-    {
-        UserId = userId;
-        Username = username;
-        DisplayName = username;
-        CreatedAt = createdAt;
-        UpdatedAt = createdAt;
-    }
-
-    public UserProfile(
-        Guid userId,
-        string username,
-        string displayName,
-        DateOnly dateOfBirth,
-        Gender gender,
-        DateTimeOffset createdAt)
-        : this(userId, username, createdAt)
-    {
-        DisplayName = displayName.Trim();
-        DateOfBirth = dateOfBirth;
-        Gender = gender;
-    }
-
     [Key]
     [DatabaseGenerated(DatabaseGeneratedOption.None)]
     public Guid UserId { get; private set; }
 
-    [InverseProperty(nameof(User.Profile))]
-    [DeleteBehavior(DeleteBehavior.Cascade)]
     public User User { get; private set; } = null!;
 
     [Required]
-    [MaxLength(32)]
-    public string Username { get; private set; } = string.Empty;
-
-    [Required]
-    [MaxLength(100)]
+    [MaxLength(20)]
     public string DisplayName { get; private set; } = string.Empty;
 
     [MaxLength(500)]
     public string? Bio { get; private set; }
 
-    [MaxLength(2048)]
-    public string? AvatarUrl { get; private set; }
-
     public Guid? AvatarMediaId { get; private set; }
 
     [DeleteBehavior(DeleteBehavior.Restrict)]
     public MediaAsset? AvatarMedia { get; private set; }
-
-    [MaxLength(2048)]
-    public string? CoverUrl { get; private set; }
 
     public Guid? CoverMediaId { get; private set; }
 
@@ -79,10 +39,7 @@ public sealed class UserProfile
 
     [DefaultValue(Gender.PREFER_NOT_TO_SAY)]
     [DatabaseGenerated(DatabaseGeneratedOption.None)]
-    public Gender Gender { get; private set; } = Gender.PREFER_NOT_TO_SAY;
-
-    [DefaultValue(BirthdayVisibility.ONLY_ME)]
-    public BirthdayVisibility BirthdayVisibility { get; private set; } = BirthdayVisibility.ONLY_ME;
+    public Gender Gender { get; private set; }
 
     [MaxLength(100)]
     public string? CurrentCity { get; private set; }
@@ -103,6 +60,26 @@ public sealed class UserProfile
 
     public DateTimeOffset UpdatedAt { get; private set; }
 
+    private UserProfile() { }
+
+    public UserProfile(
+        Guid userId,
+        string username,
+        DateOnly dateOfBirth,
+        Gender gender,
+        DateTimeOffset createdAt,
+        string? displayName = null)
+    {
+        UserId = userId;
+        DisplayName = displayName?.Trim() ?? username[..Math.Min(username.Length, 20)];
+        DateOfBirth = dateOfBirth;
+        Gender = gender;
+        CreatedAt = createdAt;
+        UpdatedAt = createdAt;
+    }
+
+    public override object[] GetKeys() => [UserId];
+
     public void Update(
         string? displayName,
         string? bio,
@@ -112,7 +89,7 @@ public sealed class UserProfile
         Guid? coverMediaId,
         DateTimeOffset updatedAt) =>
         Update(displayName, bio, dateOfBirth, currentCity, avatarMediaId, coverMediaId,
-            null, null, null, null, null, updatedAt);
+            null, null, null, null, updatedAt);
 
     public void Update(
         string? displayName,
@@ -121,7 +98,6 @@ public sealed class UserProfile
         string? currentCity,
         Guid? avatarMediaId,
         Guid? coverMediaId,
-        BirthdayVisibility? birthdayVisibility,
         string? hometown,
         string? workplace,
         string? education,
@@ -138,19 +114,14 @@ public sealed class UserProfile
             Bio = TextNormalization.NormalizeOptionalText(bio);
         }
 
-        if (dateOfBirth is not null)
+        if (dateOfBirth is { } birthDate)
         {
-            DateOfBirth = dateOfBirth;
+            DateOfBirth = birthDate;
         }
 
         if (currentCity is not null)
         {
             CurrentCity = TextNormalization.NormalizeOptionalText(currentCity);
-        }
-
-        if (birthdayVisibility is not null)
-        {
-            BirthdayVisibility = birthdayVisibility.Value;
         }
 
         if (hometown is not null)
@@ -176,13 +147,11 @@ public sealed class UserProfile
         if (avatarMediaId is not null)
         {
             AvatarMediaId = avatarMediaId;
-            AvatarUrl = null;
         }
 
         if (coverMediaId is not null)
         {
             CoverMediaId = coverMediaId;
-            CoverUrl = null;
         }
 
         UpdatedAt = updatedAt;

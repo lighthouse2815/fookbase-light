@@ -1,70 +1,154 @@
+using Fookbase.Api.Shared.Common;
+
 namespace Fookbase.Api.Shared.ErrorHandling;
 
-public sealed record ErrorCode(string Code, string Message)
+public sealed record ErrorCode(string Code, string Message, ApplicationErrorType Type)
 {
-    public static readonly ErrorCode ValidationFailed = new(
-        "validation_failed",
-        "One or more validation errors occurred.");
-    public static readonly ErrorCode InvalidRequest = new(
-        "invalid_request",
-        "The request body is invalid.");
-    public static readonly ErrorCode InternalServerError = new(
-        "internal_server_error",
-        "An unexpected error occurred.");
-    public static readonly ErrorCode Forbidden = new(
-        "forbidden",
-        "You are not allowed to perform this operation.");
-    public static readonly ErrorCode InvalidAccessToken = new(
-        "invalid_access_token",
-        "The access token is invalid.");
-    public static readonly ErrorCode InvalidCredentials = new(
-        "invalid_credentials",
-        "The credentials are invalid.");
-    public static readonly ErrorCode InvalidPagination = new(
-        "invalid_pagination",
-        "The pagination parameters are invalid.");
-    public static readonly ErrorCode DuplicateEmail = new(
-        "duplicate_email",
-        "An account with this email already exists.");
-    public static readonly ErrorCode DuplicateUsername = new(
-        "duplicate_username",
-        "An account with this username already exists.");
-    public static readonly ErrorCode InvalidExternalLogin = new(
-        "invalid_external_login",
-        "The external login is unavailable.");
-    public static readonly ErrorCode InvalidTwoFactorChallenge = new(
-        "invalid_two_factor_challenge",
-        "The two-factor challenge is invalid or expired.");
-    public static readonly ErrorCode InvalidTwoFactorCode = new(
-        "invalid_two_factor_code",
-        "The two-factor code is invalid.");
-    public static readonly ErrorCode InvalidRefreshToken = new(
-        "invalid_refresh_token",
-        "The refresh token is invalid or expired.");
-    public static readonly ErrorCode TwoFactorSetupFailed = new(
-        "two_factor_setup_failed",
-        "Two-factor setup could not be initialized.");
-    public static readonly ErrorCode TwoFactorEnableFailed = new(
-        "two_factor_enable_failed",
-        "Two-factor authentication could not be enabled.");
-    public static readonly ErrorCode TwoFactorNotEnabled = new(
-        "two_factor_not_enabled",
-        "Two-factor authentication is not enabled.");
-    public static readonly ErrorCode SessionNotFound = new(
-        "session_not_found",
-        "The session was not found.");
-    public static readonly ErrorCode EmailUnavailable = new(
-        "email_unavailable",
-        "Email delivery is not configured or is temporarily unavailable.");
-    public static readonly ErrorCode SmsUnavailable = new(
-        "sms_unavailable",
-        "SMS delivery is not configured or is temporarily unavailable.");
-    public static readonly ErrorCode InvalidVerificationLink = new(
-        "invalid_verification_link",
-        "The email verification link is invalid or expired.");
-    public static readonly ErrorCode InvalidPasswordReset = new(
-        "invalid_password_reset",
-        "The password reset request is invalid or expired.");
+    public static readonly ErrorCode VALIDATION_FAILED = new(
+        nameof(VALIDATION_FAILED),
+        "Dữ liệu gửi lên có lỗi. Vui lòng kiểm tra lại.",
+        ApplicationErrorType.VALIDATION);
+    public static readonly ErrorCode INVALID_REQUEST = new(
+        nameof(INVALID_REQUEST),
+        "Nội dung yêu cầu không hợp lệ.",
+        ApplicationErrorType.VALIDATION);
+    public static readonly ErrorCode INTERNAL_SERVER_ERROR = new(
+        nameof(INTERNAL_SERVER_ERROR),
+        "Đã xảy ra lỗi trên máy chủ.",
+        ApplicationErrorType.INTERNAL_SERVER_ERROR);
+    public static readonly ErrorCode FORBIDDEN = new(
+        nameof(FORBIDDEN),
+        "Bạn không có quyền thực hiện thao tác này.",
+        ApplicationErrorType.FORBIDDEN);
+    public static readonly ErrorCode NOT_FOUND = new(
+        nameof(NOT_FOUND),
+        "Không tìm thấy nội dung được yêu cầu.",
+        ApplicationErrorType.NOT_FOUND);
+    public static readonly ErrorCode METHOD_NOT_ALLOWED = new(
+        nameof(METHOD_NOT_ALLOWED),
+        "Phương thức HTTP này không được hỗ trợ cho yêu cầu hiện tại.",
+        ApplicationErrorType.METHOD_NOT_ALLOWED);
+    public static readonly ErrorCode UNSUPPORTED_MEDIA_TYPE = new(
+        nameof(UNSUPPORTED_MEDIA_TYPE),
+        "Định dạng nội dung của yêu cầu không được hỗ trợ.",
+        ApplicationErrorType.UNSUPPORTED_MEDIA_TYPE);
+    public static readonly ErrorCode RATE_LIMIT_EXCEEDED = new(
+        nameof(RATE_LIMIT_EXCEEDED),
+        "Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau.",
+        ApplicationErrorType.TOO_MANY_REQUESTS);
+    public static readonly ErrorCode HTTP_ERROR = new(
+        nameof(HTTP_ERROR),
+        "Không thể xử lý yêu cầu.",
+        ApplicationErrorType.INTERNAL_SERVER_ERROR);
+    public static readonly ErrorCode INVALID_ACCESS_TOKEN = new(
+        nameof(INVALID_ACCESS_TOKEN),
+        "Cần mã truy cập hợp lệ.",
+        ApplicationErrorType.UNAUTHORIZED);
+    public static readonly ErrorCode INVALID_CREDENTIALS = new(
+        nameof(INVALID_CREDENTIALS),
+        "Thông tin đăng nhập không hợp lệ.",
+        ApplicationErrorType.UNAUTHORIZED);
+    public static readonly ErrorCode INVALID_PAGINATION = new(
+        nameof(INVALID_PAGINATION),
+        "Tham số phân trang không hợp lệ.",
+        ApplicationErrorType.VALIDATION);
+    public static readonly ErrorCode DUPLICATE_EMAIL = new(
+        nameof(DUPLICATE_EMAIL),
+        "Đã có tài khoản sử dụng địa chỉ email này.",
+        ApplicationErrorType.CONFLICT);
+    public static readonly ErrorCode DUPLICATE_USERNAME = new(
+        nameof(DUPLICATE_USERNAME),
+        "Đã có tài khoản sử dụng tên người dùng này.",
+        ApplicationErrorType.CONFLICT);
+    public static readonly ErrorCode INVALID_EXTERNAL_LOGIN = new(
+        nameof(INVALID_EXTERNAL_LOGIN),
+        "Không thể đăng nhập qua nhà cung cấp bên ngoài.",
+        ApplicationErrorType.UNAUTHORIZED);
+    public static readonly ErrorCode INVALID_TWO_FACTOR_CHALLENGE = new(
+        nameof(INVALID_TWO_FACTOR_CHALLENGE),
+        "Yêu cầu xác thực hai yếu tố không hợp lệ hoặc đã hết hạn.",
+        ApplicationErrorType.UNAUTHORIZED);
+    public static readonly ErrorCode INVALID_TWO_FACTOR_CODE = new(
+        nameof(INVALID_TWO_FACTOR_CODE),
+        "Mã xác thực hai yếu tố không hợp lệ.",
+        ApplicationErrorType.UNAUTHORIZED);
+    public static readonly ErrorCode INVALID_REFRESH_TOKEN = new(
+        nameof(INVALID_REFRESH_TOKEN),
+        "Mã làm mới phiên đăng nhập không hợp lệ hoặc đã hết hạn.",
+        ApplicationErrorType.UNAUTHORIZED);
+    public static readonly ErrorCode TWO_FACTOR_SETUP_FAILED = new(
+        nameof(TWO_FACTOR_SETUP_FAILED),
+        "Không thể bắt đầu thiết lập xác thực hai yếu tố.",
+        ApplicationErrorType.VALIDATION);
+    public static readonly ErrorCode TWO_FACTOR_ENABLE_FAILED = new(
+        nameof(TWO_FACTOR_ENABLE_FAILED),
+        "Không thể bật xác thực hai yếu tố.",
+        ApplicationErrorType.VALIDATION);
+    public static readonly ErrorCode TWO_FACTOR_ALREADY_ENABLED = new(
+        nameof(TWO_FACTOR_ALREADY_ENABLED),
+        "Xác thực hai yếu tố đã được bật.",
+        ApplicationErrorType.CONFLICT);
+    public static readonly ErrorCode TWO_FACTOR_DISABLE_FAILED = new(
+        nameof(TWO_FACTOR_DISABLE_FAILED),
+        "Không thể tắt xác thực hai yếu tố.",
+        ApplicationErrorType.VALIDATION);
+    public static readonly ErrorCode TWO_FACTOR_NOT_ENABLED = new(
+        nameof(TWO_FACTOR_NOT_ENABLED),
+        "Xác thực hai yếu tố chưa được bật.",
+        ApplicationErrorType.VALIDATION);
+    public static readonly ErrorCode SESSION_NOT_FOUND = new(
+        nameof(SESSION_NOT_FOUND),
+        "Không tìm thấy phiên đăng nhập.",
+        ApplicationErrorType.NOT_FOUND);
+    public static readonly ErrorCode EMAIL_UNAVAILABLE = new(
+        nameof(EMAIL_UNAVAILABLE),
+        "Dịch vụ gửi email chưa được cấu hình hoặc đang tạm ngừng.",
+        ApplicationErrorType.CONFLICT);
+    public static readonly ErrorCode SMS_UNAVAILABLE = new(
+        nameof(SMS_UNAVAILABLE),
+        "Dịch vụ gửi SMS chưa được cấu hình hoặc đang tạm ngừng.",
+        ApplicationErrorType.CONFLICT);
+    public static readonly ErrorCode INVALID_VERIFICATION_LINK = new(
+        nameof(INVALID_VERIFICATION_LINK),
+        "Liên kết xác minh email không hợp lệ hoặc đã hết hạn.",
+        ApplicationErrorType.VALIDATION);
+    public static readonly ErrorCode INVALID_PASSWORD_RESET = new(
+        nameof(INVALID_PASSWORD_RESET),
+        "Yêu cầu đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.",
+        ApplicationErrorType.VALIDATION);
+
+    public static readonly ErrorCode PROFILE_NOT_FOUND = new(
+        nameof(PROFILE_NOT_FOUND),
+        "Không tìm thấy hồ sơ người dùng.",
+        ApplicationErrorType.NOT_FOUND);
+    public static readonly ErrorCode INVALID_PROFILE_SEARCH_PAGINATION = new(
+        nameof(INVALID_PROFILE_SEARCH_PAGINATION),
+        "Số hồ sơ bỏ qua phải từ 0 trở lên và số hồ sơ mỗi trang phải từ 1 đến 50.",
+        ApplicationErrorType.VALIDATION);
+    public static readonly ErrorCode PROFILE_BIRTH_DATE_IN_FUTURE = new(
+        nameof(PROFILE_BIRTH_DATE_IN_FUTURE),
+        "Ngày sinh không được nằm trong tương lai.",
+        ApplicationErrorType.VALIDATION);
+    public static readonly ErrorCode INVALID_BIRTHDAY_DAYS = new(
+        nameof(INVALID_BIRTHDAY_DAYS),
+        "Số ngày xem sinh nhật sắp tới phải từ 1 đến 30.",
+        ApplicationErrorType.VALIDATION);
+    public static readonly ErrorCode INVALID_PRIVACY_SETTING = new(
+        nameof(INVALID_PRIVACY_SETTING),
+        "Cài đặt quyền riêng tư chứa giá trị không được hỗ trợ.",
+        ApplicationErrorType.VALIDATION);
+    public static readonly ErrorCode PROFILE_IMAGE_NOT_READY = new(
+        nameof(PROFILE_IMAGE_NOT_READY),
+        "Ảnh hồ sơ chưa sẵn sàng để sử dụng.",
+        ApplicationErrorType.VALIDATION);
+    public static readonly ErrorCode PROFILE_IMAGE_NOT_OWNED = new(
+        nameof(PROFILE_IMAGE_NOT_OWNED),
+        "Bạn chỉ có thể dùng ảnh do mình tải lên cho hồ sơ.",
+        ApplicationErrorType.VALIDATION);
+    public static readonly ErrorCode INVALID_PROFILE_MEDIA_TYPE = new(
+        nameof(INVALID_PROFILE_MEDIA_TYPE),
+        "Tệp dùng cho hồ sơ phải là ảnh.",
+        ApplicationErrorType.VALIDATION);
 
     public static implicit operator string(ErrorCode errorCode) => errorCode.Code;
 }

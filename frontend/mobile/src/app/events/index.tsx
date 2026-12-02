@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { Image } from 'expo-image'
-import { useLocalSearchParams } from 'expo-router'
+import { router, useLocalSearchParams } from 'expo-router'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { eventsApi, type Event, type EventInvitation } from '../../api/events'
 import { resolveProfileImageUrl } from '../../api/users'
@@ -33,7 +33,8 @@ function EventCard({ event, pending, onRsvp }: { event: Event; pending: boolean;
       <View style={eventStyles.meta}><Icon name={event.locationType === 'online' ? 'globe' : 'people'} color={theme.muted} size={15} /><Text style={{ color: theme.muted, fontSize: 12 }} numberOfLines={1}>{event.locationType === 'online' ? 'Sự kiện trực tuyến' : event.locationName || event.address || 'Địa điểm sẽ được cập nhật'}</Text></View>
       <View style={eventStyles.meta}><Avatar label={event.displayHost.name} uri={hostAvatarUrl} size={20} /><Text style={{ color: theme.muted, fontSize: 12 }} numberOfLines={1}>Bởi {event.displayHost.name} · {event.goingCount.toLocaleString('vi-VN')} sẽ tham gia</Text></View>
       {activity && <View style={[eventStyles.status, { backgroundColor: `${event.status === 'cancelled' ? theme.danger : theme.success}1c` }]}><Text style={{ color: event.status === 'cancelled' ? theme.danger : theme.success, fontSize: 12, fontWeight: '800' }}>{activity}</Text></View>}
-      {event.status !== 'cancelled' && <View style={styles.row}><Button compact title={event.viewerRsvpStatus === 'going' ? 'Không tham gia' : 'Tham gia'} secondary={event.viewerRsvpStatus === 'going'} disabled={pending} onPress={() => onRsvp(event.viewerRsvpStatus === 'going' ? null : 'going')} /><Button compact title={event.viewerRsvpStatus === 'interested' ? 'Bỏ quan tâm' : 'Quan tâm'} secondary={event.viewerRsvpStatus === 'interested'} disabled={pending} onPress={() => onRsvp(event.viewerRsvpStatus === 'interested' ? null : 'interested')} /></View>}
+      <Button compact secondary title="Xem sự kiện" onPress={() => router.push(`/events/${event.id}`)} />
+      {event.status === 'published' && <View style={styles.row}><Button compact title={event.viewerRsvpStatus === 'going' ? 'Không tham gia' : 'Tham gia'} secondary={event.viewerRsvpStatus === 'going'} disabled={pending} onPress={() => onRsvp(event.viewerRsvpStatus === 'going' ? null : 'going')} /><Button compact title={event.viewerRsvpStatus === 'interested' ? 'Bỏ quan tâm' : 'Quan tâm'} secondary={event.viewerRsvpStatus === 'interested'} disabled={pending} onPress={() => onRsvp(event.viewerRsvpStatus === 'interested' ? null : 'interested')} /></View>}
     </View>
   </Card>
 }
@@ -41,7 +42,7 @@ function EventCard({ event, pending, onRsvp }: { event: Event; pending: boolean;
 function InvitationCard({ invitation, pending, onAccept, onDecline }: { invitation: EventInvitation; pending: boolean; onAccept: () => void; onDecline: () => void }) {
   const theme = useTheme()
   if (!invitation.event) return null
-  return <Card tone="soft" style={eventStyles.invitation}><View style={[eventStyles.inviteIcon, { backgroundColor: `${theme.primary}1c` }]}><Icon name="bell" color={theme.primary} size={19} /></View><View style={{ flex: 1, gap: 2 }}><Label style={{ fontWeight: '800' }} numberOfLines={1}>{invitation.event.name}</Label><Text style={{ color: theme.muted, fontSize: 12 }}>Bạn có một lời mời sự kiện</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Từ chối lời mời sự kiện" disabled={pending} onPress={onDecline}><Icon name="close" color={theme.muted} size={20} /></Pressable><Button compact title="Xem" disabled={pending} onPress={onAccept} /></Card>
+  return <Card tone="soft" style={eventStyles.invitation}><View style={[eventStyles.inviteIcon, { backgroundColor: `${theme.primary}1c` }]}><Icon name="bell" color={theme.primary} size={19} /></View><View style={{ flex: 1, gap: 2 }}><Label style={{ fontWeight: '800' }} numberOfLines={1}>{invitation.event.name}</Label><Text style={{ color: theme.muted, fontSize: 12 }}>Bạn có một lời mời sự kiện</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Từ chối lời mời sự kiện" disabled={pending} onPress={onDecline}><Icon name="close" color={theme.muted} size={20} /></Pressable><Button compact title="Chấp nhận" disabled={pending} onPress={onAccept} /></Card>
 }
 
 export default function EventsScreen() {
@@ -77,6 +78,7 @@ function EventsScreenContent() {
   const theme = useTheme()
 
   return <Screen scrollRef={scrollRef}>
+    <Button title="Tạo sự kiện" onPress={() => router.push('/events/create')} />
     <View style={eventStyles.hero}><View style={[eventStyles.heroIcon, { backgroundColor: `${theme.accent}22` }]}><Icon name="sparkle" color={theme.accent} size={27} /></View><View style={{ flex: 1 }}><Label title style={{ fontSize: 26 }}>Sự kiện</Label><Text style={{ color: theme.muted, fontSize: 13 }}>Đừng bỏ lỡ những cuộc gặp gỡ sắp tới.</Text></View></View>
     {pendingInvitations.length > 0 && <View style={{ gap: 8 }}><Label style={{ fontWeight: '800' }}>Lời mời dành cho bạn</Label>{pendingInvitations.map(invitation => <InvitationCard key={invitation.id} invitation={invitation} pending={inviteAction.isPending} onAccept={() => inviteAction.mutate(() => eventsApi.acceptInvitation(invitation.id))} onDecline={() => inviteAction.mutate(() => eventsApi.declineInvitation(invitation.id))} />)}</View>}
     <View style={[eventStyles.modeTabs, { backgroundColor: theme.surface2, borderColor: theme.border }]}>{(Object.keys(modeLabels) as EventMode[]).map(value => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: mode === value }} onPress={() => setMode(value)} style={[eventStyles.modeTab, mode === value && { backgroundColor: theme.card }]}><Text style={{ color: mode === value ? theme.primary : theme.muted, fontWeight: '800', fontSize: 12 }}>{modeLabels[value]}</Text></Pressable>)}</View>

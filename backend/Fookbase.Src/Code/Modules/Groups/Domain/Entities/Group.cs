@@ -1,3 +1,4 @@
+using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
 using Fookbase.Api.Modules.Groups.Domain.Enums;
 using Fookbase.Api.Modules.Identity.Entities;
@@ -12,27 +13,9 @@ namespace Fookbase.Api.Modules.Groups.Entities;
 [IndexFilter("\"DeletedAtUtc\" IS NULL", nameof(Privacy), nameof(Name))]
 [Index(nameof(OwnerUserId), nameof(CreatedAtUtc))]
 [IndexFilter("\"DeletedAtUtc\" IS NULL", nameof(OwnerUserId), nameof(CreatedAtUtc))]
-public sealed class Group
+public sealed class Group : Entity
 {
     public const int MaximumDescriptionLength = 2_000;
-
-    private Group() { }
-
-    public Group(
-        Guid id,
-        string name,
-        string? description,
-        GroupPrivacy privacy,
-        Guid ownerUserId,
-        DateTimeOffset createdAtUtc)
-    {
-        Id = id;
-        Name = name.Trim();
-        Description = TextNormalization.NormalizeOptionalText(description);
-        Privacy = privacy;
-        OwnerUserId = ownerUserId;
-        CreatedAtUtc = createdAtUtc;
-    }
 
     [Key]
     public Guid Id { get; private set; }
@@ -60,7 +43,11 @@ public sealed class Group
 
     public DateTimeOffset? UpdatedAtUtc { get; private set; }
 
+    [ConcurrencyCheck]
     public DateTimeOffset? DeletedAtUtc { get; private set; }
+
+    [ConcurrencyCheck]
+    public DateTimeOffset? ModerationRestrictedAtUtc { get; private set; }
 
     public ICollection<GroupMember> Members { get; private set; } = [];
 
@@ -69,6 +56,26 @@ public sealed class Group
     public ICollection<GroupInvite> Invites { get; private set; } = [];
 
     public ICollection<GroupRule> Rules { get; private set; } = [];
+
+    private Group() { }
+
+    public Group(
+        Guid id,
+        string name,
+        string? description,
+        GroupPrivacy privacy,
+        Guid ownerUserId,
+        DateTimeOffset createdAtUtc)
+    {
+        Id = id;
+        Name = name.Trim();
+        Description = TextNormalization.NormalizeOptionalText(description);
+        Privacy = privacy;
+        OwnerUserId = ownerUserId;
+        CreatedAtUtc = createdAtUtc;
+    }
+
+    public override object[] GetKeys() => [Id];
 
     public void Update(string name, string? description, GroupPrivacy privacy, DateTimeOffset updatedAtUtc)
     {
@@ -99,6 +106,12 @@ public sealed class Group
         DeletedAtUtc = deletedAtUtc;
         CoverMediaId = null;
         UpdatedAtUtc = deletedAtUtc;
+    }
+
+    internal void SetModerationRestriction(bool restricted, DateTimeOffset now)
+    {
+        EnsureActive();
+        ModerationRestrictedAtUtc = restricted ? now : null;
     }
 
     private void EnsureActive()

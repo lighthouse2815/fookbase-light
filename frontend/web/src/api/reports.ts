@@ -1,6 +1,7 @@
 import { apiRequest } from './client'
 
 export type ReportReason = 'spam' | 'harassment' | 'hateSpeech' | 'nudity' | 'violence' | 'scam' | 'other'
+export type ReportTargetType = 'user' | 'post' | 'page' | 'group'
 
 export interface CreateReportDetails {
   reason: ReportReason
@@ -9,7 +10,7 @@ export interface CreateReportDetails {
 
 export interface ContentReport {
   id: string
-  targetType: 'user' | 'post'
+  targetType: ReportTargetType
   targetId: string
   reason: string
   details: string | null
@@ -17,17 +18,10 @@ export interface ContentReport {
   createdAtUtc: string
 }
 
-const jsonBody = (value: unknown) => ({ body: JSON.stringify(value) })
-
 export const reportsApi = {
-  reportUser: (userId: string, details: CreateReportDetails) =>
-    apiRequest<ContentReport>(`/api/reports/users/${userId}`, {
+  create: (targetType: ReportTargetType, targetId: string, details: CreateReportDetails) =>
+    apiRequest<ContentReport>(`/api/reports/${targetType}s/${targetId}`, {
       method: 'POST',
-      ...jsonBody(details),
-    }),
-  reportPost: (postId: string, details: CreateReportDetails) =>
-    apiRequest<ContentReport>(`/api/reports/posts/${postId}`, {
-      method: 'POST',
-      ...jsonBody(details),
+      body: JSON.stringify(details),
     }),
 }

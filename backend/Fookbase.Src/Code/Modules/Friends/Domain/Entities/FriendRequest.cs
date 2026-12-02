@@ -1,3 +1,4 @@
+using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using Fookbase.Api.Modules.Friends.Domain.Enums;
@@ -14,25 +15,8 @@ namespace Fookbase.Api.Modules.Friends.Entities;
 [Index(nameof(SenderUserId), nameof(Status), nameof(CreatedAtUtc))]
 [CheckConstraint("CK_FriendRequests_DifferentUsers", "\"SenderUserId\" <> \"ReceiverUserId\"")]
 [CheckConstraint("CK_FriendRequests_CanonicalPair", "\"UserId1\" < \"UserId2\"")]
-public sealed class FriendRequest
+public sealed class FriendRequest : Entity
 {
-    private FriendRequest() { }
-
-    public FriendRequest(
-        Guid senderUserId,
-        Guid receiverUserId,
-        DateTimeOffset createdAtUtc)
-    {
-        var pair = UserPair.Create(senderUserId, receiverUserId);
-        Id = Guid.NewGuid();
-        SenderUserId = senderUserId;
-        ReceiverUserId = receiverUserId;
-        User1Id = pair.UserId1;
-        User2Id = pair.UserId2;
-        Status = FriendRequestStatus.PENDING;
-        CreatedAtUtc = createdAtUtc;
-    }
-
     [Key]
     public Guid Id { get; private set; }
 
@@ -57,6 +41,25 @@ public sealed class FriendRequest
     public DateTimeOffset CreatedAtUtc { get; private set; }
 
     public DateTimeOffset? RespondedAtUtc { get; private set; }
+
+    private FriendRequest() { }
+
+    public FriendRequest(
+        Guid senderUserId,
+        Guid receiverUserId,
+        DateTimeOffset createdAtUtc)
+    {
+        var pair = UserPair.Create(senderUserId, receiverUserId);
+        Id = Guid.NewGuid();
+        SenderUserId = senderUserId;
+        ReceiverUserId = receiverUserId;
+        User1Id = pair.UserId1;
+        User2Id = pair.UserId2;
+        Status = FriendRequestStatus.PENDING;
+        CreatedAtUtc = createdAtUtc;
+    }
+
+    public override object[] GetKeys() => [Id];
 
     public void Accept(Guid actorUserId, DateTimeOffset respondedAtUtc)
     {

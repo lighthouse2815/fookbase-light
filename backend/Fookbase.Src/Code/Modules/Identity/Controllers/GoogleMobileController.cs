@@ -78,7 +78,7 @@ public sealed class GoogleMobileController(
         {
             ["code"] = flow.Protect(completion.Code, identity.CodeChallenge!),
             ["state"] = identity.State,
-            ["mode"] = completion.RequiresPassword ? "link" : "login"
+            ["mode"] = completion.Mode ?? "login"
         }));
     }
 
@@ -100,7 +100,12 @@ public sealed class GoogleMobileController(
             throw Invalid();
         }
         var result = await service.ExchangeAsync(
-            code, mobileClient, Request.Headers.UserAgent.ToString(), cancellationToken);
+            code,
+            mobileClient,
+            request.DateOfBirth,
+            request.Gender,
+            Request.Headers.UserAgent.ToString(),
+            cancellationToken);
         return Results.Ok(ApiResponse.Success(result, HttpContext));
     }
 

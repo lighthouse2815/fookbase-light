@@ -1,3 +1,5 @@
+using Fookbase.Api.Modules.Media.Services;
+using Fookbase.Api.Modules.Posts.Mappers;
 using Fookbase.Api.Modules.Friends.Services;
 using Fookbase.Api.Modules.Groups.Services;
 using Fookbase.Api.Modules.Pages.Services;
@@ -9,13 +11,17 @@ namespace Fookbase.Api.Modules.Posts.Services;
 
 public sealed class PostsUseCase(
     PostsService postsService,
-    FriendsService friendsService,
+    PostCommentsService commentsService,
+    PostReactionsService reactionsService,
+    RelationshipQueryService relationshipQueries,
     GroupPostAccessService groupPostAccessService,
     PagePostAccessService pagePostAccessService,
-    Fookbase.Api.Modules.Media.Services.MediaService mediaService,
-    SocialInteractionsService socialInteractionsService,
+    MediaService mediaService,
+    MediaReadService mediaRead,
+    PostMetadataService postMetadataService,
+    MentionsService mentionsService,
     UserPrivacySettingsService privacySettingsService,
-    FookbaseDbContext dbContext)
+    FookbaseUnitOfWork unitOfWork)
 {
     public async Task<ApplicationResult<PostResponse>> CreateGroupPostAsync(
         Guid actorUserId,
@@ -45,7 +51,7 @@ public sealed class PostsUseCase(
             return ApplicationResult<PostResponse>.Failure(mediaError);
         }
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         try
         {
             var result = await postsService.CreatePostInGroupAsync(
@@ -61,7 +67,7 @@ public sealed class PostsUseCase(
                 return result;
             }
 
-            await socialInteractionsService.SynchronizePostMetadataAsync(
+            await postMetadataService.SynchronizeAsync(
                 result.Value!.Id, actorUserId, cancellationToken);
             var refreshed = await RefreshPostAsync(actorUserId, result.Value.Id, cancellationToken);
             if (!refreshed.Succeeded)
@@ -103,7 +109,7 @@ public sealed class PostsUseCase(
             return ApplicationResult<PostResponse>.Failure(mediaError);
         }
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         try
         {
             var result = await postsService.CreatePostAsync(
@@ -114,7 +120,7 @@ public sealed class PostsUseCase(
                 return result;
             }
 
-            await socialInteractionsService.SynchronizePostMetadataAsync(
+            await postMetadataService.SynchronizeAsync(
                 result.Value!.Id, actorUserId, cancellationToken);
             var refreshed = await RefreshPostAsync(actorUserId, result.Value.Id, cancellationToken);
             if (!refreshed.Succeeded)
@@ -159,7 +165,7 @@ public sealed class PostsUseCase(
             return ApplicationResult<PostResponse>.Failure(mediaError);
         }
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         try
         {
             var result = await postsService.CreatePostInPageAsync(actorUserId, pageId, content, mediaIds, cancellationToken);
@@ -169,7 +175,7 @@ public sealed class PostsUseCase(
                 return result;
             }
 
-            await socialInteractionsService.SynchronizePostMetadataAsync(
+            await postMetadataService.SynchronizeAsync(
                 result.Value!.Id, actorUserId, cancellationToken);
             var refreshed = await RefreshPostAsync(actorUserId, result.Value.Id, cancellationToken);
             if (!refreshed.Succeeded)
@@ -214,7 +220,7 @@ public sealed class PostsUseCase(
             return ApplicationResult<PostResponse>.Failure(mediaError);
         }
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         try
         {
             var result = await postsService.UpdatePostAsync(
@@ -225,7 +231,7 @@ public sealed class PostsUseCase(
                 return result;
             }
 
-            await socialInteractionsService.SynchronizePostMetadataAsync(postId, actorUserId, cancellationToken);
+            await postMetadataService.SynchronizeAsync(postId, actorUserId, cancellationToken);
             var refreshed = await RefreshPostAsync(actorUserId, postId, cancellationToken);
             if (!refreshed.Succeeded)
             {
@@ -248,7 +254,7 @@ public sealed class PostsUseCase(
         Guid postId,
         CancellationToken cancellationToken = default)
     {
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         try
         {
             var result = await postsService.DeletePostAsync(actorUserId, postId, cancellationToken);
@@ -279,7 +285,7 @@ public sealed class PostsUseCase(
         Guid postId,
         CancellationToken cancellationToken = default)
     {
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         try
         {
             var result = await postsService.DeletePostForModerationAsync(postId, cancellationToken);
@@ -347,7 +353,7 @@ public sealed class PostsUseCase(
         string content,
         CancellationToken cancellationToken = default)
     {
-        var result = await postsService.CreateCommentAsync(
+        var result = await commentsService.CreateCommentAsync(
             await CreateRequiredViewerContextAsync(actorUserId, cancellationToken),
             postId,
             parentCommentId,
@@ -358,7 +364,7 @@ public sealed class PostsUseCase(
             return result;
         }
 
-        await socialInteractionsService.SynchronizeCommentMentionsAsync(
+        await mentionsService.SynchronizeCommentMentionsAsync(
             result.Value!.Id, actorUserId, cancellationToken);
         return await RefreshedCommentAsync(result.Value.Id, actorUserId, result, cancellationToken);
     }
@@ -369,97 +375,21 @@ public sealed class PostsUseCase(
         string content,
         CancellationToken cancellationToken = default)
     {
-        var result = await postsService.UpdateCommentAsync(actorUserId, commentId, content, cancellationToken);
+        var result = await commentsService.UpdateCommentAsync(actorUserId, commentId, content, cancellationToken);
         if (!result.Succeeded)
         {
             return result;
         }
 
-        await socialInteractionsService.SynchronizeCommentMentionsAsync(commentId, actorUserId, cancellationToken);
+        await mentionsService.SynchronizeCommentMentionsAsync(commentId, actorUserId, cancellationToken);
         return await RefreshedCommentAsync(commentId, actorUserId, result, cancellationToken);
-    }
-
-    public async Task<ApplicationResult> SavePostAsync(
-        Guid actorUserId,
-        Guid postId,
-        CancellationToken cancellationToken = default) =>
-        await socialInteractionsService.SaveAsync(actorUserId, postId, cancellationToken);
-
-    public async Task<ApplicationResult> RemoveSavedPostAsync(
-        Guid actorUserId,
-        Guid postId,
-        CancellationToken cancellationToken = default) =>
-        await socialInteractionsService.RemoveSaveAsync(actorUserId, postId, cancellationToken);
-
-    public async Task<ApplicationResult<SavedPostsPageResponse>> GetSavedPostsAsync(
-        Guid actorUserId,
-        string? cursor,
-        int limit,
-        CancellationToken cancellationToken = default)
-    {
-        var page = await socialInteractionsService.GetSavedPostsAsync(actorUserId, cursor, limit, cancellationToken);
-        if (!page.Succeeded)
-        {
-            return ApplicationResult<SavedPostsPageResponse>.Failure(page.Error!);
-        }
-
-        return ApplicationResult<SavedPostsPageResponse>.Success(new(
-            await postsService.LoadResponsesAsync(page.Value!.Posts, actorUserId, cancellationToken),
-            page.Value.NextCursor));
-    }
-
-    public async Task<ApplicationResult<PostShareResponse>> SharePostAsync(
-        Guid actorUserId,
-        Guid postId,
-        string destinationType,
-        Guid destinationId,
-        string? caption,
-        CancellationToken cancellationToken = default)
-    {
-        var created = await socialInteractionsService.ShareAsync(
-            actorUserId, postId, destinationType, destinationId, caption, cancellationToken);
-        if (!created.Succeeded)
-        {
-            return ApplicationResult<PostShareResponse>.Failure(created.Error!);
-        }
-
-        var value = created.Value!;
-        var original = (await postsService.LoadResponsesAsync([value.OriginalPost], actorUserId, cancellationToken))[0];
-        return ApplicationResult<PostShareResponse>.Success(new(
-            value.Share.Id,
-            value.Share.SharingUserId,
-            value.Share.DestinationType.ToString().ToLowerInvariant(),
-            value.Share.DestinationId,
-            value.Share.Caption,
-            value.Share.CreatedAtUtc,
-            original));
-    }
-
-    public async Task<ApplicationResult<HashtagPostsPageResponse>> GetHashtagPostsAsync(
-        Guid? viewerUserId,
-        string tag,
-        string? cursor,
-        int limit,
-        CancellationToken cancellationToken = default)
-    {
-        var page = await socialInteractionsService.GetHashtagPostsAsync(
-            viewerUserId, tag, cursor, limit, cancellationToken);
-        if (!page.Succeeded)
-        {
-            return ApplicationResult<HashtagPostsPageResponse>.Failure(page.Error!);
-        }
-
-        return ApplicationResult<HashtagPostsPageResponse>.Success(new(
-            tag.Trim().TrimStart('#').ToLowerInvariant(),
-            await postsService.LoadResponsesAsync(page.Value!.Posts, viewerUserId, cancellationToken),
-            page.Value.NextCursor));
     }
 
     public Task<ApplicationResult> DeleteCommentAsync(
         Guid actorUserId,
         Guid commentId,
         CancellationToken cancellationToken = default) =>
-        postsService.DeleteCommentAsync(actorUserId, commentId, cancellationToken);
+        commentsService.DeleteCommentAsync(actorUserId, commentId, cancellationToken);
 
     public async Task<ApplicationResult<PagedResponse<CommentResponse>>> GetCommentsAsync(
         Guid? viewerUserId,
@@ -467,7 +397,7 @@ public sealed class PostsUseCase(
         int offset,
         int limit,
         CancellationToken cancellationToken = default) =>
-        await postsService.GetCommentsAsync(
+        await commentsService.GetCommentsAsync(
             await CreateViewerContextAsync(viewerUserId, cancellationToken),
             postId,
             offset,
@@ -482,7 +412,7 @@ public sealed class PostsUseCase(
         int limit,
         CancellationToken cancellationToken = default)
     {
-        var reactions = await postsService.GetReactionsAsync(
+        var reactions = await reactionsService.GetReactionsAsync(
             await CreateRequiredViewerContextAsync(actorUserId, cancellationToken),
             postId,
             reactionType,
@@ -495,7 +425,7 @@ public sealed class PostsUseCase(
         }
 
         var page = reactions.Value!;
-        var statuses = await friendsService.GetStatusesAsync(
+        var statuses = await relationshipQueries.GetStatusesAsync(
             actorUserId,
             page.Items.Select(reaction => reaction.UserId).ToArray(),
             cancellationToken);
@@ -517,7 +447,7 @@ public sealed class PostsUseCase(
         Guid postId,
         string reactionType,
         CancellationToken cancellationToken = default) =>
-        await postsService.SetReactionAsync(
+        await reactionsService.SetReactionAsync(
             await CreateRequiredViewerContextAsync(actorUserId, cancellationToken),
             postId,
             reactionType,
@@ -527,7 +457,7 @@ public sealed class PostsUseCase(
         Guid actorUserId,
         Guid postId,
         CancellationToken cancellationToken = default) =>
-        await postsService.RemoveReactionAsync(
+        await reactionsService.RemoveReactionAsync(
             await CreateRequiredViewerContextAsync(actorUserId, cancellationToken), postId, cancellationToken);
 
     public async Task<ApplicationResult<CommentResponse>> SetCommentReactionAsync(
@@ -535,7 +465,7 @@ public sealed class PostsUseCase(
         Guid commentId,
         string reactionType,
         CancellationToken cancellationToken = default) =>
-        await postsService.SetCommentReactionAsync(
+        await reactionsService.SetCommentReactionAsync(
             await CreateRequiredViewerContextAsync(actorUserId, cancellationToken),
             commentId,
             reactionType,
@@ -545,7 +475,7 @@ public sealed class PostsUseCase(
         Guid actorUserId,
         Guid commentId,
         CancellationToken cancellationToken = default) =>
-        await postsService.RemoveCommentReactionAsync(
+        await reactionsService.RemoveCommentReactionAsync(
             await CreateRequiredViewerContextAsync(actorUserId, cancellationToken),
             commentId,
             cancellationToken);
@@ -563,15 +493,10 @@ public sealed class PostsUseCase(
             return ApplicationResult<MediaAccessResponse>.Failure(access.Error!);
         }
 
-        var readUrl = await mediaService.CreateReadUrlAsync(mediaId, cancellationToken);
+        var readUrl = await mediaRead.CreateReadUrlAsync(mediaId, cancellationToken);
         return readUrl.Succeeded
             ? ApplicationResult<MediaAccessResponse>.Success(
-                new MediaAccessResponse(
-                    readUrl.Value!.MediaId,
-                    readUrl.Value.Url,
-                    readUrl.Value.ExpiresAtUtc,
-                    readUrl.Value.MediaType,
-                    readUrl.Value.ContentType))
+                PostsMapper.ToMediaAccessResponse(readUrl.Value!))
             : ApplicationResult<MediaAccessResponse>.Failure(new ApplicationError(
                 "media_unavailable", "The attached media is unavailable.", ApplicationErrorType.NOT_FOUND));
     }
@@ -592,7 +517,7 @@ public sealed class PostsUseCase(
         Guid viewerUserId,
         CancellationToken cancellationToken)
     {
-        var relationships = await friendsService.GetAccessSnapshotAsync(viewerUserId, cancellationToken);
+        var relationships = await relationshipQueries.GetAccessSnapshotAsync(viewerUserId, cancellationToken);
         return new PostViewerContext(
             viewerUserId,
             relationships.FriendUserIds,
@@ -614,7 +539,7 @@ public sealed class PostsUseCase(
         ApplicationResult<CommentResponse> fallback,
         CancellationToken cancellationToken)
     {
-        var refreshed = await postsService.GetCommentResponseAsync(commentId, viewerUserId, cancellationToken);
+        var refreshed = await commentsService.GetCommentResponseAsync(commentId, viewerUserId, cancellationToken);
         return refreshed is null ? fallback : ApplicationResult<CommentResponse>.Success(refreshed);
     }
 

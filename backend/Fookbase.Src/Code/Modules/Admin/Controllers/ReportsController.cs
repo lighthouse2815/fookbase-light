@@ -37,4 +37,24 @@ public sealed class ReportsController(ReportsService reportsService) : Controlle
             ? Results.Created($"/api/reports/{result.Value!.Id}", result.Value)
             : result.Error!.ToHttpResult();
     }
+
+    [HttpPost("pages/{pageId:guid}")]
+    public async Task<IResult> ReportPageAsync(
+        Guid pageId, CreateReportRequest request, CancellationToken cancellationToken)
+    {
+        var result = await reportsService.ReportPageAsync(User.GetUserId(), pageId, request, cancellationToken);
+        return result.Succeeded
+            ? Results.Created($"/api/reports/{result.Value!.Id}", result.Value)
+            : result.Error!.ToHttpResult();
+    }
+
+    [HttpPost("groups/{groupId:guid}")]
+    public async Task<IResult> ReportGroupAsync(
+        Guid groupId, CreateReportRequest request, CancellationToken cancellationToken)
+    {
+        var result = await reportsService.ReportGroupAsync(User.GetUserId(), groupId, request, cancellationToken);
+        return result.Succeeded
+            ? Results.Created($"/api/reports/{result.Value!.Id}", result.Value)
+            : result.Error!.ToHttpResult();
+    }
 }

@@ -7,7 +7,5 @@ public sealed class OptionalEnumValueAttribute<TEnum> : ValidationAttribute wher
 {
     public override bool IsValid(object? value) =>
         value is null ||
-        value is string text &&
-        (string.IsNullOrWhiteSpace(text) ||
-         EnumText.TryParse(text, true, out TEnum parsed) && Enum.IsDefined(parsed));
+        value is string text && EnumText.TryParseOptional<TEnum>(text, out _);
 }

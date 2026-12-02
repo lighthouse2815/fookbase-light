@@ -1,14 +1,15 @@
-import { useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useCallback, useRef, useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { reelsApi, type ReelFeedMode } from '../api/reels';
+import { reelsApi, type Reel, type ReelFeedMode } from '../api/reels';
 import { postsApi } from '../api/posts';
 import { resolveProfileImageUrl, usersApi } from '../api/users';
 import { useAuth } from '../auth/AuthProvider';
-import { ErrorNotice, Icon, IconButton, Label, Loading, useTheme } from '../components/ui';
+import { Card, ErrorNotice, Icon, IconButton, Label, Loading, useTheme } from '../components/ui';
 import { MediaView } from '../components/MediaView';
+import { SharePostPanel } from '../components/SharePostPanel';
 
 export default function Reels() {
   const { session } = useAuth();
@@ -18,6 +19,7 @@ export default function Reels() {
 function ReelsContent() {
   const { reelId } = useLocalSearchParams<{ reelId?: string }>();
   const [includeSelected, setIncludeSelected] = useState(true);
+  const [shareId, setShareId] = useState<string | null>(null);
   const modeVersion = useRef(0);
   const [mode, setMode] = useState<ReelFeedMode>('forYou'); const [index, setIndex] = useState(0); const { session } = useAuth(); const t = useTheme(); const cache = useQueryClient();
   const { height: viewportHeight } = useWindowDimensions();
@@ -46,18 +48,49 @@ function ReelsContent() {
     {query.isPending && (!includeSelected || !selected.data) && !waitingForSelected && <View style={reelStyles.center}><Loading /></View>}
     {query.error && <View style={reelStyles.center}><ErrorNotice error={query.error} retry={() => void query.refetch()} /></View>}
     {current && <View style={reelStyles.stage}>
-      <MediaView path={`/api/reels/${current.id}/video/access`} height={Math.max(440, viewportHeight - 150)} nativeControls={false} borderRadius={0} contentFit="cover" autoPlay loop />
+      <TrackedVideo key={current.id} reel={current} height={Math.max(440, viewportHeight - 150)} />
       <View pointerEvents="none" style={reelStyles.gradient} />
       <View style={reelStyles.creator}><View style={reelStyles.creatorRow}>{current.author.avatarUrl ? <Image source={resolveProfileImageUrl(current.author.avatarUrl)} contentFit="cover" style={reelStyles.avatar} /> : <View style={[reelStyles.avatar, { backgroundColor: t.primary }]}><Text style={reelStyles.avatarInitial}>{current.author.displayName.slice(0, 1).toUpperCase()}</Text></View>}<Text numberOfLines={1} style={reelStyles.creatorName}>{current.author.displayName}</Text><Pressable accessibilityRole="button" accessibilityLabel={current.viewerFollowsAuthor ? 'Bỏ theo dõi tác giả' : 'Theo dõi tác giả'} disabled={action.isPending || current.author.userId === session?.user.id} onPress={() => action.mutate(() => current.viewerFollowsAuthor ? usersApi.unfollow(current.author.userId) : usersApi.follow(current.author.userId))} style={[reelStyles.follow, (action.isPending || current.author.userId === session?.user.id) && reelStyles.disabled]}><Text style={reelStyles.followText}>{current.viewerFollowsAuthor ? 'Đang theo dõi' : 'Theo dõi'}</Text></Pressable></View><Text numberOfLines={2} style={reelStyles.caption}>{current.caption || 'Chia sẻ một khoảnh khắc cùng Fookbase'}</Text></View>
-      <View style={reelStyles.actions}><Pressable accessibilityRole="button" accessibilityLabel="Thích Reel" disabled={action.isPending} onPress={() => action.mutate(() => current.viewerReaction ? postsApi.removeReaction(current.id) : postsApi.setReaction(current.id, 'like'))} style={[reelStyles.action, action.isPending && reelStyles.disabled]}><Icon name="heart" color={current.viewerReaction ? '#ff5c73' : '#fff'} size={31} /><Text style={reelStyles.actionText}>{current.reactionCount || 'Thích'}</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Bình luận Reel" onPress={() => router.push(`/posts/${current.id}`)} style={reelStyles.action}><Icon name="comment" color="#fff" size={31} /><Text style={reelStyles.actionText}>Bình luận</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Chia sẻ Reel" disabled={action.isPending || !session} onPress={() => { if (session) action.mutate(() => postsApi.share(current.id, { destinationType: 'profile', destinationId: session.user.id })); }} style={[reelStyles.action, (action.isPending || !session) && reelStyles.disabled]}><Icon name="share" color="#fff" size={31} /><Text style={reelStyles.actionText}>Chia sẻ</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel={current.viewerHasSaved ? 'Bỏ lưu Reel' : 'Lưu Reel'} disabled={action.isPending} onPress={() => action.mutate(() => current.viewerHasSaved ? postsApi.removeSaved(current.id) : postsApi.save(current.id))} style={[reelStyles.action, action.isPending && reelStyles.disabled]}><Icon name="bookmark" color={current.viewerHasSaved ? '#2d88ff' : '#fff'} size={30} /><Text style={reelStyles.actionText}>{current.viewerHasSaved ? 'Đã lưu' : 'Lưu'}</Text></Pressable></View>
+      <View style={reelStyles.actions}><Pressable accessibilityRole="button" accessibilityLabel="Thích Reel" disabled={action.isPending} onPress={() => action.mutate(() => current.viewerReaction ? postsApi.removeReaction(current.id) : postsApi.setReaction(current.id, 'like'))} style={[reelStyles.action, action.isPending && reelStyles.disabled]}><Icon name="heart" color={current.viewerReaction ? '#ff5c73' : '#fff'} size={31} /><Text style={reelStyles.actionText}>{current.reactionCount || 'Thích'}</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Bình luận Reel" onPress={() => router.push(`/posts/${current.id}`)} style={reelStyles.action}><Icon name="comment" color="#fff" size={31} /><Text style={reelStyles.actionText}>Bình luận</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Chia sẻ Reel" disabled={action.isPending || !session} onPress={() => setShareId(current.id)} style={[reelStyles.action, (action.isPending || !session) && reelStyles.disabled]}><Icon name="share" color="#fff" size={31} /><Text style={reelStyles.actionText}>Chia sẻ</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel={current.viewerHasSaved ? 'Bỏ lưu Reel' : 'Lưu Reel'} disabled={action.isPending} onPress={() => action.mutate(() => current.viewerHasSaved ? postsApi.removeSaved(current.id) : postsApi.save(current.id))} style={[reelStyles.action, action.isPending && reelStyles.disabled]}><Icon name="bookmark" color={current.viewerHasSaved ? '#2d88ff' : '#fff'} size={30} /><Text style={reelStyles.actionText}>{current.viewerHasSaved ? 'Đã lưu' : 'Lưu'}</Text></Pressable></View>
       {action.error && <View style={reelStyles.actionError}><ErrorNotice error={action.error} /></View>}
       <Pressable accessibilityRole="button" accessibilityLabel="Reel tiếp theo" onPress={next} disabled={query.isFetchingNextPage || (index >= items.length - 1 && !query.hasNextPage)} style={reelStyles.nextZone} />
     </View>}
+    <Modal visible={!!shareId} transparent animationType="fade" onRequestClose={() => setShareId(null)}>
+      <View style={reelStyles.shareBackdrop}>
+        <Card style={reelStyles.shareCard}>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 12 }}>
+            <Label title>Chia sẻ Reel</Label>
+            {shareId && <SharePostPanel postId={shareId} onClose={() => setShareId(null)} />}
+          </ScrollView>
+        </Card>
+      </View>
+    </Modal>
     {!current && !waitingForSelected && !query.isPending && !query.error && <View style={reelStyles.center}><Label muted>Chưa có Reel để xem.</Label></View>}
   </View>;
 }
 
+function TrackedVideo({ reel, height }: { reel: Reel; height: number }) {
+  const recordedThreshold = useRef(false);
+  const completions = useRef(0);
+  const duration = reel.video.durationMs;
+  const recordProgress = useCallback((milliseconds: number) => {
+    if (recordedThreshold.current || completions.current || duration <= 0 || milliseconds < Math.min(3000, duration * 0.25)) return;
+    recordedThreshold.current = true;
+    void reelsApi.recordView(reel.id, Math.min(milliseconds, duration), false, false).catch(() => {});
+  }, [duration, reel.id]);
+  const recordCompletion = useCallback(() => {
+    if (duration <= 0) return;
+    const replayed = completions.current++ > 0;
+    void reelsApi.recordView(reel.id, duration, true, replayed).catch(() => {});
+  }, [duration, reel.id]);
+
+  return <MediaView path={reel.video.videoAccessPath} height={height} nativeControls={false} borderRadius={0}
+    contentFit="cover" autoPlay loop onProgress={recordProgress} onEnd={recordCompletion} />;
+}
+
 const reelStyles = StyleSheet.create({
+  shareBackdrop: { flex: 1, justifyContent: 'center', padding: 20, backgroundColor: '#00000080' },
+  shareCard: { maxHeight: '90%' },
   screen: { flex: 1, backgroundColor: '#000' },
   topbar: { minHeight: 64, paddingTop: 13, paddingHorizontal: 15, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   back: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },

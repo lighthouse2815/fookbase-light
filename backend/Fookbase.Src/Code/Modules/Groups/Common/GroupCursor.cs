@@ -29,10 +29,10 @@ internal sealed record GroupCursor(DateTimeOffset CreatedAtUtc, Guid Id)
         }
     }
 
-    public string Encode()
+    public static string Encode(DateTimeOffset createdAtUtc, Guid id)
     {
-        var payload = CreatedAtUtc.UtcDateTime.Ticks.ToString(CultureInfo.InvariantCulture) +
-            ":" + Id.ToString("N");
+        var payload = createdAtUtc.UtcDateTime.Ticks.ToString(CultureInfo.InvariantCulture) +
+            ":" + id.ToString("N");
         return WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(payload));
     }
 }

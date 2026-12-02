@@ -1,6 +1,9 @@
 using Fookbase.Api.Modules.Identity.Config;
 using System.IdentityModel.Tokens.Jwt;
+using System.Net.Http.Headers;
+using System.Security.Claims;
 using System.Text;
+using CloudinaryDotNet;
 using Fookbase.Api;
 using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Shared.ErrorHandling;
@@ -10,53 +13,145 @@ using AppDataProtectionOptions = Fookbase.Api.Shared.Config.DataProtectionOption
 using AppForwardedHeadersOptions = Fookbase.Api.Shared.Config.ForwardedHeadersOptions;
 using Fookbase.Api.Shared.Config;
 using Fookbase.Api.Shared.HealthChecks;
-using Fookbase.Api.Modules.Admin.Common;
+using Fookbase.Api.Modules.Admin.Entities;
+using Fookbase.Api.Modules.Admin.Repositories;
+using Fookbase.Api.Modules.Admin.Services;
+using Fookbase.Api.Modules.AdminAudit.Entities;
+using Fookbase.Api.Modules.AdminAudit.Middleware;
+using Fookbase.Api.Modules.AdminAudit.Repositories;
+using Fookbase.Api.Modules.AdminAudit.Services;
+using Fookbase.Api.Modules.Ads.Entities;
+using Fookbase.Api.Modules.Ads.Repositories;
+using Fookbase.Api.Modules.Ads.Services;
+using Fookbase.Api.Modules.Ai.Config;
+using Fookbase.Api.Modules.Ai.Services;
+using Fookbase.Api.Modules.Events.Entities;
+using Fookbase.Api.Modules.Events.Repositories;
+using Fookbase.Api.Modules.Events.Services;
+using Fookbase.Api.Modules.Feed.Config;
+using Fookbase.Api.Modules.Feed.Repositories;
+using Fookbase.Api.Modules.Feed.Services;
+using Fookbase.Api.Modules.Friends.Entities;
+using Fookbase.Api.Modules.Friends.Config;
+using Fookbase.Api.Modules.Friends.Repositories;
+using Fookbase.Api.Modules.Friends.Services;
+using Fookbase.Api.Modules.Games.Services;
+using Fookbase.Api.Modules.Groups.Entities;
+using Fookbase.Api.Modules.Groups.Repositories;
+using Fookbase.Api.Modules.Groups.Services;
+using Fookbase.Api.Modules.Identity.Abstractions;
 using Fookbase.Api.Modules.Identity.Common;
+using Fookbase.Api.Modules.Identity.Entities;
 using Fookbase.Api.Modules.Identity.Middleware;
+using Fookbase.Api.Modules.Identity.Repositories;
+using Fookbase.Api.Modules.Identity.Services;
+using Fookbase.Api.Modules.Media.Entities;
+using Fookbase.Api.Modules.Media.Abstractions;
+using Fookbase.Api.Modules.Media.Background;
+using Fookbase.Api.Modules.Media.Config;
 using Fookbase.Api.Modules.Media.HealthChecks;
+using Fookbase.Api.Modules.Media.Repositories;
+using Fookbase.Api.Modules.Media.Services;
+using Fookbase.Api.Modules.Memories.Repositories;
+using Fookbase.Api.Modules.Memories.Services;
+using Fookbase.Api.Modules.Messages.Entities;
 using Fookbase.Api.Modules.Messages.Hubs;
+using Fookbase.Api.Modules.Messages.Repositories;
+using Fookbase.Api.Modules.Messages.Services;
+using Fookbase.Api.Modules.Notifications.Entities;
+using Fookbase.Api.Modules.Notifications.Config;
 using Fookbase.Api.Modules.Notifications.Hubs;
-using Fookbase.Api.Modules.Photos;
+using Fookbase.Api.Modules.Notifications.Repositories;
+using Fookbase.Api.Modules.Notifications.Services;
+using Fookbase.Api.Modules.Pages.Entities;
+using Fookbase.Api.Modules.Pages.Repositories;
+using Fookbase.Api.Modules.Pages.Services;
+using Fookbase.Api.Modules.Photos.Entities;
+using Fookbase.Api.Modules.Photos.Repositories;
+using Fookbase.Api.Modules.Photos.Services;
+using Fookbase.Api.Modules.Posts.Config;
+using Fookbase.Api.Modules.Posts.Entities;
+using Fookbase.Api.Modules.Posts.Repositories;
+using Fookbase.Api.Modules.Posts.Services;
+using Fookbase.Api.Modules.Reels.Repositories;
+using Fookbase.Api.Modules.Reels.Services;
+using Fookbase.Api.Modules.Search.Repositories;
+using Fookbase.Api.Modules.Search.Services;
+using Fookbase.Api.Modules.Stories.Config;
+using Fookbase.Api.Modules.Stories.Entities;
+using Fookbase.Api.Modules.Stories.Repositories;
+using Fookbase.Api.Modules.Stories.Services;
+using Fookbase.Api.Modules.Users.Common;
+using Fookbase.Api.Modules.Users.Entities;
+using Fookbase.Api.Modules.Users.Repositories;
+using Fookbase.Api.Modules.Users.Services;
 using Fookbase.Api.Modules.Games.Hubs;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.Tokens;
+using Npgsql;
 using System.Threading.RateLimiting;
 using System.Net;
+using Volo.Abp.DependencyInjection;
+using Volo.Abp.Domain.Entities;
+using Volo.Abp.Domain.Repositories;
+using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
+using Volo.Abp.EntityFrameworkCore;
+using IdentityAuthenticationService = Fookbase.Api.Modules.Identity.Services.AuthenticationService;
 
-var builder = WebApplication.CreateBuilder(args);
+var builder = WebApplication.CreateBuilder(args); // này nó nạp các biến môi trường vào
 
 if (builder.Environment.IsProduction())
 {
-    builder.Logging.ClearProviders();
-    builder.Logging.AddJsonConsole();
+    builder.Logging.ClearProviders(); // xóa cấu hình log cũ
+    builder.Logging.AddJsonConsole(); // thêm cấu hình log dạng json vào
 }
 
-ProductionConfigurationValidator.Validate(builder.Configuration, builder.Environment.IsProduction());
+ProductionConfigurationValidator.Validate( // class kiểm tra các thuộc tính đc nạp vào
+    builder.Configuration,
+    builder.Environment.IsProduction()
+);
 
-var jwtOptions = builder.Configuration.GetSection(IdentityModuleConstants.ConfigurationSections.Jwt).Get<JwtOptions>()
+var jwtOptions = builder.Configuration
+                .GetSection(IdentityModuleConstants.ConfigurationSections.Jwt)
+                .Get<JwtOptions>()
     ?? throw new InvalidOperationException("JWT configuration is required.");
+
 var googleAuthenticationOptions = builder.Configuration
-    .GetSection(IdentityModuleConstants.ConfigurationSections.GoogleAuthentication)
-    .Get<GoogleAuthenticationOptions>() ?? new GoogleAuthenticationOptions();
-var dataProtectionOptions = builder.Configuration.GetSection(AppDataProtectionOptions.SectionName)
-    .Get<AppDataProtectionOptions>() ?? new AppDataProtectionOptions();
+                .GetSection(IdentityModuleConstants.ConfigurationSections.GoogleAuthentication)
+                .Get<GoogleAuthenticationOptions>()
+    ?? new GoogleAuthenticationOptions();
+
+var dataProtectionOptions = builder.Configuration
+                            .GetSection(AppDataProtectionOptions.SectionName)
+                            .Get<AppDataProtectionOptions>()
+    ?? new AppDataProtectionOptions();
+
 dataProtectionOptions.Validate(builder.Environment.IsProduction());
-var dataProtection = builder.Services.AddDataProtection()
-    .SetApplicationName(dataProtectionOptions.ApplicationName);
+
+var dataProtection = builder.Services
+                    .AddDataProtection()
+                    .SetApplicationName(dataProtectionOptions.ApplicationName);
+
 if (!string.IsNullOrWhiteSpace(dataProtectionOptions.KeyRingPath))
 {
     dataProtection.PersistKeysToFileSystem(
         new DirectoryInfo(dataProtectionOptions.KeyRingPath));
 }
 
-var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+var allowedOrigins = builder.Configuration
+                    .GetSection("Cors:AllowedOrigins")
+                    .Get<string[]>()
+    ?? [];
+
 var forwardedHeadersOptions = builder.Configuration.GetSection(AppForwardedHeadersOptions.SectionName)
     .Get<AppForwardedHeadersOptions>() ?? new AppForwardedHeadersOptions();
 forwardedHeadersOptions.Validate(builder.Environment.IsProduction());
@@ -87,28 +182,233 @@ if (rateLimitPermitLimit <= 0 ||
 {
     throw new InvalidOperationException("Rate limiting values must be positive.");
 }
-builder.Services.AddFookbasePersistence(builder.Configuration);
-builder.Services.AddIdentityModule(builder.Configuration);
-builder.Services.AddUsersModule();
-builder.Services.AddFriendsModule(builder.Configuration);
-builder.Services.AddFeedModule(builder.Configuration);
-builder.Services.AddGroupsModule();
-builder.Services.AddPagesModule();
-builder.Services.AddPhotosModule();
-builder.Services.AddMessagesModule();
-builder.Services.AddNotificationsModule(builder.Configuration);
-builder.Services.AddPostsModule(builder.Configuration);
-builder.Services.AddMediaModule(builder.Configuration);
-builder.Services.AddReelsModule();
-builder.Services.AddStoriesModule(builder.Configuration);
-builder.Services.AddAdminModule();
-builder.Services.AddSearchModule();
-builder.Services.AddEventsModule();
-builder.Services.AddMemoriesModule();
-builder.Services.AddAiModule(builder.Configuration);
-builder.Services.AddGamesModule();
 
-jwtOptions.Validate();
+// Database
+var connectionString = builder.Configuration.GetConnectionString("FookbaseDatabase")
+    ?? throw new InvalidOperationException("Connection string 'FookbaseDatabase' is required.");
+var commandTimeoutSeconds = builder.Configuration.GetValue("Database:CommandTimeoutSeconds", 30);
+if (commandTimeoutSeconds <= 0)
+{
+    throw new InvalidOperationException("Database:CommandTimeoutSeconds must be positive.");
+}
+
+builder.Services.AddSingleton(_ => new NpgsqlDataSourceBuilder(connectionString).Build());
+builder.Services.AddDbContext<FookbaseDbContext>((provider, options) =>
+    options.UseNpgsql(provider.GetRequiredService<NpgsqlDataSource>(),
+        npgsql => npgsql.CommandTimeout(commandTimeoutSeconds)));
+builder.Services.AddScoped<FookbaseUnitOfWork>();
+
+// Identity
+builder.Services.AddScoped<IdentityChallengesRepository>(
+    Program.CreateAbpRepository<RegistrationChallenge, IdentityChallengesRepository>);
+builder.Services.AddScoped<IdentityRepository>(Program.CreateAbpRepository<RefreshToken, IdentityRepository>);
+var emailOptions = builder.Configuration.GetSection(IdentityModuleConstants.ConfigurationSections.Email)
+    .Get<EmailOptions>() ?? new EmailOptions();
+var smsOptions = builder.Configuration.GetSection(IdentityModuleConstants.ConfigurationSections.Sms)
+    .Get<SmsOptions>() ?? new SmsOptions();
+Program.AddIdentityServices(builder.Services, jwtOptions, emailOptions, googleAuthenticationOptions, smsOptions);
+
+// Users
+builder.Services.AddScoped<FookbaseDbContextProvider>();
+builder.Services.AddScoped<IDbContextProvider<FookbaseDbContext>>(provider =>
+    provider.GetRequiredService<FookbaseDbContextProvider>());
+builder.Services.AddScoped<UserProfileRepository>(Program.CreateAbpRepository<UserProfile, UserProfileRepository>);
+builder.Services.AddScoped<UserPrivacySettingsRepository>(
+    Program.CreateAbpRepository<UserPrivacySettings, UserPrivacySettingsRepository>);
+builder.Services.AddScoped<UserProfileService>();
+builder.Services.AddScoped<UserPrivacySettingsService>();
+
+// Friends
+builder.Services.AddScoped<FriendSuggestionsRepository>(
+    Program.CreateAbpRepository<UserProfile, FriendSuggestionsRepository>);
+builder.Services.AddScoped<FriendsRepository>(Program.CreateAbpRepository<FriendRequest, FriendsRepository>);
+var friendSuggestionOptions = builder.Configuration.GetSection(FriendSuggestionOptions.SectionName)
+    .Get<FriendSuggestionOptions>() ?? new FriendSuggestionOptions();
+friendSuggestionOptions.Validate();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton(friendSuggestionOptions);
+builder.Services.AddScoped<FriendsService>();
+builder.Services.AddScoped<RelationshipQueryService>();
+builder.Services.AddScoped<FriendSuggestionService>();
+
+// Feed
+builder.Services.AddScoped<FeedRepository>(Program.CreateAbpRepository<Post, FeedRepository>);
+var feedRankingOptions = builder.Configuration.GetSection(FeedRankingOptions.SectionName)
+    .Get<FeedRankingOptions>() ?? new FeedRankingOptions();
+feedRankingOptions.Validate();
+builder.Services.AddSingleton(feedRankingOptions);
+builder.Services.AddScoped<FeedService>();
+builder.Services.AddScoped<FeedRankingService>();
+
+// Ads
+builder.Services.AddScoped<AdBannerRepository>(Program.CreateAbpRepository<AdBanner, AdBannerRepository>);
+builder.Services.AddScoped<AdBannerService>();
+builder.Services.AddScoped<AdProposalRepository>(Program.CreateAbpRepository<AdProposal, AdProposalRepository>);
+builder.Services.AddScoped<AdProposalService>();
+
+// Groups
+builder.Services.AddScoped<GroupsRepository>(Program.CreateAbpRepository<Group, GroupsRepository>);
+builder.Services.AddScoped<GroupPostAccessService>();
+builder.Services.AddScoped<GroupsService>();
+builder.Services.AddScoped<GroupMembershipService>();
+builder.Services.AddScoped<GroupInvitationsService>();
+builder.Services.AddScoped<GroupPostsService>();
+builder.Services.AddScoped<GroupRulesService>();
+
+// Pages
+builder.Services.AddScoped<PagesRepository>(Program.CreateAbpRepository<Page, PagesRepository>);
+builder.Services.AddScoped<PagePostAccessService>();
+builder.Services.AddScoped<PagesService>();
+builder.Services.AddScoped<PageMembershipService>();
+
+// Photos
+builder.Services.AddScoped<PhotosRepository>(Program.CreateAbpRepository<PhotoAlbum, PhotosRepository>);
+builder.Services.AddScoped<IRepository<AlbumMedia>>(
+    Program.CreateAbpRepository<AlbumMedia, EfCoreRepository<FookbaseDbContext, AlbumMedia>>);
+builder.Services.AddScoped<PhotoAccessService>();
+builder.Services.AddScoped<PhotosService>();
+
+// Messages
+builder.Services.AddScoped<MessagesRepository>(Program.CreateAbpRepository<Message, MessagesRepository>);
+builder.Services.AddScoped<IRepository<MessageReaction>>(
+    Program.CreateAbpRepository<MessageReaction, EfCoreRepository<FookbaseDbContext, MessageReaction>>);
+builder.Services.AddSingleton<IUserIdProvider, SubjectUserIdProvider>();
+builder.Services.AddSingleton<MessagesPresenceService>();
+builder.Services.AddScoped<ConversationsService>();
+builder.Services.AddScoped<MessagesService>();
+builder.Services.AddScoped<MessageReactionsService>();
+
+// Notifications
+builder.Services.AddScoped<NotificationsRepository>(
+    Program.CreateAbpRepository<Notification, NotificationsRepository>);
+builder.Services.AddScoped<PushDevicesRepository>(Program.CreateAbpRepository<PushDevice, PushDevicesRepository>);
+var pushNotificationOptions = builder.Configuration.GetSection(PushNotificationOptions.SectionName)
+    .Get<PushNotificationOptions>() ?? new PushNotificationOptions();
+pushNotificationOptions.Validate();
+builder.Services.AddSingleton(pushNotificationOptions);
+builder.Services.AddHttpClient("expo-push", client =>
+{
+    client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+    client.Timeout = TimeSpan.FromSeconds(10);
+});
+builder.Services.AddScoped<NotificationService>();
+builder.Services.AddScoped<NotificationVisibilityService>();
+builder.Services.AddScoped<PushNotificationService>();
+builder.Services.AddHostedService<PushReceiptWorker>();
+
+// Posts
+builder.Services.AddScoped<PostsRepository>(Program.CreateAbpRepository<Post, PostsRepository>);
+builder.Services.AddScoped<PostCommentsRepository>(Program.CreateAbpRepository<Comment, PostCommentsRepository>);
+builder.Services.AddScoped<PostReactionsRepository>(Program.CreateAbpRepository<PostReaction, PostReactionsRepository>);
+builder.Services.AddScoped<HashtagsRepository>(Program.CreateAbpRepository<Hashtag, HashtagsRepository>);
+builder.Services.AddScoped<SavedPostsRepository>(Program.CreateAbpRepository<PostSave, SavedPostsRepository>);
+builder.Services.AddScoped<MentionsRepository>(Program.CreateAbpRepository<PostMention, MentionsRepository>);
+builder.Services.AddScoped<IRepository<CommentReaction>>(
+    Program.CreateAbpRepository<CommentReaction, EfCoreRepository<FookbaseDbContext, CommentReaction>>);
+builder.Services.AddScoped<IRepository<PostMedia>>(
+    Program.CreateAbpRepository<PostMedia, EfCoreRepository<FookbaseDbContext, PostMedia>>);
+builder.Services.AddScoped<IRepository<PostShare>>(
+    Program.CreateAbpRepository<PostShare, EfCoreRepository<FookbaseDbContext, PostShare>>);
+var postsOptions = builder.Configuration.GetSection(PostsOptions.SectionName)
+    .Get<PostsOptions>() ?? new PostsOptions();
+postsOptions.Validate();
+builder.Services.AddSingleton(postsOptions);
+builder.Services.AddScoped<HashtagsService>();
+builder.Services.AddScoped<SavedPostsService>();
+builder.Services.AddScoped<PostSharesService>();
+builder.Services.AddScoped<MentionsService>();
+builder.Services.AddScoped<PostMetadataService>();
+builder.Services.AddScoped<PostsService>();
+builder.Services.AddScoped<PostAccessService>();
+builder.Services.AddScoped<PostResponseLoader>();
+builder.Services.AddScoped<PostCommentsService>();
+builder.Services.AddScoped<PostReactionsService>();
+builder.Services.AddScoped<PostsUseCase>();
+
+// Media
+builder.Services.AddScoped<MediaRepository>(Program.CreateAbpRepository<MediaAsset, MediaRepository>);
+var cloudinaryOptions = builder.Configuration.GetSection(CloudinaryOptions.SectionName)
+    .Get<CloudinaryOptions>() ?? throw new InvalidOperationException("Cloudinary configuration is required.");
+var mediaOptions = builder.Configuration.GetSection(MediaOptions.SectionName)
+    .Get<MediaOptions>() ?? new MediaOptions();
+cloudinaryOptions.Validate();
+mediaOptions.Validate();
+builder.Services.AddSingleton(cloudinaryOptions);
+builder.Services.AddSingleton(mediaOptions);
+builder.Services.AddSingleton(_ =>
+{
+    var client = new Cloudinary(new Account(
+        cloudinaryOptions.CloudName, cloudinaryOptions.ApiKey, cloudinaryOptions.ApiSecret));
+    client.Api.SignatureAlgorithm = SignatureAlgorithm.SHA256;
+    return client;
+});
+builder.Services.AddHttpClient();
+builder.Services.AddScoped<IObjectStorage, CloudinaryObjectStorage>();
+builder.Services.AddSingleton<IVideoProcessor, FfmpegVideoProcessor>();
+builder.Services.AddScoped<MediaService>();
+builder.Services.AddScoped<MediaReadService>();
+builder.Services.AddHostedService<PendingUploadCleanupWorker>();
+builder.Services.AddHostedService<ObjectDeletionWorker>();
+if (mediaOptions.VideoProcessingEnabled)
+{
+    builder.Services.AddHostedService<VideoProcessingWorker>();
+}
+
+// Reels
+builder.Services.AddScoped<ReelsRepository>(Program.CreateAbpRepository<Post, ReelsRepository>);
+builder.Services.AddScoped<ReelsService>();
+
+// Stories
+builder.Services.AddScoped<StoriesRepository>(Program.CreateAbpRepository<Story, StoriesRepository>);
+builder.Services.AddScoped<StoryViewsRepository>(Program.CreateAbpRepository<StoryView, StoryViewsRepository>);
+builder.Services.AddScoped<StoryReactionsRepository>(
+    Program.CreateAbpRepository<StoryReaction, StoryReactionsRepository>);
+var storiesOptions = builder.Configuration.GetSection(StoriesOptions.SectionName)
+    .Get<StoriesOptions>() ?? new StoriesOptions();
+storiesOptions.Validate();
+builder.Services.AddSingleton(storiesOptions);
+builder.Services.AddScoped<StoriesService>();
+builder.Services.AddScoped<StoryReactionsService>();
+builder.Services.AddScoped<StoryViewsService>();
+
+// Admin
+builder.Services.AddScoped<AdminRepository>(Program.CreateAbpRepository<ModerationAction, AdminRepository>);
+builder.Services.AddScoped<ReportsRepository>(Program.CreateAbpRepository<ContentReport, ReportsRepository>);
+builder.Services.AddScoped<AccountModerationService>();
+builder.Services.AddScoped<AdministrationService>();
+builder.Services.AddScoped<AdministrationUseCase>();
+builder.Services.AddScoped<ModerationService>();
+builder.Services.AddScoped<CommunityModerationService>();
+builder.Services.AddScoped<ReportsService>();
+
+// Admin audit
+builder.Services.AddScoped<AdminAuditRepository>(Program.CreateAbpRepository<AdminAuditEntry, AdminAuditRepository>);
+builder.Services.AddScoped<AdminAuditService>();
+
+// Search
+builder.Services.AddScoped<SearchRepository>(Program.CreateAbpRepository<Post, SearchRepository>);
+builder.Services.AddScoped<SearchService>();
+
+// Events
+builder.Services.AddScoped<EventsRepository>(Program.CreateAbpRepository<Event, EventsRepository>);
+builder.Services.AddScoped<EventAccessService>();
+builder.Services.AddScoped<EventsService>();
+builder.Services.AddScoped<EventAttendanceService>();
+builder.Services.AddScoped<EventResponseLoader>();
+
+// Memories
+builder.Services.AddScoped<MemoriesRepository>(Program.CreateAbpRepository<Post, MemoriesRepository>);
+builder.Services.AddScoped<MemoriesService>();
+
+// AI
+var aiChatOptions = builder.Configuration.GetSection(AiChatOptions.SectionName)
+    .Get<AiChatOptions>() ?? new AiChatOptions();
+aiChatOptions.Validate();
+Program.AddAiServices(builder.Services, aiChatOptions);
+
+// Games
+Program.AddGameServices(builder.Services);
+
 googleAuthenticationOptions.Validate(builder.Environment.IsProduction());
 var authenticationBuilder = builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -141,13 +441,30 @@ var authenticationBuilder = builder.Services.AddAuthentication(JwtBearerDefaults
 
                 return Task.CompletedTask;
             },
+            OnTokenValidated = async context =>
+            {
+                if (context.Principal is not { } principal ||
+                    !principal.IsInRole(IdentityModuleConstants.Roles.Admin))
+                {
+                    return;
+                }
+
+                if (!Guid.TryParse(principal.FindFirstValue(JwtRegisteredClaimNames.Sub), out var userId) ||
+                    !Guid.TryParse(principal.FindFirstValue("sid"), out var sessionId) ||
+                    !await context.HttpContext.RequestServices.GetRequiredService<IdentityAuthenticationService>()
+                        .IsAdminSessionActiveAsync(userId, sessionId, context.HttpContext.RequestAborted))
+                {
+                    context.Fail(ErrorCode.INVALID_ACCESS_TOKEN.Message);
+                }
+            },
             OnChallenge = async context =>
             {
                 context.HandleResponse();
+                var errorCode = ErrorCode.INVALID_ACCESS_TOKEN;
                 if (ApiResponse.AppliesTo(context.HttpContext))
                 {
                     await Results.Json(ApiResponse.Failure(
-                        "invalid_access_token", "A valid access token is required.", context.HttpContext),
+                        errorCode.Code, errorCode.Message, context.HttpContext),
                         statusCode: StatusCodes.Status401Unauthorized).ExecuteAsync(context.HttpContext);
                     return;
                 }
@@ -158,9 +475,9 @@ var authenticationBuilder = builder.Services.AddAuthentication(JwtBearerDefaults
                 {
                     Status = StatusCodes.Status401Unauthorized,
                     Title = "Unauthorized",
-                    Detail = "A valid access token is required."
+                    Detail = errorCode.Message
                 };
-                problem.Extensions["code"] = "invalid_access_token";
+                problem.Extensions["code"] = errorCode.Code;
                 problem.Extensions["requestId"] = RequestCorrelation.GetId(context.HttpContext);
                 await context.Response.WriteAsJsonAsync(problem);
             }
@@ -263,7 +580,7 @@ builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
         var invalidBody = context.ModelState.Any(entry =>
             entry.Key.Length == 0 || entry.Key.StartsWith('$') ||
             entry.Value!.Errors.Any(error => error.Exception is not null));
-        var error = invalidBody ? ErrorCode.InvalidRequest : ErrorCode.ValidationFailed;
+        var error = invalidBody ? ErrorCode.INVALID_REQUEST : ErrorCode.VALIDATION_FAILED;
         if (ApiResponse.AppliesTo(context.HttpContext))
         {
             var details = invalidBody ? null : new ValidationProblemDetails(context.ModelState).Errors.ToDictionary();
@@ -292,20 +609,23 @@ builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
         };
     };
 });
-builder.Services.AddSwaggerGen();
+builder.Services.AddSwaggerGen(options => options.SchemaFilter<PrivacySettingsRequestSchemaFilter>());
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
 {
     if (context.ProblemDetails is HttpValidationProblemDetails)
     {
         context.ProblemDetails.Title = "Validation";
-        context.ProblemDetails.Detail = ErrorCode.ValidationFailed.Message;
-        context.ProblemDetails.Extensions["code"] = ErrorCode.ValidationFailed.Code;
+        context.ProblemDetails.Detail = ErrorCode.VALIDATION_FAILED.Message;
+        context.ProblemDetails.Extensions["code"] = ErrorCode.VALIDATION_FAILED.Code;
     }
 });
 builder.Services.AddValidation();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
+await builder.AddApplicationAsync<FookbaseApiModule>();
 var app = builder.Build();
+
+await app.InitializeApplicationAsync();
 
 if (builder.Configuration.GetValue("Database:ApplyMigrationsOnStartup", false))
 {
@@ -357,8 +677,9 @@ app.UseMiddleware<RequestLoggingMiddleware>();
 app.UseRateLimiter();
 app.UseMiddleware<AccountModerationMiddleware>();
 app.UseAuthorization();
+app.UseMiddleware<AdminAuditMiddleware>();
 
-if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
+if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
@@ -392,4 +713,100 @@ static FixedWindowRateLimiterOptions SensitiveAuthRateLimit(int permitLimit, int
 static string ClientAddress(HttpContext context) =>
     context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
-public partial class Program;
+public partial class Program
+{
+    internal static TRepository CreateAbpRepository<TEntity, TRepository>(IServiceProvider provider)
+        where TEntity : class, IEntity
+        where TRepository : EfCoreRepository<FookbaseDbContext, TEntity>
+    {
+        var repository = ActivatorUtilities.CreateInstance<TRepository>(provider);
+        repository.LazyServiceProvider = provider.GetRequiredService<IAbpLazyServiceProvider>();
+        repository.ServiceProvider = provider;
+        return repository;
+    }
+
+    internal static void AddIdentityServices(
+        IServiceCollection services,
+        JwtOptions jwtOptions,
+        EmailOptions emailOptions,
+        GoogleAuthenticationOptions googleAuthenticationOptions,
+        SmsOptions smsOptions)
+    {
+        jwtOptions.Validate();
+        emailOptions.Validate();
+        googleAuthenticationOptions.Validate(production: false);
+        smsOptions.Validate(production: false);
+
+        services
+            .AddIdentityCore<User>(options =>
+            {
+                options.Password.RequiredLength = 8;
+                options.Password.RequireDigit = false;
+                options.Password.RequireLowercase = false;
+                options.Password.RequireUppercase = false;
+                options.Password.RequireNonAlphanumeric = false;
+                options.Password.RequiredUniqueChars = 1;
+                options.User.RequireUniqueEmail = false;
+                options.Lockout.AllowedForNewUsers = true;
+                options.Lockout.MaxFailedAccessAttempts = 5;
+                options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
+            })
+            .AddRoles<IdentityRole<Guid>>()
+            .AddEntityFrameworkStores<FookbaseDbContext>()
+            .AddDefaultTokenProviders();
+
+        services.AddSingleton(jwtOptions);
+        services.AddSingleton(emailOptions);
+        services.AddSingleton(googleAuthenticationOptions);
+        services.AddSingleton(smsOptions);
+        services.AddSingleton(TimeProvider.System);
+        services.AddHttpClient(nameof(ContactSender), (provider, client) =>
+        {
+            var options = provider.GetRequiredService<SmsOptions>();
+            client.BaseAddress = new Uri(options.BaseUrl.TrimEnd('/') + "/");
+            client.Timeout = TimeSpan.FromSeconds(10);
+        });
+        services.AddSingleton<ContactSender>();
+        services.AddSingleton<IEmailSender>(provider => provider.GetRequiredService<ContactSender>());
+        services.AddScoped<IContactOtpSender>(provider => provider.GetRequiredService<ContactSender>());
+        services.AddScoped<OtpService>();
+        services.AddScoped<JwtTokenService>();
+        services.AddScoped<IdentityAuthenticationService>();
+        services.AddScoped<AccountSecurityService>();
+        services.AddScoped<GoogleAuthenticationService>();
+        services.AddSingleton<GoogleMobileFlow>();
+        services.AddScoped<IGoogleExternalIdentityReader, GoogleExternalIdentityReader>();
+        services.AddScoped<RegistrationChallengeService>();
+    }
+
+    internal static void AddAiServices(IServiceCollection services, AiChatOptions options)
+    {
+        services.AddSingleton(options);
+        services.AddHttpClient();
+        foreach (var provider in options.GetConfiguredProviders())
+        {
+            services.AddHttpClient(provider.HttpClientName, client =>
+            {
+                client.BaseAddress = new Uri(provider.Options.ApiBaseUrl.TrimEnd('/') + "/");
+                client.Timeout = TimeSpan.FromSeconds(options.RequestTimeoutSeconds);
+                if (provider.Protocol == AiChatProviderProtocol.GEMINI)
+                {
+                    client.DefaultRequestHeaders.Add("x-goog-api-key", provider.Options.ApiKey);
+                    return;
+                }
+
+                client.DefaultRequestHeaders.Authorization =
+                    new AuthenticationHeaderValue("Bearer", provider.Options.ApiKey);
+            });
+        }
+
+        services.AddScoped<AiChatService>();
+    }
+
+    internal static void AddGameServices(IServiceCollection services)
+    {
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddKeyedSingleton<GameRoomService>("flappy-bird");
+        services.AddKeyedSingleton<GameRoomService>("jumping");
+    }
+}

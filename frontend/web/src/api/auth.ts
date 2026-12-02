@@ -21,10 +21,15 @@ export interface AuthenticationResponse {
 export interface TwoFactorChallengeResponse { twoFactorRequired: true; challenge: string; expiresAtUtc: string }
 export type LoginResponse = AuthenticationResponse | TwoFactorChallengeResponse
 export interface ExternalProviders { google: boolean }
-export interface GoogleCompletionRequest { code: string; client: 'web' }
+export interface GoogleCompletionRequest { code: string; client: 'web'; dateOfBirth?: string; gender?: RegistrationGender }
 export interface GoogleLinkRequest extends GoogleCompletionRequest { password: string }
 export interface AuthSessionInfo { sessionId: string; device: string | null; createdAtUtc: string; lastSeenAtUtc: string; expiresAtUtc: string; isCurrent: boolean }
-export interface SecurityState { twoFactorEnabled: boolean; recoveryCodesRemaining: number; activeSessionCount: number }
+export interface SecurityState {
+  twoFactorEnabled: boolean
+  recoveryCodesRemaining: number
+  activeSessionCount: number
+  hasPassword?: boolean
+}
 export interface TwoFactorSetup { sharedKey: string; otpauthUri: string }
 export interface RecoveryCodes { recoveryCodes: string[] }
 
@@ -43,6 +48,8 @@ export interface RegistrationDetails {
   contact: string
   password: string
 }
+
+export type GoogleRegistrationDetails = Pick<RegistrationDetails, 'dateOfBirth' | 'gender'>
 
 export interface RegistrationChallenge {
   challengeId: string
@@ -72,14 +79,16 @@ export interface PhoneResetPasswordDetails {
 
 export type ResetPasswordDetails = EmailResetPasswordDetails | PhoneResetPasswordDetails
 
+interface PasswordResetResponse { sessionPreserved: boolean }
+
 const jsonBody = (value: unknown) => ({ body: JSON.stringify(value) })
 
 export const authApi = {
   providers: () => apiRequest<ExternalProviders>('/api/auth/providers'),
-  completeGoogle: (code: string) =>
+  completeGoogle: (code: string, registration?: GoogleRegistrationDetails) =>
     apiRequest<LoginResponse>('/api/auth/google/exchange', {
       method: 'POST',
-      ...jsonBody({ code, client: 'web' } satisfies GoogleCompletionRequest),
+      ...jsonBody({ code, client: 'web', ...registration } satisfies GoogleCompletionRequest),
     }),
   linkGoogle: (code: string, password: string) =>
     apiRequest<LoginResponse>('/api/auth/google/link', {
@@ -124,7 +133,7 @@ export const authApi = {
       ...jsonBody({ identifier }),
     }),
   resetPassword: (details: ResetPasswordDetails) =>
-    apiRequest<void>('/api/auth/password/reset', {
+    apiRequest<PasswordResetResponse | null>('/api/auth/password/reset', {
       method: 'POST',
       ...jsonBody(details),
     }),
@@ -143,7 +152,7 @@ export const authApi = {
   sessions: () => apiRequest<AuthSessionInfo[]>('/api/auth/sessions'),
   revokeSession: (sessionId: string) => apiRequest<void>(`/api/auth/sessions/${sessionId}`, { method: 'DELETE' }),
   revokeOtherSessions: () => apiRequest<void>('/api/auth/sessions/revoke-others', { method: 'POST' }),
-  security: () => apiRequest<SecurityState>('/api/auth/security'),
+  security: (init?: RequestInit) => apiRequest<SecurityState>('/api/auth/security', init),
   setupTwoFactor: () => apiRequest<TwoFactorSetup>('/api/auth/2fa/setup', { method: 'POST' }),
   enableTwoFactor: (code: string) => apiRequest<RecoveryCodes>('/api/auth/2fa/enable', { method: 'POST', ...jsonBody({ code }) }),
   regenerateRecoveryCodes: () => apiRequest<RecoveryCodes>('/api/auth/2fa/recovery-codes/regenerate', { method: 'POST' }),

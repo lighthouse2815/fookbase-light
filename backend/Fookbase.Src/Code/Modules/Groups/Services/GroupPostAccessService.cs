@@ -1,3 +1,4 @@
+using Fookbase.Api.Modules.Groups.Repositories;
 using Fookbase.Api.Modules.Groups.Domain.Enums;
 using Fookbase.Api.Modules.Groups.Entities;
 using Fookbase.Api.Modules.Posts.Domain.Enums;
@@ -7,16 +8,14 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Groups.Services;
 
-public sealed class GroupPostAccessService(FookbaseDbContext dbContext)
+public sealed class GroupPostAccessService(GroupsRepository repository)
 {
     public async Task<bool> CanViewGroupAsync(
         Guid groupId,
         Guid? viewerUserId,
         CancellationToken cancellationToken = default)
     {
-        var group = await dbContext.Groups.AsNoTracking().SingleOrDefaultAsync(
-            item => item.Id == groupId && item.DeletedAtUtc == null,
-            cancellationToken);
+        var group = await repository.FindGroupForAccessAsync(groupId, cancellationToken);
         return group is not null &&
             await CanViewGroupAsync(group, viewerUserId, cancellationToken);
     }
@@ -44,24 +43,35 @@ public sealed class GroupPostAccessService(FookbaseDbContext dbContext)
         Guid groupId,
         Guid userId,
         CancellationToken cancellationToken = default) =>
-        dbContext.GroupMembers.AsNoTracking().AnyAsync(
-            member => member.GroupId == groupId && member.UserId == userId,
-            cancellationToken);
+        repository.IsActiveMemberAsync(groupId, userId, cancellationToken);
+
+    internal async Task<bool> CanModerateGroupAsync(
+        Guid actorUserId,
+        Guid groupId,
+        CancellationToken cancellationToken)
+    {
+        if (await repository.FindActiveGroupAsync(groupId, cancellationToken) is null)
+        {
+            return false;
+        }
+
+        return await repository.GetMemberRoleAsync(groupId, actorUserId, cancellationToken) is GroupMemberRole.OWNER
+            or GroupMemberRole.ADMIN
+            or GroupMemberRole.MODERATOR;
+    }
 
     public async Task<bool> CanCreatePostAsync(
         Guid groupId,
         Guid userId,
         CancellationToken cancellationToken = default) =>
-        await dbContext.Groups.AsNoTracking().AnyAsync(
-            group => group.Id == groupId && group.DeletedAtUtc == null,
-            cancellationToken) &&
+        await repository.IsActivePublicGroupAsync(groupId, cancellationToken) &&
         await IsActiveMemberAsync(groupId, userId, cancellationToken);
 
     public Task<bool> CanAccessPostAsync(
         Post post,
         PostViewerContext? viewer,
         CancellationToken cancellationToken = default) =>
-        ApplyDirectAccess(dbContext.Posts.AsNoTracking(), viewer)
+        ApplyDirectAccess(repository.QueryPosts(), viewer)
             .AnyAsync(item => item.Id == post.Id, cancellationToken);
 
     public IQueryable<Post> ApplyDirectAccess(
@@ -72,19 +82,12 @@ public sealed class GroupPostAccessService(FookbaseDbContext dbContext)
             post.DeletedAtUtc == null && post.ContainerType == PostContainerType.GROUP);
         if (viewer is null)
         {
-            return activePosts.Where(post => dbContext.Groups.Any(group =>
-                group.Id == post.ContainerId && group.DeletedAtUtc == null &&
-                group.Privacy == GroupPrivacy.PUBLIC));
+            return repository.ApplyPublicGroupAccess(activePosts);
         }
 
         var viewerUserId = viewer.UserId;
         var blockedUserIds = viewer.BlockedUserIds;
-        return activePosts.Where(post =>
-            (post.AuthorUserId == viewerUserId || !blockedUserIds.Contains(post.AuthorUserId)) &&
-            dbContext.Groups.Any(group =>
-                group.Id == post.ContainerId && group.DeletedAtUtc == null &&
-                (group.Privacy == GroupPrivacy.PUBLIC || dbContext.GroupMembers.Any(member =>
-                    member.GroupId == group.Id && member.UserId == viewerUserId))));
+        return repository.ApplyMemberGroupAccess(activePosts, viewerUserId, blockedUserIds);
     }
 
     public async Task<bool> CanParticipateAsync(

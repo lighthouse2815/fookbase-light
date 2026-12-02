@@ -1,3 +1,4 @@
+using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using Microsoft.EntityFrameworkCore;
@@ -5,22 +6,9 @@ using Microsoft.EntityFrameworkCore;
 namespace Fookbase.Api.Modules.Media.Entities;
 
 [Index(nameof(ProcessedAtUtc), nameof(FailedAtUtc), nameof(NextAttemptAtUtc), nameof(CreatedAtUtc))]
-public sealed class ObjectDeletion
+public sealed class ObjectDeletion : Entity
 {
     public const int MaximumErrorLength = 2000;
-
-    private ObjectDeletion()
-    {
-    }
-
-    public ObjectDeletion(Guid id, Guid mediaId, string objectKey, DateTimeOffset createdAtUtc)
-    {
-        Id = id;
-        MediaId = mediaId;
-        ObjectKey = objectKey;
-        CreatedAtUtc = createdAtUtc;
-        NextAttemptAtUtc = createdAtUtc;
-    }
 
     [Key]
     public Guid Id { get; private set; }
@@ -37,9 +25,23 @@ public sealed class ObjectDeletion
     [MaxLength(MaximumErrorLength)]
     public string? LastError { get; private set; }
     [ForeignKey(nameof(MediaId))]
-    [InverseProperty(nameof(MediaAsset.ObjectDeletions))]
     [DeleteBehavior(DeleteBehavior.Restrict)]
     public MediaAsset Media { get; private set; } = null!;
+
+    private ObjectDeletion()
+    {
+    }
+
+    public ObjectDeletion(Guid id, Guid mediaId, string objectKey, DateTimeOffset createdAtUtc)
+    {
+        Id = id;
+        MediaId = mediaId;
+        ObjectKey = objectKey;
+        CreatedAtUtc = createdAtUtc;
+        NextAttemptAtUtc = createdAtUtc;
+    }
+
+    public override object[] GetKeys() => [Id];
 
     public void MarkProcessed(DateTimeOffset at)
     {

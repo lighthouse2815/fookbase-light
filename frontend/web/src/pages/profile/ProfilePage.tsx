@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { ApiError } from '../../api/client'
 import { authApi } from '../../api/auth'
@@ -7,7 +8,7 @@ import type { BlockedUser, Friend, FriendRequest, FriendSuggestion, PagedRespons
 import { mediaApi } from '../../api/media'
 import { postsApi } from '../../api/posts'
 import type { Post as ApiPost } from '../../api/posts'
-import { resolveProfileImageUrl, usersApi } from '../../api/users'
+import { maximumDisplayNameLength, resolveProfileImageUrl, usersApi } from '../../api/users'
 import type { UserProfile } from '../../api/users'
 import { useAuth } from '../../auth/useAuth'
 import { formatNumber } from '../../shared/formatNumber'
@@ -81,6 +82,13 @@ export default function ProfilePage() {
   const [loadMoreFriendsError, setLoadMoreFriendsError] = useState<string | null>(null)
   const [isProfileEditing, setIsProfileEditing] = useState(false)
   const [isAccountSecurityOpen, setIsAccountSecurityOpen] = useState(false)
+  const accountSecurity = useQuery({
+    queryKey: ['auth', 'security'],
+    queryFn: ({ signal }) => authApi.security({ signal }),
+    enabled: isAccountSecurityOpen,
+    staleTime: 0,
+  })
+  const hasPassword = accountSecurity.data?.hasPassword
   const [displayNameDraft, setDisplayNameDraft] = useState('')
   const [bioDraft, setBioDraft] = useState('')
   const [cityDraft, setCityDraft] = useState('')
@@ -630,7 +638,7 @@ export default function ProfilePage() {
           {isProfileEditing && (
             <form onSubmit={(event) => void saveProfile(event)} className="mb-4 grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-border bg-surface-2/60 p-4">
               <label className="flex flex-col gap-1 text-sm text-text">{t('displayName')}
-                <input value={displayNameDraft} onChange={(event) => setDisplayNameDraft(event.target.value)} required className="rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none" />
+                <input maxLength={maximumDisplayNameLength} value={displayNameDraft} onChange={(event) => setDisplayNameDraft(event.target.value)} required className="rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none" />
               </label>
               <label className="flex flex-col gap-1 text-sm text-text">{t('currentCity')}
                 <input value={cityDraft} onChange={(event) => setCityDraft(event.target.value)} className="rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none" />
@@ -669,7 +677,18 @@ export default function ProfilePage() {
               {accountSecurityError && <p role="alert" className="mt-3 rounded-lg border border-[#e41e3f]/40 bg-[#e41e3f]/10 px-3 py-2 text-sm text-[#ff8a9b]">{accountSecurityError}</p>}
               {accountSecurityNotice && <p role="status" className="mt-3 rounded-lg border border-primary/35 bg-primary/10 px-3 py-2 text-sm text-primary-light">{accountSecurityNotice}</p>}
 
-              <form onSubmit={(event) => void updatePassword(event)} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {typeof hasPassword !== 'boolean' && (
+                accountSecurity.isFetching ? <p role="status" className="mt-3 text-sm text-text-muted">{t('loading')}</p> : (
+                  <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+                    <p role="alert">{t('unableLoadPasswordStatus')}</p>
+                    <button type="button" className="font-semibold text-primary" onClick={() => void accountSecurity.refetch()}>{t('retry')}</button>
+                  </div>
+                )
+              )}
+              {hasPassword === false && (
+                <Link to="/settings/security" className="mt-4 inline-block rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white no-underline">{t('setPassword')}</Link>
+              )}
+              {hasPassword === true && <form onSubmit={(event) => void updatePassword(event)} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <label className="flex flex-col gap-1 text-sm text-text">{t('currentPassword')}
                   <input required autoComplete="current-password" type="password" value={currentPasswordDraft} onChange={(event) => setCurrentPasswordDraft(event.target.value)} className="rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none" />
                 </label>
@@ -682,7 +701,7 @@ export default function ProfilePage() {
                 <div className="sm:col-span-3 flex justify-end">
                   <button disabled={isChangingPassword} className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white disabled:opacity-60">{isChangingPassword ? t('saving') : t('changePassword')}</button>
                 </div>
-              </form>
+              </form>}
             </section>
           )}
 

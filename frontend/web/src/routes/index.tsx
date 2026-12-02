@@ -4,10 +4,13 @@ import MainLayout from '../layout/MainLayout'
 import ZolaLightRedirect from '../pages/ZolaLightRedirect'
 import RouteErrorPage from './RouteErrorPage'
 import RouteMetadata from './RouteMetadata'
+import { adProposalsPath } from './paths'
 import HomePage from '../pages/home/HomePage'
 import { hostedGames } from '../pages/games/hostedGames'
+import CatClawTransition from '../shared/components/CatClawTransition'
 
 const feedPage = lazy(() => import('../pages/feed/FeedPage'))
+const adProposalsPage = lazy(() => import('../pages/ads/AdProposalsPage'))
 const explorePage = lazy(() => import('../pages/explore/ExplorePage'))
 const gamesPage = lazy(() => import('../pages/games/GamesPage'))
 const hostedGamePage = lazy(() => import('../pages/games/HostedGamePage'))
@@ -46,12 +49,12 @@ function page(Page: ComponentType) {
 export const router = createBrowserRouter([{ element: <RouteMetadata />, children: [
   {
     path: '/',
-    element: <HomePage />,
+    element: <><CatClawTransition key="home" /><HomePage /></>,
     errorElement: <RouteErrorPage />,
   },
   {
     path: '/login',
-    element: page(loginPage),
+    element: <><CatClawTransition key="login" />{page(loginPage)}</>,
     errorElement: <RouteErrorPage />,
   },
   {
@@ -63,6 +66,7 @@ export const router = createBrowserRouter([{ element: <RouteMetadata />, childre
         path: 'feed',
         element: page(feedPage),
       },
+      { path: adProposalsPath, element: page(adProposalsPage) },
       {
         path: 'search',
         element: page(searchPage),

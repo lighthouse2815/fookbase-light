@@ -1,7 +1,10 @@
+using Fookbase.Api.Modules.Admin.Mappers;
+using Fookbase.Api.Modules.Admin.Repositories;
 using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Friends.Services;
 using Fookbase.Api.Modules.Groups.Services;
 using Fookbase.Api.Modules.Pages.Services;
+using Fookbase.Api.Modules.Pages.Domain.Enums;
 using Fookbase.Api.Modules.Admin.DTOs.Requests;
 using Fookbase.Api.Modules.Admin.DTOs.Responses;
 using Fookbase.Api.Modules.Posts.DTOs.Responses;
@@ -15,8 +18,9 @@ using Microsoft.EntityFrameworkCore;
 namespace Fookbase.Api.Modules.Admin.Services;
 
 public sealed class ReportsService(
-    FookbaseDbContext dbContext,
-    FriendsService friendsService,
+    ReportsRepository repository,
+    FookbaseUnitOfWork unitOfWork,
+    RelationshipQueryService relationshipQueries,
     GroupPostAccessService groupPostAccessService,
     PagePostAccessService pagePostAccessService,
     TimeProvider timeProvider)
@@ -27,9 +31,7 @@ public sealed class ReportsService(
         CreateReportRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (!await dbContext.Users.AsNoTracking().AnyAsync(
-                user => user.Id == reportedUserId,
-                cancellationToken))
+        if (!await repository.UserExistsAsync(reportedUserId, cancellationToken))
         {
             return ApplicationResult<ContentReportResponse>.Failure(NotFound("The user was not found."));
         }
@@ -48,9 +50,7 @@ public sealed class ReportsService(
         CreateReportRequest request,
         CancellationToken cancellationToken = default)
     {
-        var post = await dbContext.Posts.AsNoTracking().SingleOrDefaultAsync(
-            item => item.Id == postId && item.DeletedAtUtc == null,
-            cancellationToken);
+        var post = await repository.FindPostAsync(postId, cancellationToken);
         if (post is null)
         {
             return ApplicationResult<ContentReportResponse>.Failure(NotFound("The post was not found."));
@@ -58,7 +58,7 @@ public sealed class ReportsService(
 
         if (post.ContainerType == PostContainerType.GROUP)
         {
-            var relationships = await friendsService.GetAccessSnapshotAsync(
+            var relationships = await relationshipQueries.GetAccessSnapshotAsync(
                 reporterUserId,
                 cancellationToken);
             var reporter = new PostViewerContext(
@@ -86,13 +86,34 @@ public sealed class ReportsService(
         return await CreateAsync(reporterUserId, ReportTargetType.POST, postId, request, cancellationToken);
     }
 
+    public async Task<ApplicationResult<ContentReportResponse>> ReportPageAsync(
+        Guid reporterUserId, Guid pageId, CreateReportRequest request, CancellationToken cancellationToken)
+    {
+        if (!await pagePostAccessService.CanViewPageAsync(pageId, reporterUserId, cancellationToken))
+            return ApplicationResult<ContentReportResponse>.Failure(NotFound("The page was not found."));
+        if (await pagePostAccessService.GetRoleAsync(pageId, reporterUserId, cancellationToken) == PageRole.OWNER)
+            return ApplicationResult<ContentReportResponse>.Failure(Validation("You cannot report your own page."));
+
+        return await CreateAsync(reporterUserId, ReportTargetType.PAGE, pageId, request, cancellationToken);
+    }
+
+    public async Task<ApplicationResult<ContentReportResponse>> ReportGroupAsync(
+        Guid reporterUserId, Guid groupId, CreateReportRequest request, CancellationToken cancellationToken)
+    {
+        var group = await repository.FindGroupAsync(groupId, cancellationToken);
+        if (group is null || !await groupPostAccessService.CanViewGroupAsync(group, reporterUserId, cancellationToken))
+            return ApplicationResult<ContentReportResponse>.Failure(NotFound("The group was not found."));
+        if (group.OwnerUserId == reporterUserId)
+            return ApplicationResult<ContentReportResponse>.Failure(Validation("You cannot report your own group."));
+
+        return await CreateAsync(reporterUserId, ReportTargetType.GROUP, groupId, request, cancellationToken);
+    }
+
     public async Task<ModerationSummaryResponse> GetModerationSummaryAsync(
         CancellationToken cancellationToken = default) =>
         new(
-            await dbContext.Posts.CountAsync(post => post.DeletedAtUtc == null, cancellationToken),
-            await dbContext.ContentReports.CountAsync(
-                report => report.Status == ContentReportStatus.PENDING,
-                cancellationToken));
+            await repository.CountPublishedPostsAsync(cancellationToken),
+            await repository.CountPendingReportsAsync(cancellationToken));
 
     public async Task<ApplicationResult<PagedResponse<ModerationReportResponse>>> GetReportsAsync(
         string? status,
@@ -103,7 +124,7 @@ public sealed class ReportsService(
         ContentReportStatus? parsedStatus = string.IsNullOrWhiteSpace(status)
             ? null : Enum.Parse<ContentReportStatus>(status, true);
 
-        var reports = dbContext.ContentReports.AsNoTracking();
+        var reports = repository.QueryContentReports();
         if (parsedStatus is not null)
         {
             reports = reports.Where(report => report.Status == parsedStatus.Value);
@@ -115,7 +136,7 @@ public sealed class ReportsService(
             .ThenByDescending(report => report.Id)
             .Skip(offset)
             .Take(limit)
-            .Select(report => ToModerationResponse(report))
+            .Select(report => AdminMapper.ToModerationReportResponse(report))
             .ToListAsync(cancellationToken);
 
         return ApplicationResult<PagedResponse<ModerationReportResponse>>.Success(
@@ -129,17 +150,15 @@ public sealed class ReportsService(
     {
         var parsedStatus = Enum.Parse<ContentReportStatus>(status!, true);
 
-        var report = await dbContext.ContentReports.SingleOrDefaultAsync(
-            item => item.Id == reportId,
-            cancellationToken);
+        var report = await repository.FindReportForUpdateAsync(reportId, cancellationToken);
         if (report is null)
         {
             return ApplicationResult<ModerationReportResponse>.Failure(NotFound("The report was not found."));
         }
 
         report.UpdateStatus(parsedStatus, timeProvider.GetUtcNow());
-        await dbContext.SaveChangesAsync(cancellationToken);
-        return ApplicationResult<ModerationReportResponse>.Success(ToModerationResponse(report));
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return ApplicationResult<ModerationReportResponse>.Success(AdminMapper.ToModerationReportResponse(report));
     }
 
     private async Task<ApplicationResult<ContentReportResponse>> CreateAsync(
@@ -168,10 +187,7 @@ public sealed class ReportsService(
                 "Report details cannot exceed 500 characters."));
         }
 
-        var alreadyReported = await dbContext.ContentReports.AnyAsync(
-            report => report.ReporterUserId == reporterUserId &&
-                      report.TargetType == targetType && report.TargetId == targetId,
-            cancellationToken);
+        var alreadyReported = await repository.HasAlreadyReportedAsync(reporterUserId, targetType, targetId, cancellationToken);
         if (alreadyReported)
         {
             return ApplicationResult<ContentReportResponse>.Failure(new ApplicationError(
@@ -187,38 +203,17 @@ public sealed class ReportsService(
             reason,
             string.IsNullOrWhiteSpace(details) ? null : details,
             timeProvider.GetUtcNow());
-        dbContext.ContentReports.Add(report);
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await repository.InsertAsync(report, cancellationToken: cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return ApplicationResult<ContentReportResponse>.Success(ToResponse(report));
+        return ApplicationResult<ContentReportResponse>.Success(AdminMapper.ToReportResponse(report));
     }
 
     private static bool TryParseReason(string? value, out ReportReason reason) =>
         EnumText.TryParse(value, true, out reason) && Enum.IsDefined(reason);
 
-    private static ContentReportResponse ToResponse(ContentReport report) =>
-        new(
-            report.Id,
-            report.TargetType.ToString().ToLowerInvariant(),
-            report.TargetId,
-            report.Reason.ToApiName().ToLowerInvariant(),
-            report.Details,
-            report.Status.ToString().ToLowerInvariant(),
-            report.CreatedAtUtc);
-
-    private static ModerationReportResponse ToModerationResponse(ContentReport report) =>
-        new(
-            report.Id,
-            report.ReporterUserId,
-            report.TargetType.ToString().ToLowerInvariant(),
-            report.TargetId,
-            report.Reason.ToApiName().ToLowerInvariant(),
-            report.Details,
-            report.Status.ToString().ToLowerInvariant(),
-            report.CreatedAtUtc);
-
     private static ApplicationError Validation(string message) =>
-        new(ErrorCode.ValidationFailed, message, ApplicationErrorType.VALIDATION);
+        new(ErrorCode.VALIDATION_FAILED, message, ApplicationErrorType.VALIDATION);
 
     private static ApplicationError NotFound(string message) =>
         new("report_target_not_found", message, ApplicationErrorType.NOT_FOUND);

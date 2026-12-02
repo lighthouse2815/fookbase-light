@@ -11,7 +11,7 @@ internal static class IdentityHttpHelpers
         Guid.TryParse(principal.FindFirstValue(JwtRegisteredClaimNames.Sub), out var userId)
             ? userId
             : throw new BusinessException(new ApplicationError(
-                ErrorCode.InvalidAccessToken,
-                ErrorCode.InvalidAccessToken.Message,
+                ErrorCode.INVALID_ACCESS_TOKEN,
+                ErrorCode.INVALID_ACCESS_TOKEN.Message,
                 ApplicationErrorType.UNAUTHORIZED));
 }

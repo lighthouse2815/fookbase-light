@@ -30,7 +30,7 @@ export interface Post {
   reactionCounts: Record<string, number>
   viewerReaction: string | null
   displayAuthor?: PostDisplayIdentity | null
-  containerType?: 'profile' | 'group' | 'page'
+  containerType?: 'profile' | 'group' | 'page' | 'event'
   mentions?: ContentMention[]
   contentType?: 'standardPost' | 'reel'
   isPinned: boolean

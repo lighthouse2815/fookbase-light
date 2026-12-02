@@ -6,11 +6,11 @@ namespace Fookbase.Api.Modules.Identity.DTOs.Requests;
 public sealed record RegistrationStartRequest(
 
     [Required(ErrorMessage = "Tên là bắt buộc.")]
-    [TrimmedStringLength(50, ErrorMessage = "Tên không được vượt quá 50 ký tự.")]
+    [TrimmedStringLength(20, ErrorMessage = "Tên không được vượt quá 20 ký tự.")]
     string? FirstName,
 
     [Required(ErrorMessage = "Họ là bắt buộc.")]
-    [TrimmedStringLength(50, ErrorMessage = "Họ không được vượt quá 50 ký tự.")]
+    [TrimmedStringLength(20, ErrorMessage = "Họ không được vượt quá 20 ký tự.")]
     string? LastName,
 
     [Required(ErrorMessage = "Ngày sinh là bắt buộc.")]

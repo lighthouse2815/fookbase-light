@@ -8,10 +8,7 @@ public static class ProductionConfigurationValidator
 {
     public static void Validate(IConfiguration configuration, bool production)
     {
-        if (!production)
-        {
-            return;
-        }
+        if (!production) return;
 
         if (string.IsNullOrWhiteSpace(configuration.GetConnectionString("FookbaseDatabase")))
         {

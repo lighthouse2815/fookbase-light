@@ -9,17 +9,17 @@ namespace Fookbase.Api.Modules.Posts.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/posts")]
-public sealed class SavedPostsController(PostsUseCase useCase) : ControllerBase
+public sealed class SavedPostsController(SavedPostsService savedPostsService) : ControllerBase
 {
     [HttpGet("saved")]
     public async Task<IResult> GetSavedPostsAsync(
         CancellationToken cancellationToken,
         [FromQuery] string? cursor = null,
-        [FromQuery] int limit = SocialInteractionsService.DefaultPageSize)
+        [FromQuery] int limit = SavedPostsService.DefaultPageSize)
     {
         var actorUserId = User.GetUserId();
 
-        var result = await useCase.GetSavedPostsAsync(actorUserId, cursor, limit, cancellationToken);
+        var result = await savedPostsService.GetSavedPostsAsync(actorUserId, cursor, limit, cancellationToken);
         return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
     }
 
@@ -30,7 +30,7 @@ public sealed class SavedPostsController(PostsUseCase useCase) : ControllerBase
     {
         var actorUserId = User.GetUserId();
 
-        var result = await useCase.SavePostAsync(actorUserId, postId, cancellationToken);
+        var result = await savedPostsService.SavePostAsync(actorUserId, postId, cancellationToken);
         return result.Succeeded ? Results.NoContent() : result.Error!.ToHttpResult();
     }
 
@@ -41,7 +41,7 @@ public sealed class SavedPostsController(PostsUseCase useCase) : ControllerBase
     {
         var actorUserId = User.GetUserId();
 
-        var result = await useCase.RemoveSavedPostAsync(actorUserId, postId, cancellationToken);
+        var result = await savedPostsService.RemoveSavedPostAsync(actorUserId, postId, cancellationToken);
         return result.Succeeded ? Results.NoContent() : result.Error!.ToHttpResult();
     }
 }

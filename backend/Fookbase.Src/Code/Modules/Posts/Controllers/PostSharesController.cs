@@ -10,7 +10,7 @@ namespace Fookbase.Api.Modules.Posts.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/posts")]
-public sealed class PostSharesController(PostsUseCase useCase) : ControllerBase
+public sealed class PostSharesController(PostSharesService postSharesService) : ControllerBase
 {
     [HttpPost("{postId:guid}/shares")]
     public async Task<IResult> SharePostAsync(
@@ -20,7 +20,7 @@ public sealed class PostSharesController(PostsUseCase useCase) : ControllerBase
     {
         var actorUserId = User.GetUserId();
 
-        var result = await useCase.SharePostAsync(
+        var result = await postSharesService.SharePostAsync(
             actorUserId,
             postId,
             request.DestinationType,

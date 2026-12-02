@@ -14,26 +14,6 @@ public sealed class ReportStatusUpdateAttribute : ValidationAttribute
         Enum.IsDefined(status) && status != ContentReportStatus.PENDING;
 }
 
-[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter)]
-public sealed class ValidModerationCursorAttribute : ValidationAttribute
-{
-    public override bool IsValid(object? value)
-    {
-        if (value is null) return true;
-        if (value is not string text) return false;
-
-        try
-        {
-            _ = ModerationCursor.DecodeOrNull(text);
-            return true;
-        }
-        catch (FormatException)
-        {
-            return false;
-        }
-    }
-}
-
 [AttributeUsage(AttributeTargets.Class)]
 public sealed class ValidSuspensionAttribute : ValidationAttribute
 {

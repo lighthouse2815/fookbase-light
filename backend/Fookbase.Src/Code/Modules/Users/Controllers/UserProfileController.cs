@@ -2,19 +2,20 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Media.Services;
+using Fookbase.Api.Modules.Users.Common;
 using Fookbase.Api.Modules.Users.DTOs.Requests;
 using Fookbase.Api.Modules.Users.Services;
-using Fookbase.Api.Shared.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Fookbase.Api.Modules.Users.Controllers;
 
 [ApiController]
-[Route("api/users")]
+[Route(UserProfileRoutes.Prefix)]
+[Route("api/users")] // Compatibility with older profile clients.
 public sealed class UserProfileController(
     UserProfileService profileService,
-    MediaService mediaService) : ControllerBase
+    MediaReadService mediaRead) : ControllerBase
 {
     [HttpGet("search")]
     [AllowAnonymous]
@@ -22,21 +23,15 @@ public sealed class UserProfileController(
         [FromQuery] string? query,
         CancellationToken cancellationToken,
         [FromQuery] int offset = 0,
-        [FromQuery] int limit = 20)
-    {
-        var result = await profileService.SearchAsync(query, offset, limit, GetViewerUserId(), cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
-    }
+        [FromQuery] int limit = 20) =>
+        Results.Ok(await profileService.SearchAsync(query, offset, limit, GetViewerUserId(), cancellationToken));
 
     [HttpGet("{userId:guid}")]
     [AllowAnonymous]
     public async Task<IResult> GetByIdAsync(
         [FromRoute] Guid userId,
-        CancellationToken cancellationToken)
-    {
-        var result = await profileService.GetAsync(userId, GetViewerUserId(), cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
-    }
+        CancellationToken cancellationToken) =>
+        Results.Ok(await profileService.GetAsync(userId, GetViewerUserId(), cancellationToken));
 
     [HttpGet("{userId:guid}/avatar")]
     [AllowAnonymous]
@@ -59,19 +54,15 @@ public sealed class UserProfileController(
     public async Task<IResult> GetCurrentAsync(CancellationToken cancellationToken)
     {
         var userId = User.GetUserId();
-        var result = await profileService.GetAsync(userId, userId, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(await profileService.GetAsync(userId, userId, cancellationToken));
     }
 
     [HttpPatch("me")]
     [Authorize]
     public async Task<IResult> UpdateCurrentAsync(
         [FromBody] UpdateUserProfileRequest request,
-        CancellationToken cancellationToken)
-    {
-        var result = await profileService.UpdateAsync(User.GetUserId(), request, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
-    }
+        CancellationToken cancellationToken) =>
+        Results.Ok(await profileService.UpdateAsync(User.GetUserId(), request, cancellationToken));
 
     private Guid? GetViewerUserId() =>
         Guid.TryParse(User.FindFirstValue(JwtRegisteredClaimNames.Sub), out var userId) ? userId : null;
@@ -86,7 +77,7 @@ public sealed class UserProfileController(
             return Results.NotFound();
         }
 
-        var readUrl = await mediaService.CreateReadUrlAsync(mediaId.Value, cancellationToken);
+        var readUrl = await mediaRead.CreateReadUrlAsync(mediaId.Value, cancellationToken);
         return readUrl.Succeeded ? Results.Redirect(readUrl.Value!.Url) : Results.NotFound();
     }
 }

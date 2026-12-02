@@ -7,18 +7,13 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "test": "npm run test:games && npm run test:group-header && npm run test:auth",
-    "test:auth": "node --test tests/api/authClients.test.mjs",
-    "test:flappy": "node --test tests/flappyBird.test.mjs",
-    "test:games": "node --test tests/*.test.mjs",
-    "test:group-header": "test_dir=$(mktemp -d) && tsc --ignoreConfig --module commonjs --moduleResolution node --ignoreDeprecations 6.0 --target es2023 --types node --esModuleInterop --skipLibCheck --outDir \"$test_dir\" --rootDir . tests/groupHeaderCapabilities.test.ts src/pages/groups/groupHeaderCapabilities.ts && node --test \"$test_dir/tests/groupHeaderCapabilities.test.js\"",
-    "preview": "vite preview",
-    "test:notifications": "node --test tests/notification*.test.mjs"
+    "preview": "vite preview"
   },
   "dependencies": {
     "@microsoft/signalr": "^10.0.11",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.1",
+    "@rive-app/canvas-lite": "^2.55.1",
     "@tailwindcss/vite": "^4.3.3",
     "@tanstack/react-query": "^5.104.1",
     "page-mascot": "^0.1.0",

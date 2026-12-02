@@ -1,3 +1,4 @@
+using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using Fookbase.Api.Modules.Media.Domain.Enums;
@@ -7,22 +8,9 @@ namespace Fookbase.Api.Modules.Media.Entities;
 
 [Index(nameof(MediaId), IsUnique = true)]
 [Index(nameof(Status), nameof(NextAttemptAtUtc), nameof(CreatedAtUtc))]
-public sealed class MediaProcessingJob
+public sealed class MediaProcessingJob : Entity
 {
     public const int MaximumErrorLength = 2000;
-
-    private MediaProcessingJob()
-    {
-    }
-
-    public MediaProcessingJob(Guid id, Guid mediaId, DateTimeOffset createdAtUtc)
-    {
-        Id = id;
-        MediaId = mediaId;
-        Status = MediaProcessingJobStatus.PENDING;
-        CreatedAtUtc = createdAtUtc;
-        NextAttemptAtUtc = createdAtUtc;
-    }
 
     [Key]
     public Guid Id { get; private set; }
@@ -38,9 +26,22 @@ public sealed class MediaProcessingJob
     public string? LastError { get; private set; }
 
     [ForeignKey(nameof(MediaId))]
-    [InverseProperty(nameof(MediaAsset.ProcessingJob))]
-    [DeleteBehavior(DeleteBehavior.Cascade)]
     public MediaAsset Media { get; private set; } = null!;
+
+    private MediaProcessingJob()
+    {
+    }
+
+    public MediaProcessingJob(Guid id, Guid mediaId, DateTimeOffset createdAtUtc)
+    {
+        Id = id;
+        MediaId = mediaId;
+        Status = MediaProcessingJobStatus.PENDING;
+        CreatedAtUtc = createdAtUtc;
+        NextAttemptAtUtc = createdAtUtc;
+    }
+
+    public override object[] GetKeys() => [Id];
 
     public void Claim(DateTimeOffset now)
     {

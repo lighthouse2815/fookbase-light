@@ -1,0 +1,9 @@
+[Unit]
+Description=Check GitHub Container Registry for Fookbase API updates
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target

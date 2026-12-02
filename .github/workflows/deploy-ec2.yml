@@ -7,66 +7,31 @@ on:
 
 permissions:
   contents: read
+  packages: write
 
 concurrency:
-  group: production-deploy
+  group: production-backend-image
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    runs-on: [self-hosted, linux, x64, fookbase-production]
-
+  publish-image:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ghcr.io/lighthouse2815/fookbase-light-api
     steps:
-      - name: Check out source
-        # v4 uses the Node 20 action runtime supported by the installed EC2 runner.
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        # Keep this compatible with the runner while still installing Node 22 for the build.
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: frontend/web/package-lock.json
-
-      - name: Build main web
-        working-directory: frontend/web
+      - uses: actions/checkout@v4
+      - name: Check migration IDs
+        run: bash scripts/check-migrations.sh
+      - name: Build backend image
+        run: |
+          docker build --tag "$IMAGE:$GITHUB_SHA" --file backend/Fookbase.Src/Dockerfile .
+          docker run --rm --entrypoint sh "$IMAGE:$GITHUB_SHA" -c 'test -s /app/deploy/migrations.sql && test -s /app/deploy/migration-ids.txt'
+      - name: Publish backend image
         env:
-          VITE_SITE_URL: https://www.fookbase.io.vn
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          npm ci
-          npm run build
-
-      - name: Publish release source
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          release_dir=$(mktemp -d)
-          trap 'rm -rf "$release_dir"' EXIT
-          git archive --format=tar "$GITHUB_SHA" | tar -x -C "$release_dir"
-          sudo rsync -a --delete \
-            --exclude '.env.production*' \
-            --exclude 'private/' \
-            "$release_dir/" /srv/fookbase-light/
-
-      - name: Deploy API and apply migrations
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          bash /srv/fookbase-light/scripts/deploy-ec2.sh
-
-      - name: Publish main web
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          tar -C frontend/web/dist -cf - . | sudo tar -xf - -C /var/www/fookbase
-          sudo chown -R www-data:www-data /var/www/fookbase
-
-      - name: Verify public deployment
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          for host in www.fookbase.io.vn fookbase.io.vn fookbase-light.duckdns.org; do
-            curl --fail --silent --show-error "https://$host/health/ready"
-            curl --fail --silent --show-error --output /dev/null "https://$host/"
-          done
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$GITHUB_SHA"
+          docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:main"
+          docker push "$IMAGE:main"

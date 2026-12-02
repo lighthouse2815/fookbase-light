@@ -1,158 +1,133 @@
-using Fookbase.Api.Modules.Friends.Domain.Enums;
-using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Users.Common;
 using Fookbase.Api.Modules.Users.Domain.Enums;
 using Fookbase.Api.Modules.Users.DTOs.Requests;
 using Fookbase.Api.Modules.Users.DTOs.Responses;
 using Fookbase.Api.Modules.Users.Entities;
-using Fookbase.Api.Modules.Friends.Entities;
+using Fookbase.Api.Modules.Users.Mappers;
+using Fookbase.Api.Modules.Users.Repositories;
 using Fookbase.Api.Modules.Media.Services;
 using Fookbase.Api.Modules.Photos.Domain.Enums;
 using Fookbase.Api.Modules.Photos.Services;
 using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Posts.Services;
 using Fookbase.Api.Shared.ErrorHandling;
-using Microsoft.EntityFrameworkCore;
+using Volo.Abp.Domain.Repositories;
 
 namespace Fookbase.Api.Modules.Users.Services;
 
 public sealed class UserProfileService(
-    FookbaseDbContext dbContext,
+    UserProfileRepository userProfileRepository,
     MediaService mediaService,
     PhotosService photosService,
     PostsService postsService,
-    SocialInteractionsService socialInteractionsService,
-    UserPrivacySettingsService privacySettingsService,
-    TimeProvider timeProvider)
+    PostMetadataService postMetadataService,
+    UserPrivacySettingsService privacySettingsService)
 {
-    private const int MaximumSearchLimit = 50;
 
     public async Task EnsureCreatedAsync(
         Guid userId,
         string username,
-        CancellationToken cancellationToken = default)
-    {
-        if (await dbContext.UserProfiles.AnyAsync(profile => profile.UserId == userId, cancellationToken))
-        {
-            return;
-        }
-
-        dbContext.UserProfiles.Add(new UserProfile(userId, username, timeProvider.GetUtcNow()));
-        try
-        {
-            await dbContext.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException)
-        {
-            dbContext.ChangeTracker.Clear();
-            if (!await dbContext.UserProfiles.AnyAsync(profile => profile.UserId == userId, cancellationToken))
-            {
-                throw;
-            }
-        }
-    }
-
-    public async Task EnsureCreatedAsync(
-        Guid userId,
-        string username,
-        string displayName,
         DateOnly dateOfBirth,
         Gender gender,
+        string? displayName = null,
         CancellationToken cancellationToken = default)
     {
-        if (await dbContext.UserProfiles.AnyAsync(profile => profile.UserId == userId, cancellationToken)) return;
-        dbContext.UserProfiles.Add(new UserProfile(userId, username, displayName, dateOfBirth, gender, timeProvider.GetUtcNow()));
-        await dbContext.SaveChangesAsync(cancellationToken);
-    }
+        var hasUserProfile = await userProfileRepository.AnyAsync(
+            profile => profile.UserId == userId,
+            cancellationToken);
 
-    public Task<ApplicationResult<UserProfileResponse>> GetAsync(
-        Guid userId,
-        CancellationToken cancellationToken = default) =>
-        GetAsync(userId, null, cancellationToken);
-
-    public async Task<ApplicationResult<UserProfileResponse>> GetAsync(
-        Guid userId,
-        Guid? viewerUserId,
-        CancellationToken cancellationToken = default)
-    {
-        var profile = await ProjectProfiles(viewerUserId)
-            .SingleOrDefaultAsync(profile => profile.UserId == userId, cancellationToken);
-
-        return profile is null
-            ? NotFound()
-            : ApplicationResult<UserProfileResponse>.Success(ToResponse(profile, viewerUserId));
-    }
-
-    public Task<ApplicationResult<PagedResponse<UserProfileResponse>>> SearchAsync(
-        string? query,
-        int offset,
-        int limit,
-        CancellationToken cancellationToken = default) =>
-        SearchAsync(query, offset, limit, null, cancellationToken);
-
-    public async Task<ApplicationResult<PagedResponse<UserProfileResponse>>> SearchAsync(
-        string? query,
-        int offset,
-        int limit,
-        Guid? viewerUserId,
-        CancellationToken cancellationToken = default)
-    {
-        if (offset < 0 || limit is < 1 or > MaximumSearchLimit)
+        if (!hasUserProfile)
         {
-            return ApplicationResult<PagedResponse<UserProfileResponse>>.Failure(
-                new ApplicationError(
-                    ErrorCode.InvalidPagination,
-                    $"Offset must be non-negative and limit must be between 1 and {MaximumSearchLimit}.",
-                    ApplicationErrorType.VALIDATION));
+            await userProfileRepository.InsertAsync(
+                new UserProfile(
+                    userId,
+                    username,
+                    dateOfBirth,
+                    gender,
+                    DateTimeOffset.UtcNow,
+                    displayName
+                ),
+                autoSave: true,
+                cancellationToken: cancellationToken);
+        }
+    }
+
+    public async Task<UserProfileResponse> GetAsync(
+        Guid userId,
+        Guid? viewerUserId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var profile = await userProfileRepository.GetProfileAsync(
+            userId,
+            viewerUserId,
+            cancellationToken)
+        ?? throw new BusinessException(ErrorCode.PROFILE_NOT_FOUND);
+
+        return UsersMapper.ToProfileResponse(profile, viewerUserId);
+    }
+
+    public async Task<PagedResponse<UserProfileResponse>> SearchAsync(
+        string? query,
+        int offset,
+        int limit,
+        Guid? viewerUserId = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (offset < 0 || limit is < 1 or > 25)
+        {
+            throw new BusinessException(ErrorCode.INVALID_PROFILE_SEARCH_PAGINATION);
         }
 
         var normalizedQuery = query?.Trim().ToLowerInvariant();
-        var profiles = ProjectProfiles(viewerUserId);
-        if (!string.IsNullOrWhiteSpace(normalizedQuery))
-        {
-            profiles = profiles.Where(profile =>
-                profile.DisplayName.ToLower().Contains(normalizedQuery));
-        }
+        var (profiles, total) = await userProfileRepository.SearchProfilesAsync(
+            normalizedQuery,
+            offset,
+            limit,
+            viewerUserId,
+            cancellationToken);
 
-        var total = await profiles.CountAsync(cancellationToken);
-        var items = await profiles
-            .OrderBy(profile => profile.DisplayName)
-            .Skip(offset)
-            .Take(limit)
-            .Select(profile => ToResponse(profile, viewerUserId))
-            .ToListAsync(cancellationToken);
+        var items = profiles.Select(
+            profile => UsersMapper.ToProfileResponse(profile, viewerUserId)).ToList();
 
-        return ApplicationResult<PagedResponse<UserProfileResponse>>.Success(
-            new PagedResponse<UserProfileResponse>(items, offset, limit, total));
+        return new PagedResponse<UserProfileResponse>(
+            items,
+            offset,
+            limit,
+            total);
     }
 
-    public async Task<ApplicationResult<UserProfileResponse>> UpdateAsync(
+    public async Task<UserProfileResponse> UpdateAsync(
         Guid userId,
         UpdateUserProfileRequest request,
         CancellationToken cancellationToken = default)
     {
-        var errors = Validate(request, DateOnly.FromDateTime(timeProvider.GetLocalNow().DateTime));
-        await ValidateProfileMediaAsync(userId, request, errors, cancellationToken);
-        if (errors.Count > 0)
+        if (request.DateOfBirth > DateOnly.FromDateTime(DateTime.Today))
         {
-            return ApplicationResult<UserProfileResponse>.Failure(
-                new ApplicationError(
-                    ErrorCode.ValidationFailed,
-                    "One or more validation errors occurred.",
-                    ApplicationErrorType.VALIDATION,
-                    errors));
+            throw new BusinessException(ErrorCode.PROFILE_BIRTH_DATE_IN_FUTURE);
         }
 
-        var profile = await dbContext.UserProfiles
-            .SingleOrDefaultAsync(profile => profile.UserId == userId, cancellationToken);
-        if (profile is null)
+        if (request.AvatarMediaId is { } avatarMediaId)
         {
-            return NotFound();
+            await mediaService.ValidateProfileImageAsync(userId, avatarMediaId, cancellationToken);
         }
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        try
+        if (request.CoverMediaId is { } coverMediaId)
         {
+            await mediaService.ValidateProfileImageAsync(userId, coverMediaId, cancellationToken);
+        }
+
+        var profile = await userProfileRepository.GetProfileForUpdateAsync(userId, cancellationToken)
+            ?? throw new BusinessException(ErrorCode.PROFILE_NOT_FOUND);
+
+        await userProfileRepository.ExecuteInTransactionAsync(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            if (request.BirthdayVisibility is { } birthdayVisibility)
+            {
+                var settings = await privacySettingsService.EnsureCreatedAsync(userId, cancellationToken);
+                settings.Update(now, birthdayVisibility: birthdayVisibility);
+            }
+
             var avatarChanged = request.AvatarMediaId is { } requestedAvatarMediaId &&
                 requestedAvatarMediaId != profile.AvatarMediaId;
             var coverChanged = request.CoverMediaId is { } requestedCoverMediaId &&
@@ -164,13 +139,12 @@ public sealed class UserProfileService(
                 request.CurrentCity,
                 request.AvatarMediaId,
                 request.CoverMediaId,
-                request.BirthdayVisibility,
                 request.Hometown,
                 request.Workplace,
                 request.Education,
                 request.Website,
-                timeProvider.GetUtcNow());
-            await dbContext.SaveChangesAsync(cancellationToken);
+                now);
+            await userProfileRepository.SaveProfileChangesAsync(cancellationToken);
             if (request.AvatarMediaId is not null)
             {
                 await photosService.AddSystemMediaAsync(userId, PhotoAlbumType.PROFILE_PICTURES, request.AvatarMediaId.Value, cancellationToken);
@@ -189,13 +163,7 @@ public sealed class UserProfileService(
                 await CreateProfileMediaPostAsync(
                     userId, Post.CoverUpdatedPostContent, request.CoverMediaId!.Value, cancellationToken);
             }
-            await transaction.CommitAsync(cancellationToken);
-        }
-        catch
-        {
-            await transaction.RollbackAsync(CancellationToken.None);
-            throw;
-        }
+        }, cancellationToken);
 
         return await GetAsync(userId, userId, cancellationToken);
     }
@@ -206,99 +174,67 @@ public sealed class UserProfileService(
         Guid mediaId,
         CancellationToken cancellationToken)
     {
-        var privacy = await privacySettingsService.GetDefaultPostPrivacyAsync(userId, cancellationToken);
-        var created = await postsService.CreatePostCoreAsync(
-            userId, content, privacy, [mediaId], cancellationToken, addToTimelinePhotos: false);
-        if (!created.Succeeded)
-        {
-            throw new InvalidOperationException("The profile media post could not be created.");
-        }
+        var privacy = await privacySettingsService.GetDefaultPostPrivacyAsync(
+            userId,
+            cancellationToken);
 
-        await socialInteractionsService.SynchronizePostMetadataAsync(
-            created.Value!.Id, userId, cancellationToken);
+        var created = await postsService.CreatePostCoreAsync(
+            userId,
+            content,
+            privacy,
+            [mediaId],
+            cancellationToken,
+            addToTimelinePhotos: false);
+
+        await postMetadataService.SynchronizeAsync(
+            created.Value!.Id,
+            userId,
+            cancellationToken);
     }
 
-    public async Task<Guid?> GetAvatarMediaIdAsync(
+    public Task<Guid?> GetAvatarMediaIdAsync(
         Guid userId,
         CancellationToken cancellationToken = default) =>
-        await dbContext.UserProfiles.AsNoTracking()
-            .Where(profile => profile.UserId == userId)
-            .Select(profile => profile.AvatarMediaId)
-            .SingleOrDefaultAsync(cancellationToken);
+        userProfileRepository.GetAvatarMediaIdAsync(userId, cancellationToken);
 
-    public async Task<Guid?> GetCoverMediaIdAsync(
+    public Task<Guid?> GetCoverMediaIdAsync(
         Guid userId,
         CancellationToken cancellationToken = default) =>
-        await dbContext.UserProfiles.AsNoTracking()
-            .Where(profile => profile.UserId == userId)
-            .Select(profile => profile.CoverMediaId)
-            .SingleOrDefaultAsync(cancellationToken);
+        userProfileRepository.GetCoverMediaIdAsync(userId, cancellationToken);
 
     public async Task<IReadOnlyList<BirthdayFriendResponse>> GetTodaysBirthdaysAsync(
         Guid actorUserId,
         CancellationToken cancellationToken = default)
     {
-        var today = DateOnly.FromDateTime(timeProvider.GetLocalNow().DateTime);
-        var candidates = await GetBirthdayCandidatesAsync(actorUserId, cancellationToken);
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var candidates = await userProfileRepository.GetBirthdayCandidatesAsync(actorUserId, cancellationToken);
         return candidates.Where(candidate => EffectiveBirthday(candidate.DateOfBirth, today.Year) == today)
             .OrderBy(candidate => candidate.DisplayName).Select(ToBirthdayResponse).ToList();
     }
 
-    public async Task<ApplicationResult<IReadOnlyList<BirthdayFriendResponse>>> GetUpcomingBirthdaysAsync(
+    public async Task<IReadOnlyList<BirthdayFriendResponse>> GetUpcomingBirthdaysAsync(
         Guid actorUserId,
         int days,
         CancellationToken cancellationToken = default)
     {
         if (days is < 1 or > 30)
         {
-            return ApplicationResult<IReadOnlyList<BirthdayFriendResponse>>.Failure(
-                new ApplicationError("invalid_days", "Days must be between 1 and 30.", ApplicationErrorType.VALIDATION));
+            throw new BusinessException(ErrorCode.INVALID_BIRTHDAY_DAYS);
         }
 
-        var today = DateOnly.FromDateTime(timeProvider.GetLocalNow().DateTime);
+        var today = DateOnly.FromDateTime(DateTime.Today);
         var end = today.AddDays(days);
-        var candidates = await GetBirthdayCandidatesAsync(actorUserId, cancellationToken);
-        var matches = candidates.Select(candidate => new { Candidate = candidate, Next = NextBirthday(candidate.DateOfBirth, today) })
+        var candidates = await userProfileRepository.GetBirthdayCandidatesAsync(actorUserId, cancellationToken);
+        return candidates.Select(candidate => new { Candidate = candidate, Next = NextBirthday(candidate.DateOfBirth, today) })
             .Where(item => item.Next > today && item.Next <= end).OrderBy(item => item.Next)
             .ThenBy(item => item.Candidate.DisplayName).Select(item => ToBirthdayResponse(item.Candidate)).ToList();
-        return ApplicationResult<IReadOnlyList<BirthdayFriendResponse>>.Success(matches);
     }
 
-    private static Dictionary<string, string[]> Validate(
-        UpdateUserProfileRequest request,
-        DateOnly today)
-    {
-        var errors = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
-
-        if (request.DateOfBirth > today)
-        {
-            errors["dateOfBirth"] = ["Ngày sinh không được ở tương lai."];
-        }
-
-        return errors;
-    }
-
-    private async Task<IReadOnlyList<BirthdayCandidate>> GetBirthdayCandidatesAsync(Guid actorUserId, CancellationToken cancellationToken)
-    {
-        var friendUserIds = dbContext.Friendships.AsNoTracking()
-            .Where(friendship => friendship.User1Id == actorUserId || friendship.User2Id == actorUserId)
-            .Select(friendship => friendship.User1Id == actorUserId ? friendship.User2Id : friendship.User1Id);
-
-        return await (from profile in dbContext.UserProfiles.AsNoTracking()
-                      join user in dbContext.Users.AsNoTracking() on profile.UserId equals user.Id
-                      where friendUserIds.Contains(profile.UserId) && user.IsActive && profile.DateOfBirth != null &&
-                            profile.BirthdayVisibility != BirthdayVisibility.ONLY_ME &&
-                            !dbContext.BlockedUsers.AsNoTracking().Any(block =>
-                                (block.BlockerUserId == actorUserId && block.BlockedAccountId == profile.UserId) ||
-                                (block.BlockerUserId == profile.UserId && block.BlockedAccountId == actorUserId))
-                      select new BirthdayCandidate(profile.UserId, profile.Username, profile.DisplayName,
-                          profile.AvatarMediaId == null ? profile.AvatarUrl : $"/api/users/{profile.UserId}/avatar",
-                          profile.DateOfBirth!.Value)).ToListAsync(cancellationToken);
-    }
-
-    private static BirthdayFriendResponse ToBirthdayResponse(BirthdayCandidate candidate) =>
-        new(candidate.UserId, candidate.Username, candidate.DisplayName, candidate.AvatarUrl,
-            candidate.DateOfBirth.Month, candidate.DateOfBirth.Day);
+    private static BirthdayFriendResponse ToBirthdayResponse(UserProfileRepository.BirthdayCandidate candidate) =>
+        UsersMapper.ToBirthdayFriendResponse(
+            candidate,
+            PublicProfileHandle.From(candidate.Username),
+            UserProfileRoutes.AvatarUrl(candidate.UserId, candidate.AvatarMediaId));
 
     private static DateOnly NextBirthday(DateOnly birthDate, DateOnly today)
     {
@@ -308,166 +244,4 @@ public sealed class UserProfileService(
 
     private static DateOnly EffectiveBirthday(DateOnly birthDate, int year) =>
         new(year, birthDate.Month, Math.Min(birthDate.Day, DateTime.DaysInMonth(year, birthDate.Month)));
-
-    private async Task ValidateProfileMediaAsync(
-        Guid userId,
-        UpdateUserProfileRequest request,
-        Dictionary<string, string[]> errors,
-        CancellationToken cancellationToken)
-    {
-        if (request.AvatarMediaId is not null)
-        {
-            var validation = await mediaService.ValidateProfileImageAsync(
-                userId,
-                request.AvatarMediaId.Value,
-                cancellationToken);
-            if (!validation.Succeeded)
-            {
-                errors["avatarMediaId"] = [validation.Error!.Message];
-            }
-        }
-
-        if (request.CoverMediaId is not null)
-        {
-            var validation = await mediaService.ValidateProfileImageAsync(
-                userId,
-                request.CoverMediaId.Value,
-                cancellationToken);
-            if (!validation.Succeeded)
-            {
-                errors["coverMediaId"] = [validation.Error!.Message];
-            }
-        }
-    }
-
-    private static ApplicationResult<UserProfileResponse> NotFound() =>
-        ApplicationResult<UserProfileResponse>.Failure(
-            new ApplicationError(
-                "profile_not_found",
-                "The user profile was not found.",
-                ApplicationErrorType.NOT_FOUND));
-
-    private IQueryable<UserProfileProjection> ProjectProfiles(Guid? viewerUserId)
-    {
-        return dbContext.UserProfiles.AsNoTracking()
-            .Where(profile => viewerUserId == null ||
-                !dbContext.BlockedUsers.AsNoTracking().Any(block =>
-                    (block.BlockerUserId == viewerUserId && block.BlockedAccountId == profile.UserId) ||
-                    (block.BlockerUserId == profile.UserId && block.BlockedAccountId == viewerUserId)))
-            .Select(profile => new UserProfileProjection
-            {
-                UserId = profile.UserId,
-                Username = profile.Username,
-                DisplayName = profile.DisplayName,
-                Bio = profile.Bio,
-                AvatarUrl = profile.AvatarUrl,
-                CoverUrl = profile.CoverUrl,
-                AvatarMediaId = profile.AvatarMediaId,
-                CoverMediaId = profile.CoverMediaId,
-                DateOfBirth = profile.DateOfBirth,
-                BirthdayVisibility = profile.BirthdayVisibility,
-                CurrentCity = profile.CurrentCity,
-                Hometown = profile.Hometown,
-                Workplace = profile.Workplace,
-                Education = profile.Education,
-                Website = profile.Website,
-                CreatedAt = profile.CreatedAt,
-                UpdatedAt = profile.UpdatedAt,
-                FollowerCount = dbContext.UserFollows.AsNoTracking().Count(follow =>
-                    follow.FollowingUserId == profile.UserId &&
-                    dbContext.Users.Any(user => user.Id == follow.FollowerUserId && user.IsActive) &&
-                    dbContext.UserProfiles.Any(other => other.UserId == follow.FollowerUserId) &&
-                    !dbContext.BlockedUsers.AsNoTracking().Any(block =>
-                        (block.BlockerUserId == follow.FollowerUserId && block.BlockedAccountId == profile.UserId) ||
-                        (block.BlockerUserId == profile.UserId && block.BlockedAccountId == follow.FollowerUserId)) &&
-                    (viewerUserId == null || !dbContext.BlockedUsers.AsNoTracking().Any(block =>
-                        (block.BlockerUserId == viewerUserId && block.BlockedAccountId == follow.FollowerUserId) ||
-                        (block.BlockerUserId == follow.FollowerUserId && block.BlockedAccountId == viewerUserId)))),
-                FollowingCount = dbContext.UserFollows.AsNoTracking().Count(follow =>
-                    follow.FollowerUserId == profile.UserId &&
-                    dbContext.Users.Any(user => user.Id == follow.FollowingUserId && user.IsActive) &&
-                    dbContext.UserProfiles.Any(other => other.UserId == follow.FollowingUserId) &&
-                    !dbContext.BlockedUsers.AsNoTracking().Any(block =>
-                        (block.BlockerUserId == profile.UserId && block.BlockedAccountId == follow.FollowingUserId) ||
-                        (block.BlockerUserId == follow.FollowingUserId && block.BlockedAccountId == profile.UserId)) &&
-                    (viewerUserId == null || !dbContext.BlockedUsers.AsNoTracking().Any(block =>
-                        (block.BlockerUserId == viewerUserId && block.BlockedAccountId == follow.FollowingUserId) ||
-                        (block.BlockerUserId == follow.FollowingUserId && block.BlockedAccountId == viewerUserId)))),
-                IsFollowing = viewerUserId == null ? null : dbContext.UserFollows.AsNoTracking().Any(follow =>
-                    follow.FollowerUserId == viewerUserId && follow.FollowingUserId == profile.UserId),
-                IsFollowedBy = viewerUserId == null ? null : dbContext.UserFollows.AsNoTracking().Any(follow =>
-                    follow.FollowerUserId == profile.UserId && follow.FollowingUserId == viewerUserId),
-                FriendshipState = viewerUserId == null ? null :
-                    profile.UserId == viewerUserId ? "self" :
-                    dbContext.Friendships.AsNoTracking().Any(friendship =>
-                        (friendship.User1Id == viewerUserId && friendship.User2Id == profile.UserId) ||
-                        (friendship.User1Id == profile.UserId && friendship.User2Id == viewerUserId)) ? "friends" :
-                    dbContext.FriendRequests.AsNoTracking().Any(request =>
-                        request.SenderUserId == viewerUserId && request.ReceiverUserId == profile.UserId &&
-                        request.Status == FriendRequestStatus.PENDING) ? "request_sent" :
-                    dbContext.FriendRequests.AsNoTracking().Any(request =>
-                        request.SenderUserId == profile.UserId && request.ReceiverUserId == viewerUserId &&
-                        request.Status == FriendRequestStatus.PENDING) ? "request_received" : "none"
-            });
-    }
-
-    private static UserProfileResponse ToResponse(UserProfileProjection profile, Guid? viewerUserId)
-    {
-        var isOwner = viewerUserId == profile.UserId;
-        var canViewBirthday = profile.DateOfBirth is not null &&
-            (isOwner || viewerUserId is not null &&
-             (profile.BirthdayVisibility == BirthdayVisibility.PUBLIC ||
-              profile.BirthdayVisibility == BirthdayVisibility.FRIENDS && profile.FriendshipState == "friends"));
-
-        return new UserProfileResponse(
-            profile.UserId,
-            PublicProfileHandle.From(profile.Username),
-            profile.DisplayName,
-            profile.Bio,
-            profile.AvatarMediaId is null ? profile.AvatarUrl : $"/api/users/{profile.UserId}/avatar",
-            profile.CoverMediaId is null ? profile.CoverUrl : $"/api/users/{profile.UserId}/cover",
-            isOwner ? profile.DateOfBirth : null,
-            profile.CurrentCity,
-            profile.CreatedAt,
-            profile.UpdatedAt,
-            profile.FollowerCount,
-            profile.FollowingCount,
-            profile.IsFollowing,
-            profile.IsFollowedBy,
-            profile.FriendshipState,
-            canViewBirthday ? new BirthdayResponse(profile.DateOfBirth!.Value.Month, profile.DateOfBirth.Value.Day) : null,
-            isOwner ? profile.BirthdayVisibility.ToApiName().ToLowerInvariant() : null,
-            profile.Hometown,
-            profile.Workplace,
-            profile.Education,
-            profile.Website);
-    }
-
-    private sealed class UserProfileProjection
-    {
-        public Guid UserId { get; init; }
-        public string Username { get; init; } = null!;
-        public string DisplayName { get; init; } = null!;
-        public string? Bio { get; init; }
-        public string? AvatarUrl { get; init; }
-        public string? CoverUrl { get; init; }
-        public Guid? AvatarMediaId { get; init; }
-        public Guid? CoverMediaId { get; init; }
-        public DateOnly? DateOfBirth { get; init; }
-        public BirthdayVisibility BirthdayVisibility { get; init; }
-        public string? CurrentCity { get; init; }
-        public string? Hometown { get; init; }
-        public string? Workplace { get; init; }
-        public string? Education { get; init; }
-        public string? Website { get; init; }
-        public DateTimeOffset CreatedAt { get; init; }
-        public DateTimeOffset UpdatedAt { get; init; }
-        public int FollowerCount { get; init; }
-        public int FollowingCount { get; init; }
-        public bool? IsFollowing { get; init; }
-        public bool? IsFollowedBy { get; init; }
-        public string? FriendshipState { get; init; }
-    }
-
-    private sealed record BirthdayCandidate(Guid UserId, string Username, string DisplayName, string? AvatarUrl, DateOnly DateOfBirth);
 }

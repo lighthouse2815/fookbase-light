@@ -1,3 +1,4 @@
+using Fookbase.Api.Modules.Notifications.Repositories;
 using System.Text.Json;
 using Fookbase.Api.Modules.Notifications.Config;
 using Fookbase.Api.Modules.Notifications.DTOs.Requests;
@@ -7,7 +8,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Fookbase.Api.Modules.Notifications.Services;
 
 public sealed class PushNotificationService(
-    FookbaseDbContext dbContext,
+    PushDevicesRepository repository,
+    FookbaseUnitOfWork unitOfWork,
     IHttpClientFactory httpClientFactory,
     PushNotificationOptions options,
     TimeProvider timeProvider,
@@ -16,33 +18,29 @@ public sealed class PushNotificationService(
     public async Task RegisterZolaDeviceAsync(Guid userId, string token, CancellationToken cancellationToken = default)
     {
         var now = timeProvider.GetUtcNow();
-        var device = await dbContext.PushDevices.SingleOrDefaultAsync(
-            item => item.ExpoPushToken == token,
-            cancellationToken);
+        var device = await repository.FindDeviceAsync(token, cancellationToken);
         if (device is null)
         {
-            dbContext.PushDevices.Add(new PushDevice(Guid.NewGuid(), userId, token, now));
+            await repository.InsertAsync(new PushDevice(Guid.NewGuid(), userId, token, now), cancellationToken: cancellationToken);
         }
         else
         {
             device.Register(userId, now);
         }
 
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
     }
 
     public async Task UnregisterZolaDeviceAsync(Guid userId, string token, CancellationToken cancellationToken = default)
     {
-        var device = await dbContext.PushDevices.SingleOrDefaultAsync(
-            item => item.UserId == userId && item.ExpoPushToken == token,
-            cancellationToken);
+        var device = await repository.FindDeviceForUnregisterZolaDeviceAsync(userId, token, cancellationToken);
         if (device is null)
         {
             return;
         }
 
         device.Disable(timeProvider.GetUtcNow());
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
     }
 
     public async Task SendMessageAsync(
@@ -57,9 +55,7 @@ public sealed class PushNotificationService(
 
         try
         {
-            var devices = await dbContext.PushDevices
-                .Where(device => recipientUserIds.Contains(device.UserId) && device.DisabledAtUtc == null)
-                .ToListAsync(cancellationToken);
+            var devices = await repository.LoadDevicesAsync(recipientUserIds, cancellationToken);
             if (devices.Count == 0)
             {
                 return;
@@ -67,7 +63,7 @@ public sealed class PushNotificationService(
 
             var messages = devices.Select(device => new ExpoPushMessage(
                 device.ExpoPushToken,
-                "Zola",
+                "Tin nhắn mới",
                 "Bạn có một tin nhắn mới.",
                 "default",
                 new { conversationId })).ToArray();
@@ -99,12 +95,12 @@ public sealed class PushNotificationService(
                     ticket.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String &&
                     !string.IsNullOrWhiteSpace(id.GetString()))
                 {
-                    dbContext.PushDeliveryReceipts.Add(new PushDeliveryReceipt(
+                    repository.AddPushDeliveryReceipt(new PushDeliveryReceipt(
                         Guid.NewGuid(), device.Id, id.GetString()!, now.AddMinutes(15)));
                 }
             }
 
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or JsonException or DbUpdateException)
         {
@@ -122,11 +118,7 @@ public sealed class PushNotificationService(
         try
         {
             var now = timeProvider.GetUtcNow();
-            var receipts = await dbContext.PushDeliveryReceipts
-                .Where(receipt => receipt.CheckedAtUtc == null && receipt.AvailableAtUtc <= now)
-                .OrderBy(receipt => receipt.AvailableAtUtc)
-                .Take(1_000)
-                .ToListAsync(cancellationToken);
+            var receipts = await repository.LoadReceiptsAsync(now, cancellationToken);
             if (receipts.Count == 0)
             {
                 return;
@@ -148,9 +140,7 @@ public sealed class PushNotificationService(
                 return;
             }
 
-            var devices = await dbContext.PushDevices.Where(device =>
-                    receipts.Select(receipt => receipt.PushDeviceId).Contains(device.Id))
-                .ToDictionaryAsync(device => device.Id, cancellationToken);
+            var devices = await repository.LoadDevicesWithReceiptsAsync(receipts, cancellationToken);
             foreach (var receipt in receipts)
             {
                 if (!result.TryGetProperty(receipt.ExpoReceiptId, out var item))
@@ -173,7 +163,7 @@ public sealed class PushNotificationService(
                 }
             }
 
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or JsonException or DbUpdateException)
         {

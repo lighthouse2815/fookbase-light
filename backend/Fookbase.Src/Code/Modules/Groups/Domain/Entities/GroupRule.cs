@@ -1,15 +1,31 @@
+using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
-using System.ComponentModel.DataAnnotations.Schema;
 using Fookbase.Api.Shared.Common;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Groups.Entities;
 
 [Index(nameof(GroupId), nameof(SortOrder), nameof(Id))]
-public sealed class GroupRule
+public sealed class GroupRule : Entity
 {
     public const int MaximumTitleLength = 200;
     public const int MaximumDescriptionLength = 2_000;
+
+    [Key]
+    public Guid Id { get; private set; }
+
+    public Guid GroupId { get; private set; }
+
+    public Group Group { get; private set; } = null!;
+
+    [Required]
+    [MaxLength(MaximumTitleLength)]
+    public string Title { get; private set; } = string.Empty;
+
+    [MaxLength(MaximumDescriptionLength)]
+    public string? Description { get; private set; }
+
+    public int SortOrder { get; private set; }
 
     private GroupRule() { }
 
@@ -22,23 +38,7 @@ public sealed class GroupRule
         SortOrder = sortOrder;
     }
 
-    [Key]
-    public Guid Id { get; private set; }
-
-    public Guid GroupId { get; private set; }
-
-    [InverseProperty(nameof(Group.Rules))]
-    [DeleteBehavior(DeleteBehavior.Cascade)]
-    public Group Group { get; private set; } = null!;
-
-    [Required]
-    [MaxLength(MaximumTitleLength)]
-    public string Title { get; private set; } = string.Empty;
-
-    [MaxLength(MaximumDescriptionLength)]
-    public string? Description { get; private set; }
-
-    public int SortOrder { get; private set; }
+    public override object[] GetKeys() => [Id];
 
     public void Update(string title, string? description, int sortOrder)
     {

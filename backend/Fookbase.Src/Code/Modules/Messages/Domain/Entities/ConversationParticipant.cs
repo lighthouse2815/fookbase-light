@@ -1,3 +1,4 @@
+using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using Fookbase.Api.Modules.Identity.Entities;
@@ -9,22 +10,8 @@ namespace Fookbase.Api.Modules.Messages.Entities;
 [PrimaryKey(nameof(ConversationId), nameof(UserId))]
 [Index(nameof(UserId), nameof(ConversationId))]
 [Index(nameof(ConversationId), nameof(UserId))]
-public sealed class ConversationParticipant
+public sealed class ConversationParticipant : Entity
 {
-    private ConversationParticipant() { }
-
-    public ConversationParticipant(
-        Guid conversationId,
-        Guid userId,
-        ConversationParticipantRole role,
-        DateTimeOffset joinedAtUtc)
-    {
-        ConversationId = conversationId;
-        UserId = userId;
-        Role = role;
-        JoinedAtUtc = joinedAtUtc;
-    }
-
     public Guid ConversationId { get; private set; }
     public Guid UserId { get; private set; }
     public ConversationParticipantRole Role { get; private set; }
@@ -43,8 +30,6 @@ public sealed class ConversationParticipant
     [NotMapped]
     public bool IsActive => LeftAtUtc is null;
 
-    [InverseProperty(nameof(Conversation.Participants))]
-    [DeleteBehavior(DeleteBehavior.Cascade)]
     public Conversation Conversation { get; private set; } = null!;
 
     [DeleteBehavior(DeleteBehavior.Restrict)]
@@ -55,6 +40,22 @@ public sealed class ConversationParticipant
 
     [DeleteBehavior(DeleteBehavior.Restrict)]
     public Message? LastDeliveredMessage { get; private set; }
+
+    private ConversationParticipant() { }
+
+    public ConversationParticipant(
+        Guid conversationId,
+        Guid userId,
+        ConversationParticipantRole role,
+        DateTimeOffset joinedAtUtc)
+    {
+        ConversationId = conversationId;
+        UserId = userId;
+        Role = role;
+        JoinedAtUtc = joinedAtUtc;
+    }
+
+    public override object[] GetKeys() => [ConversationId, UserId];
 
     public void ChangeRole(ConversationParticipantRole role) => Role = role;
 

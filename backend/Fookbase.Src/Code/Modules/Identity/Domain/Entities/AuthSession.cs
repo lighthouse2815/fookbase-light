@@ -1,3 +1,4 @@
+using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
 using Fookbase.Api.Modules.Identity.Common;
 using Microsoft.EntityFrameworkCore;
@@ -5,20 +6,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Fookbase.Api.Modules.Identity.Entities;
 
 [Index(nameof(UserId), nameof(ExpiresAtUtc))]
-public sealed class AuthSession
+public sealed class AuthSession : Entity
 {
-    private AuthSession() { }
-
-    public AuthSession(Guid userId, string? userAgent, DateTimeOffset now, DateTimeOffset expiresAt)
-    {
-        Id = Guid.NewGuid();
-        UserId = userId;
-        UserAgent = IdentityInputSanitizer.SanitizeUserAgent(userAgent);
-        CreatedAtUtc = now;
-        LastSeenAtUtc = now;
-        ExpiresAtUtc = expiresAt;
-    }
-
     public Guid Id { get; private set; }
 
     public Guid UserId { get; private set; }
@@ -35,6 +24,20 @@ public sealed class AuthSession
     public DateTimeOffset ExpiresAtUtc { get; private set; }
 
     public DateTimeOffset? RevokedAtUtc { get; private set; }
+
+    private AuthSession() { }
+
+    public AuthSession(Guid userId, string? userAgent, DateTimeOffset now, DateTimeOffset expiresAt)
+    {
+        Id = Guid.NewGuid();
+        UserId = userId;
+        UserAgent = IdentityInputSanitizer.SanitizeUserAgent(userAgent);
+        CreatedAtUtc = now;
+        LastSeenAtUtc = now;
+        ExpiresAtUtc = expiresAt;
+    }
+
+    public override object[] GetKeys() => [Id];
 
     public bool IsActiveAt(DateTimeOffset now) => RevokedAtUtc is null && ExpiresAtUtc > now;
 

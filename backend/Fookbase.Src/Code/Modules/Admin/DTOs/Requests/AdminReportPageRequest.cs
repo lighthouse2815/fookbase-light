@@ -1,5 +1,4 @@
 using System.ComponentModel.DataAnnotations;
-using Fookbase.Api.Modules.Admin.Common;
 using Fookbase.Api.Modules.Admin.Domain.Enums;
 using Fookbase.Api.Modules.Admin.Services;
 using Fookbase.Api.Shared.Common;
@@ -12,10 +11,10 @@ public sealed record AdminReportPageRequest(
     string? Status = null,
 
     [OptionalEnumValue<ReportTargetType>(
-        ErrorMessage = "Loại đối tượng báo cáo phải là user hoặc post.")]
+        ErrorMessage = "Loại đối tượng báo cáo phải là user, post, page hoặc group.")]
     string? TargetType = null,
 
-    [ValidModerationCursor(ErrorMessage = "Con trỏ kiểm duyệt không hợp lệ.")]
+    [ValidTimestampCursor(ErrorMessage = "Con trỏ kiểm duyệt không hợp lệ.")]
     string? Cursor = null,
 
     [Range(0, int.MaxValue, ErrorMessage = "Vị trí bắt đầu không được âm.")]

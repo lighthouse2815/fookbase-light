@@ -1,12 +1,12 @@
-using Microsoft.EntityFrameworkCore;
+using Fookbase.Api.Modules.Admin.Repositories;
 
 namespace Fookbase.Api.Modules.Admin.Services;
 
-public sealed class AccountModerationService(FookbaseDbContext dbContext, TimeProvider timeProvider)
+public sealed class AccountModerationService(AdminRepository repository, TimeProvider timeProvider)
 {
     public async Task<bool> IsUnavailableAsync(Guid userId, CancellationToken cancellationToken = default)
     {
-        var state = await dbContext.UserModerationStates.AsNoTracking().SingleOrDefaultAsync(item => item.UserId == userId, cancellationToken);
+        var state = await repository.FindModerationStateAsync(userId, cancellationToken);
         return state is not null && (state.IsDisabled || state.IsSuspendedAt(timeProvider.GetUtcNow()));
     }
 }

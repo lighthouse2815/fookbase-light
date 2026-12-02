@@ -15,6 +15,7 @@ import FeedReelCard from './components/FeedReelCard'
 import FeedShareCard from './components/FeedShareCard'
 import LivePostCard from './components/LivePostCard'
 import NewPostBox from './components/NewPostBox'
+import SidebarAd from './components/SidebarAd'
 import StoryTray from './components/StoryTray'
 import { clearFeedSnapshot, readFeedSnapshot, saveFeedSnapshot } from './feedSnapshot'
 import { authSessionChangedEvent, getAuthSession } from '../../auth/session'
@@ -187,8 +188,9 @@ function FeedContent({ userId }: { userId: string }) {
   }
 
   return (
-    <div className="flex justify-center min-h-screen px-2 sm:px-4 py-4">
-      <div className="w-full max-w-[680px] min-w-0 flex flex-col gap-4">
+    <div className="grid min-h-screen grid-cols-1 px-2 py-4 sm:px-4 max-xl:has-[>aside]:grid-rows-[auto_1fr] xl:grid-cols-[minmax(0,1fr)_minmax(0,680px)_minmax(0,1fr)] xl:has-[>aside]:grid-cols-[minmax(280px,1fr)_minmax(0,680px)_minmax(320px,1fr)] xl:has-[>aside]:gap-x-4">
+      <SidebarAd />
+      <div className="flex w-full min-w-0 max-w-[680px] flex-col gap-4 justify-self-center xl:col-start-2 xl:row-start-1">
         <div className="flex items-center gap-3 rounded-2xl border border-border bg-surface px-4 py-2.5 shadow-sm">
           <Mascot
             directions="/mascots/fox-directions.webp"

@@ -52,11 +52,8 @@ Tài liệu nhà cung cấp:
 2. P1 — BẢO MẬT, TÍNH ĐÚNG ĐẮN, DỮ LIỆU VÀ ĐỘ TIN CẬY
 ====================================================================
 
-[FB-003] [P1] [XÁC NHẬN] TEST BỊ LOẠI KHỎI GIT, CLONE MỚI KHÔNG CHẠY ĐƯỢC TEST
-Vị trí: .gitignore (/**/tests/, *.test.*, *Tests.cs, backend/Fookbase.Test...), README.md (mô tả test chỉ giữ local), frontend/web/package.json (script test trỏ vào tests/*).
-Vì sao cần sửa: code có thể build/lint pass nhưng bug phân quyền, race condition, media privacy hay session rotation không được phát hiện tự động; đồng đội/CI không tái lập được bằng một fresh clone.
-Cách sửa: theo dõi bộ test không chứa secrets trong repo, xóa rule ignore quá rộng; dùng DB/test credential disposable, docker compose test. CI chạy unit + integration + web component/e2e tối thiểu.
-Tiêu chí: clone mới + 1 lệnh chạy được test; CI có pass/fail thật với PR giả lập gây regression.
+[FB-003] ĐÓNG THEO QUYẾT ĐỊNH DỰ ÁN
+Fookbase Light đã bỏ bộ test tự động. Quy tắc hiện tại nằm trong AGENTS.md.
 
 [FB-004] [P1] [XÁC NHẬN] MESSENGER GHI DB RỒI PHÁT SIGNALR TRONG CÙNG HTTP REQUEST
 Vị trí: backend/Fookbase.Src/Code/Modules/Messages/Services/MessagesService.cs (250-301, đặc biệt 289-300).

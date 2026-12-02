@@ -44,8 +44,8 @@ public sealed class GlobalExceptionHandler(
         }
 
         var error = isBadRequest
-            ? ErrorCode.InvalidRequest
-            : ErrorCode.InternalServerError;
+            ? ErrorCode.INVALID_REQUEST
+            : ErrorCode.INTERNAL_SERVER_ERROR;
         var statusCode = isBadRequest
             ? StatusCodes.Status400BadRequest
             : StatusCodes.Status500InternalServerError;

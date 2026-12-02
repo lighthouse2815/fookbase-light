@@ -8,4 +8,8 @@ public sealed record GoogleCompletionRequest(
     string? Code,
 
     [Required(ErrorMessage = "Ứng dụng xác thực Google là bắt buộc.")]
-    string? Client);
+    string? Client,
+
+    DateOnly? DateOfBirth = null,
+
+    string? Gender = null);

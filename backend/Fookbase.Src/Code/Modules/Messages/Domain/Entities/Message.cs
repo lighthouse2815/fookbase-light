@@ -1,5 +1,5 @@
+using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
-using System.ComponentModel.DataAnnotations.Schema;
 using Fookbase.Api.Modules.Identity.Entities;
 using Fookbase.Api.Modules.Messages.Domain.Enums;
 using Fookbase.Api.Modules.Stories.Entities;
@@ -10,30 +10,8 @@ namespace Fookbase.Api.Modules.Messages.Entities;
 [Index(nameof(ConversationId), nameof(CreatedAtUtc), nameof(Id))]
 [Index(nameof(ReplyToMessageId))]
 [Index(nameof(StoryId))]
-public sealed class Message
+public sealed class Message : Entity
 {
-    private Message() { }
-
-    public Message(
-        Guid id,
-        Guid conversationId,
-        Guid senderUserId,
-        MessageType type,
-        string? content,
-        Guid? replyToMessageId,
-        DateTimeOffset createdAtUtc,
-        Guid? storyId = null)
-    {
-        Id = id;
-        ConversationId = conversationId;
-        SenderUserId = senderUserId;
-        Type = type;
-        Content = content;
-        ReplyToMessageId = replyToMessageId;
-        CreatedAtUtc = createdAtUtc;
-        StoryId = storyId;
-    }
-
     [Key]
     public Guid Id { get; private set; }
 
@@ -58,8 +36,6 @@ public sealed class Message
 
     public DateTimeOffset? ReadAtUtc { get; private set; }
 
-    [InverseProperty(nameof(Conversation.Messages))]
-    [DeleteBehavior(DeleteBehavior.Cascade)]
     public Conversation Conversation { get; private set; } = null!;
 
     [DeleteBehavior(DeleteBehavior.Restrict)]
@@ -71,14 +47,35 @@ public sealed class Message
     [DeleteBehavior(DeleteBehavior.Restrict)]
     public Story? Story { get; private set; }
 
-    [InverseProperty(nameof(MessageAttachment.Message))]
     public ICollection<MessageAttachment> Attachments { get; private set; } = new List<MessageAttachment>();
 
-    [InverseProperty(nameof(MessageReaction.Message))]
     public ICollection<MessageReaction> Reactions { get; private set; } = new List<MessageReaction>();
 
-    [InverseProperty(nameof(MessageNotification.Message))]
     public ICollection<MessageNotification> Notifications { get; private set; } = new List<MessageNotification>();
+
+    private Message() { }
+
+    public Message(
+        Guid id,
+        Guid conversationId,
+        Guid senderUserId,
+        MessageType type,
+        string? content,
+        Guid? replyToMessageId,
+        DateTimeOffset createdAtUtc,
+        Guid? storyId = null)
+    {
+        Id = id;
+        ConversationId = conversationId;
+        SenderUserId = senderUserId;
+        Type = type;
+        Content = content;
+        ReplyToMessageId = replyToMessageId;
+        CreatedAtUtc = createdAtUtc;
+        StoryId = storyId;
+    }
+
+    public override object[] GetKeys() => [Id];
 
     public void MarkRead(DateTimeOffset readAtUtc) => ReadAtUtc ??= readAtUtc;
 

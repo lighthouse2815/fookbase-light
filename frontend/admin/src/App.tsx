@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import AdminDashboard from './AdminDashboard'
 import { authApi } from './api/auth'
-import type { AuthenticationResponse } from './api/auth'
+import type { AuthenticationResponse, TwoFactorChallenge } from './api/auth'
 import { ApiError, refreshAuthSession } from './api/client'
 import LoginPage from './LoginPage'
 import { usePreferences } from './preferences'
@@ -19,22 +19,37 @@ export default function App() {
     setSession(nextSession)
   }
 
+  const endSession = () => {
+    if (session && getSession()?.user.id !== session.user.id) return
+    clearSession()
+    setSession(null)
+  }
+
   const signOut = async () => {
     try {
       if (session) await authApi.logout(session.refreshToken)
     } finally {
-      clearSession()
-      setSession(null)
+      endSession()
     }
   }
 
-  const signIn = async (identifier: string, password: string) => {
-    const nextSession = await authApi.login(identifier, password)
+  const acceptAdminSession = (nextSession: AuthenticationResponse) => {
     if (!nextSession.user.roles.includes('Admin')) {
       throw new ApiError(t('adminRequired'), 403)
     }
 
     applySession(nextSession)
+  }
+
+  const signIn = async (identifier: string, password: string): Promise<TwoFactorChallenge | null> => {
+    const result = await authApi.login(identifier, password)
+    if ('twoFactorRequired' in result) return result
+    acceptAdminSession(result)
+    return null
+  }
+
+  const verifyTwoFactor = async (challenge: string, code: string) => {
+    acceptAdminSession(await authApi.verifyTwoFactor(challenge, code))
   }
 
   useEffect(() => {
@@ -92,8 +107,11 @@ export default function App() {
     }
   }, [session])
 
-  if (!session) return <LoginPage onSignIn={signIn} />
-  return <><AdminDashboard username={session.user.username} onSignOut={signOut} />
+  if (!session) return <LoginPage onSignIn={signIn} onVerifyTwoFactor={verifyTwoFactor} />
+  return <><AdminDashboard username={session.user.username} onSignOut={signOut}
+    onSessionChanged={(next) => {
+      if (getSession()?.user.id === next.user.id) acceptAdminSession(next)
+    }} onSessionEnded={endSession} />
     {refreshFailed && <div role="status" className="fixed bottom-4 left-4 z-50 flex max-w-[calc(100vw-2rem)] items-center gap-3 rounded-xl border border-border bg-surface p-4 text-sm text-text shadow-xl">
       <span>{language === 'vi' ? 'Chưa thể làm mới phiên đăng nhập. Đang thử kết nối lại.' : 'Unable to refresh your session. Reconnecting.'}</span>
       <button type="button" disabled={isRetrying} onClick={() => retryRefreshRef.current()} className="shrink-0 rounded-lg px-3 py-2 font-semibold text-primary focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-60">{t('retry')}</button>

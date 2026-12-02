@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations.Schema;
+using Volo.Abp.Domain.Entities;
 using Fookbase.Api.Modules.Groups.Domain.Enums;
 using Fookbase.Api.Modules.Identity.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -8,8 +8,21 @@ namespace Fookbase.Api.Modules.Groups.Entities;
 [PrimaryKey(nameof(GroupId), nameof(UserId))]
 [Index(nameof(UserId), nameof(GroupId))]
 [Index(nameof(GroupId), nameof(Role))]
-public sealed class GroupMember
+public sealed class GroupMember : Entity
 {
+    public Guid GroupId { get; private set; }
+
+    public Group Group { get; private set; } = null!;
+
+    public Guid UserId { get; private set; }
+
+    [DeleteBehavior(DeleteBehavior.Restrict)]
+    public User User { get; private set; } = null!;
+
+    public GroupMemberRole Role { get; private set; }
+
+    public DateTimeOffset JoinedAtUtc { get; private set; }
+
     private GroupMember() { }
 
     public GroupMember(
@@ -24,20 +37,7 @@ public sealed class GroupMember
         JoinedAtUtc = joinedAtUtc;
     }
 
-    public Guid GroupId { get; private set; }
-
-    [InverseProperty(nameof(Group.Members))]
-    [DeleteBehavior(DeleteBehavior.Cascade)]
-    public Group Group { get; private set; } = null!;
-
-    public Guid UserId { get; private set; }
-
-    [DeleteBehavior(DeleteBehavior.Restrict)]
-    public User User { get; private set; } = null!;
-
-    public GroupMemberRole Role { get; private set; }
-
-    public DateTimeOffset JoinedAtUtc { get; private set; }
+    public override object[] GetKeys() => [GroupId, UserId];
 
     public void ChangeRole(GroupMemberRole role)
     {

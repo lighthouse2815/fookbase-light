@@ -1,3 +1,4 @@
+using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using Fookbase.Api.Modules.Identity.Entities;
@@ -10,8 +11,46 @@ namespace Fookbase.Api.Modules.Messages.Entities;
 
 [Index(nameof(User1Id), nameof(User2Id), IsUnique = true)]
 [Index(nameof(LastMessageAtUtc), nameof(Id))]
-public sealed class Conversation
+public sealed class Conversation : Entity
 {
+    [Key]
+    public Guid Id { get; private set; }
+
+    // Direct conversations retain this canonical pair to preserve existing IDs and
+    // enforce a database-safe uniqueness constraint. Group conversations use rows
+    // in ConversationParticipants instead.
+    [Column("UserId1")]
+    public Guid? User1Id { get; private set; }
+
+    [Column("UserId2")]
+    public Guid? User2Id { get; private set; }
+
+    public ConversationType Type { get; private set; }
+
+    [MaxLength(120)]
+    public string? Title { get; private set; }
+
+    public Guid? PhotoMediaId { get; private set; }
+
+    public DateTimeOffset CreatedAtUtc { get; private set; }
+
+    public DateTimeOffset LastMessageAtUtc { get; private set; }
+
+    [DeleteBehavior(DeleteBehavior.Restrict)]
+    public User? User1 { get; private set; }
+
+    [DeleteBehavior(DeleteBehavior.Restrict)]
+    public User? User2 { get; private set; }
+
+    [DeleteBehavior(DeleteBehavior.Restrict)]
+    public MediaAsset? PhotoMedia { get; private set; }
+
+    public ICollection<ConversationParticipant> Participants { get; private set; } = new List<ConversationParticipant>();
+
+    public ICollection<Message> Messages { get; private set; } = new List<Message>();
+
+    public ICollection<MessageNotification> Notifications { get; private set; } = new List<MessageNotification>();
+
     private Conversation() { }
 
     public Conversation(
@@ -46,46 +85,7 @@ public sealed class Conversation
         LastMessageAtUtc = createdAtUtc;
     }
 
-    [Key]
-    public Guid Id { get; private set; }
-
-    // Direct conversations retain this canonical pair to preserve existing IDs and
-    // enforce a database-safe uniqueness constraint. Group conversations use rows
-    // in ConversationParticipants instead.
-    [Column("UserId1")]
-    public Guid? User1Id { get; private set; }
-
-    [Column("UserId2")]
-    public Guid? User2Id { get; private set; }
-
-    public ConversationType Type { get; private set; }
-
-    [MaxLength(120)]
-    public string? Title { get; private set; }
-
-    public Guid? PhotoMediaId { get; private set; }
-
-    public DateTimeOffset CreatedAtUtc { get; private set; }
-
-    public DateTimeOffset LastMessageAtUtc { get; private set; }
-
-    [DeleteBehavior(DeleteBehavior.Restrict)]
-    public User? User1 { get; private set; }
-
-    [DeleteBehavior(DeleteBehavior.Restrict)]
-    public User? User2 { get; private set; }
-
-    [DeleteBehavior(DeleteBehavior.Restrict)]
-    public MediaAsset? PhotoMedia { get; private set; }
-
-    [InverseProperty(nameof(ConversationParticipant.Conversation))]
-    public ICollection<ConversationParticipant> Participants { get; private set; } = new List<ConversationParticipant>();
-
-    [InverseProperty(nameof(Message.Conversation))]
-    public ICollection<Message> Messages { get; private set; } = new List<Message>();
-
-    [InverseProperty(nameof(MessageNotification.Conversation))]
-    public ICollection<MessageNotification> Notifications { get; private set; } = new List<MessageNotification>();
+    public override object[] GetKeys() => [Id];
 
     public bool Contains(Guid userId) => User1Id == userId || User2Id == userId;
 

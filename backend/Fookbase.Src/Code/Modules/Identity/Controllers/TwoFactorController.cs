@@ -1,4 +1,5 @@
 using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Modules.AdminAudit.Common;
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Identity.DTOs.Requests;
 using Fookbase.Api.Modules.Identity.Services;
@@ -21,7 +22,8 @@ public sealed class TwoFactorController(
         [FromBody] TwoFactorVerifyRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await authenticationService.VerifyTwoFactorAsync(request, null, cancellationToken);
+        var result = await authenticationService.VerifyTwoFactorAsync(
+            request, Request.Headers.UserAgent.ToString(), cancellationToken);
         return Results.Ok(ApiResponse.Success(AuthenticationCookie.Present(HttpContext, result), HttpContext));
     }
 
@@ -36,6 +38,7 @@ public sealed class TwoFactorController(
     }
 
     [HttpPost("2fa/setup")]
+    [AdminAudit]
     [Authorize]
     [EnableRateLimiting("auth-sensitive")]
     public async Task<IResult> SetupTwoFactorAsync(
@@ -47,6 +50,7 @@ public sealed class TwoFactorController(
     }
 
     [HttpPost("2fa/enable")]
+    [AdminAudit]
     [Authorize]
     [EnableRateLimiting("auth-sensitive")]
     public async Task<IResult> EnableTwoFactorAsync(
@@ -59,6 +63,7 @@ public sealed class TwoFactorController(
     }
 
     [HttpPost("2fa/disable")]
+    [AdminAudit]
     [Authorize]
     [EnableRateLimiting("auth-sensitive")]
     public async Task<IResult> DisableTwoFactorAsync(
@@ -67,10 +72,12 @@ public sealed class TwoFactorController(
     {
         var userId = User.GetUserId();
         await accountSecurityService.DisableTwoFactorAsync(userId, request.CurrentPassword, cancellationToken);
+        AuthenticationCookie.Clear(HttpContext);
         return Results.Ok(ApiResponse.Success(HttpContext));
     }
 
     [HttpPost("2fa/recovery-codes/regenerate")]
+    [AdminAudit]
     [Authorize]
     [EnableRateLimiting("auth-sensitive")]
     public async Task<IResult> RegenerateRecoveryCodesAsync(

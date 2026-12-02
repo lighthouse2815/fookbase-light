@@ -1,19 +1,12 @@
+using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using Fookbase.Api.Modules.Identity.Entities;
 
 namespace Fookbase.Api.Modules.Admin.Entities;
 
-public sealed class UserModerationState
+public sealed class UserModerationState : Entity
 {
-    private UserModerationState() { }
-
-    public UserModerationState(Guid userId, DateTimeOffset now)
-    {
-        UserId = userId;
-        UpdatedAtUtc = now;
-    }
-
     [Key]
     [DatabaseGenerated(DatabaseGeneratedOption.None)]
     public Guid UserId { get; private set; }
@@ -29,6 +22,16 @@ public sealed class UserModerationState
     public DateTimeOffset UpdatedAtUtc { get; private set; }
 
     public bool IsDisabled => DisabledAtUtc is not null;
+
+    private UserModerationState() { }
+
+    public UserModerationState(Guid userId, DateTimeOffset now)
+    {
+        UserId = userId;
+        UpdatedAtUtc = now;
+    }
+
+    public override object[] GetKeys() => [UserId];
 
     public bool IsSuspendedAt(DateTimeOffset now) => SuspendedUntilUtc is { } until && until > now;
 

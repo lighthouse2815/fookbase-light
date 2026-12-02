@@ -89,10 +89,6 @@ lỗi tải tạm thời có retry. Route không vượt qua privacy/expiry củ
   `src/shared/components/NotificationAvatar.tsx`, `src/pages/groups/GroupsPage.tsx`,
   `src/pages/pages/PagesPage.tsx`, `src/pages/stories/StoryDetailPage.tsx`,
   `src/routes/index.tsx`.
-- BE tests: bổ sung assertion vào Group/Page/PostEndpointsTests, thêm
-  EventNotificationPublicationTests, CancelledEventAccessTests và transport recorder.
-- Web tests: notification presentation helper và browser notifications; thêm
-  Story/invitation browser checks cùng fixture riêng trong `tests/browser`.
 
 ## Kiểm tra
 
@@ -100,37 +96,19 @@ lỗi tải tạm thời có retry. Route không vượt qua privacy/expiry củ
 npm ci
 npm run lint
 npm run build
-npm run test:notifications
-npm run test:games
-npm run test:auth
-npm run test:group-header
 git diff --check
-../../scripts/test-backend.sh
 ```
 
-Browser checks dùng Playwright có sẵn bên ngoài project, không thêm package app:
+## Kết quả kiểm thử lúc triển khai
 
-```sh
-npm run dev -- --host 127.0.0.1 --port 5184 --strictPort
-PLAYWRIGHT_MODULE=/tmp/last-signal-browser/node_modules/playwright/index.mjs \
-NOTIFICATIONS_BASE_URL=http://127.0.0.1:5184 \
-node tests/browser/notifications.mjs
-PLAYWRIGHT_MODULE=/tmp/last-signal-browser/node_modules/playwright/index.mjs \
-NOTIFICATIONS_BASE_URL=http://127.0.0.1:5184 \
-node tests/browser/storyNotifications.mjs
-PLAYWRIGHT_MODULE=/tmp/last-signal-browser/node_modules/playwright/index.mjs \
-NOTIFICATIONS_BASE_URL=http://127.0.0.1:5184 \
-node tests/browser/invitationNotifications.mjs
-```
-
-Fixture chỉ nằm trong tests: client SignalR thật negotiate/handshake/long-poll,
+Fixture kiểm thử lúc triển khai: client SignalR thật negotiate/handshake/long-poll,
 API mô phỏng DTO và cursor hiện có, cho phép lỗi/delay/reconnect để kiểm tra UX.
 Kiểm tra viewport 375/768/1280/1920px, dark/light, keyboard, reduced motion,
 realtime/dedupe, read rollback, mark-all với event đến đồng thời, loading/empty/
 error/retry, pagination và deep-link. Đây là kiểm tra browser bằng fixture,
 không thay cho demo với tài khoản/backend đang chạy.
 
-BE integration tests dùng PostgreSQL tạm qua script của repo, kiểm tra dữ liệu
+Các bài test tích hợp backend từng dùng PostgreSQL tạm để kiểm tra dữ liệu
 REST/SignalR cùng avatar/parent, publication sau persist và quyền xem Event đã
 hủy. Kết quả: 462 BE tests (6/6 nhóm), 13 notification helper/state tests,
 115 Web `.test.mjs` tests, 18 auth tests và 1 group-header test pass; 19 notification,

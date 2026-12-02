@@ -1,12 +1,20 @@
-using System.ComponentModel.DataAnnotations.Schema;
+using Volo.Abp.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Posts.Entities;
 
 [PrimaryKey(nameof(PostId), nameof(HashtagId))]
 [Index(nameof(HashtagId), nameof(PostId))]
-public sealed class PostHashtag
+public sealed class PostHashtag : Entity
 {
+    public Guid PostId { get; private set; }
+
+    public Post Post { get; private set; } = null!;
+
+    public Guid HashtagId { get; private set; }
+
+    public Hashtag Hashtag { get; private set; } = null!;
+
     private PostHashtag() { }
 
     public PostHashtag(Guid postId, Guid hashtagId)
@@ -15,15 +23,5 @@ public sealed class PostHashtag
         HashtagId = hashtagId;
     }
 
-    public Guid PostId { get; private set; }
-
-    [InverseProperty(nameof(Post.Hashtags))]
-    [DeleteBehavior(DeleteBehavior.Cascade)]
-    public Post Post { get; private set; } = null!;
-
-    public Guid HashtagId { get; private set; }
-
-    [InverseProperty(nameof(Hashtag.Posts))]
-    [DeleteBehavior(DeleteBehavior.Cascade)]
-    public Hashtag Hashtag { get; private set; } = null!;
+    public override object[] GetKeys() => [PostId, HashtagId];
 }

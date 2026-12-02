@@ -10,7 +10,10 @@ namespace Fookbase.Api.Modules.Friends.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/friends")]
-public sealed class FriendsController(FriendsService service, FriendSuggestionService suggestionService) : ControllerBase
+public sealed class FriendsController(
+    FriendsService service,
+    RelationshipQueryService relationships,
+    FriendSuggestionService suggestionService) : ControllerBase
 {
     [HttpPost("requests/{userId:guid}")]
     public async Task<IResult> SendRequestAsync(
@@ -140,7 +143,7 @@ public sealed class FriendsController(FriendsService service, FriendSuggestionSe
     {
         var actorUserId = User.GetUserId();
 
-        var result = await service.GetStatusAsync(actorUserId, userId, cancellationToken);
+        var result = await relationships.GetStatusAsync(actorUserId, userId, cancellationToken);
         return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
     }
 

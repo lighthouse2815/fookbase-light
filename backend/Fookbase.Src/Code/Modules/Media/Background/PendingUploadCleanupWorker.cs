@@ -1,4 +1,4 @@
-using Fookbase.Api.Modules.Media.Domain.Enums;
+using Fookbase.Api.Modules.Media.Repositories;
 using Fookbase.Api.Modules.Media.Config;
 using Fookbase.Api.Modules.Media.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -16,18 +16,16 @@ internal sealed class PendingUploadCleanupWorker(
             try
             {
                 using var scope = scopeFactory.CreateScope();
-                var db = scope.ServiceProvider.GetRequiredService<FookbaseDbContext>();
+                var repository = scope.ServiceProvider.GetRequiredService<MediaRepository>();
+                var unitOfWork = scope.ServiceProvider.GetRequiredService<FookbaseUnitOfWork>();
                 var now = timeProvider.GetUtcNow();
-                var assets = await db.MediaAssets.Where(x => x.Status == MediaStatus.PENDING_UPLOAD &&
-                        x.UploadExpiresAtUtc != null && x.UploadExpiresAtUtc <= now)
-                    .OrderBy(x => x.UploadExpiresAtUtc).Take(options.CleanupBatchSize)
-                    .ToListAsync(stoppingToken);
+                var assets = await repository.LoadExpiredUploadsAsync(now, options.CleanupBatchSize, stoppingToken);
                 foreach (var asset in assets)
                 {
                     if (asset.MarkFailed())
-                        db.ObjectDeletions.Add(new ObjectDeletion(Guid.NewGuid(), asset.Id, asset.ObjectKey, now));
+                        repository.AddObjectDeletion(new ObjectDeletion(Guid.NewGuid(), asset.Id, asset.ObjectKey, now));
                 }
-                if (assets.Count > 0) await db.SaveChangesAsync(stoppingToken);
+                if (assets.Count > 0) await unitOfWork.SaveChangesAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
             catch (Exception exception)

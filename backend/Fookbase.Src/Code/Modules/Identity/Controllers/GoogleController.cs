@@ -88,8 +88,8 @@ public sealed class GoogleController(
         {
             ["provider"] = "google",
             ["code"] = completion.Code,
-            ["mode"] = completion.RequiresPassword ? "link" : null,
-            ["email"] = completion.RequiresPassword ? completion.Email : null
+            ["mode"] = completion.Mode,
+            ["email"] = completion.Email
         };
         return Results.Redirect(QueryHelpers.AddQueryString(target, query));
     }
@@ -114,6 +114,8 @@ public sealed class GoogleController(
         var result = await googleAuthentication.ExchangeAsync(
             request.Code ?? string.Empty,
             request.Client!,
+            request.DateOfBirth,
+            request.Gender,
             Request.Headers.UserAgent.ToString(),
             cancellationToken);
         return Results.Ok(ApiResponse.Success(AuthenticationCookie.Present(HttpContext, result), HttpContext));

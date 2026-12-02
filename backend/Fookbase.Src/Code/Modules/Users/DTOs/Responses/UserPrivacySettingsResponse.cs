@@ -5,4 +5,5 @@ public sealed record UserPrivacySettingsResponse(
     string FriendRequestPolicy,
     string FriendListVisibility,
     string FollowListVisibility,
-    DateTimeOffset UpdatedAtUtc);
+    DateTimeOffset UpdatedAtUtc,
+    string BirthdayVisibility);

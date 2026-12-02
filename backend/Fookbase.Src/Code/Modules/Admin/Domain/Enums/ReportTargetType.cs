@@ -3,5 +3,7 @@ namespace Fookbase.Api.Modules.Admin.Domain.Enums;
 public enum ReportTargetType
 {
     USER,
-    POST
+    POST,
+    PAGE,
+    GROUP
 }

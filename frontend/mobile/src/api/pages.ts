@@ -1,4 +1,5 @@
 import { apiRequest } from './client'
+import type { MediaReadUrl } from './media'
 import type { Post } from './posts'
 
 export interface CursorPage<T> {
@@ -72,6 +73,8 @@ export const pagesApi = {
   get: (idOrUsername: string) => apiRequest<Page>(`/api/pages/${encodeURIComponent(idOrUsername)}`),
   update: (pageId: string, details: UpdatePageDetails) =>
     apiRequest<Page>(`/api/pages/${pageId}`, { method: 'PATCH', body: JSON.stringify(details) }),
+  getMediaAccess: (pageId: string, slot: 'avatar' | 'cover') =>
+    apiRequest<MediaReadUrl>(`/api/pages/${pageId}/${slot}?redirect=false`),
   setMedia: (pageId: string, details: SetPageMediaDetails) =>
     apiRequest<Page>(`/api/pages/${pageId}/media`, { method: 'PATCH', body: JSON.stringify(details) }),
   delete: (pageId: string) => apiRequest<void>(`/api/pages/${pageId}`, { method: 'DELETE' }),

@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations.Schema;
+using Volo.Abp.Domain.Entities;
 using Fookbase.Api.Modules.Identity.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,8 +7,20 @@ namespace Fookbase.Api.Modules.Posts.Entities;
 [PrimaryKey(nameof(PostId), nameof(StartIndex))]
 [Index(nameof(PostId), nameof(MentionedUserId))]
 [Index(nameof(MentionedUserId))]
-public sealed class PostMention
+public sealed class PostMention : Entity
 {
+    public Guid PostId { get; private set; }
+
+    public Post Post { get; private set; } = null!;
+
+    public Guid MentionedUserId { get; private set; }
+
+    public User MentionedUser { get; private set; } = null!;
+
+    public int StartIndex { get; private set; }
+
+    public int Length { get; private set; }
+
     private PostMention() { }
 
     public PostMention(Guid postId, Guid mentionedUserId, int startIndex, int length)
@@ -19,18 +31,5 @@ public sealed class PostMention
         Length = length;
     }
 
-    public Guid PostId { get; private set; }
-
-    [InverseProperty(nameof(Post.Mentions))]
-    [DeleteBehavior(DeleteBehavior.Cascade)]
-    public Post Post { get; private set; } = null!;
-
-    public Guid MentionedUserId { get; private set; }
-
-    [DeleteBehavior(DeleteBehavior.Cascade)]
-    public User MentionedUser { get; private set; } = null!;
-
-    public int StartIndex { get; private set; }
-
-    public int Length { get; private set; }
+    public override object[] GetKeys() => [PostId, StartIndex];
 }

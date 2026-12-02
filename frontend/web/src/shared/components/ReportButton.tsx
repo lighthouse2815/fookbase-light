@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent, type AriaRole } from 'react'
 import { ApiError } from '../../api/client'
-import { reportsApi, type ReportReason } from '../../api/reports'
+import { reportsApi, type ReportReason, type ReportTargetType } from '../../api/reports'
 import { usePreferences } from '../../preferences'
 import AppDialog from './AppDialog'
 import { showToast } from '../toastState'
 
-type ReportTargetType = 'user' | 'post'
+const titleKeys = { user: 'reportUser', post: 'reportPost', page: 'reportPage', group: 'reportGroup' } as const
 
 interface ReportButtonProps {
   targetType: ReportTargetType
@@ -40,11 +40,7 @@ export default function ReportButton({ targetType, targetId, className = '', rol
 
     try {
       const payload = { reason, details: details.trim() || undefined }
-      if (targetType === 'user') {
-        await reportsApi.reportUser(targetId, payload)
-      } else {
-        await reportsApi.reportPost(targetId, payload)
-      }
+      await reportsApi.create(targetType, targetId, payload)
       if (mountedRef.current) { setHasReported(true); setIsOpen(false) }
     } catch (requestError) {
       const message = requestError instanceof ApiError ? requestError.message : t('unableSendReport')
@@ -68,7 +64,7 @@ export default function ReportButton({ targetType, targetId, className = '', rol
         {hasReported ? t('reported') : t('report')}
       </button>
 
-      {isOpen && <AppDialog title={targetType === 'user' ? t('reportUser') : t('reportPost')} onClose={() => { if (!inFlightRef.current) setIsOpen(false) }}>
+      {isOpen && <AppDialog title={t(titleKeys[targetType])} onClose={() => { if (!inFlightRef.current) setIsOpen(false) }}>
           <form onSubmit={(event) => void submit(event)}>
             <div className="flex items-start justify-between gap-4">
               <div>

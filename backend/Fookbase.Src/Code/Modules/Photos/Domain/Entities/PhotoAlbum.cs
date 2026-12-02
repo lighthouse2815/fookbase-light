@@ -1,3 +1,4 @@
+using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
 using Fookbase.Api.Modules.Identity.Entities;
 using Fookbase.Api.Modules.Photos.Domain.Enums;
@@ -10,10 +11,30 @@ namespace Fookbase.Api.Modules.Photos.Entities;
 [IndexFilter("\"DeletedAtUtc\" IS NULL AND \"AlbumType\" <> 0", nameof(OwnerUserId), nameof(AlbumType))]
 [Index(nameof(OwnerUserId), nameof(CreatedAtUtc), nameof(Id))]
 [IndexFilter("\"DeletedAtUtc\" IS NULL", nameof(OwnerUserId), nameof(CreatedAtUtc), nameof(Id))]
-public sealed class PhotoAlbum
+public sealed class PhotoAlbum : Entity
 {
     public const int MaximumNameLength = 160;
     public const int MaximumDescriptionLength = 2_000;
+
+    [Key]
+    public Guid Id { get; private set; }
+    public Guid OwnerUserId { get; private set; }
+
+    [DeleteBehavior(DeleteBehavior.Restrict)]
+    public User OwnerUser { get; private set; } = null!;
+
+    [Required]
+    [MaxLength(MaximumNameLength)]
+    public string Name { get; private set; } = string.Empty;
+    [MaxLength(MaximumDescriptionLength)]
+    public string? Description { get; private set; }
+    public PhotoAlbumPrivacy Privacy { get; private set; }
+    public PhotoAlbumType AlbumType { get; private set; }
+    public DateTimeOffset CreatedAtUtc { get; private set; }
+    public DateTimeOffset UpdatedAtUtc { get; private set; }
+    public DateTimeOffset? DeletedAtUtc { get; private set; }
+
+    public ICollection<AlbumMedia> MediaItems { get; private set; } = new List<AlbumMedia>();
 
     private PhotoAlbum()
     {
@@ -38,26 +59,6 @@ public sealed class PhotoAlbum
         UpdatedAtUtc = now;
     }
 
-    [Key]
-    public Guid Id { get; private set; }
-    public Guid OwnerUserId { get; private set; }
-
-    [DeleteBehavior(DeleteBehavior.Restrict)]
-    public User OwnerUser { get; private set; } = null!;
-
-    [Required]
-    [MaxLength(MaximumNameLength)]
-    public string Name { get; private set; } = string.Empty;
-    [MaxLength(MaximumDescriptionLength)]
-    public string? Description { get; private set; }
-    public PhotoAlbumPrivacy Privacy { get; private set; }
-    public PhotoAlbumType AlbumType { get; private set; }
-    public DateTimeOffset CreatedAtUtc { get; private set; }
-    public DateTimeOffset UpdatedAtUtc { get; private set; }
-    public DateTimeOffset? DeletedAtUtc { get; private set; }
-
-    public ICollection<AlbumMedia> MediaItems { get; private set; } = new List<AlbumMedia>();
-
     public PhotoAlbum(
         Guid id,
         Guid ownerUserId,
@@ -77,6 +78,8 @@ public sealed class PhotoAlbum
         : this(id, ownerUserId, SystemName(albumType), null, PhotoAlbumPrivacy.PUBLIC, albumType, now)
     {
     }
+
+    public override object[] GetKeys() => [Id];
 
     public void UpdateCustom(string name, string? description, PhotoAlbumPrivacy privacy, DateTimeOffset now)
     {

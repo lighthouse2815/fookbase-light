@@ -10,4 +10,7 @@ public sealed record ModerationActionResponse(
     string Reason,
     string? InternalNote,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset? ExpiresAtUtc);
+    DateTimeOffset? ExpiresAtUtc)
+{
+    public Guid ModeratorUserId { get; init; }
+}

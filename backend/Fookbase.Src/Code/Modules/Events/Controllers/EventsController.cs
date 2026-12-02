@@ -12,7 +12,10 @@ namespace Fookbase.Api.Modules.Events.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/events")]
-public sealed class EventsController(EventsService service, MediaService mediaService) : ControllerBase
+public sealed class EventsController(
+    EventsService service,
+    EventAttendanceService attendance,
+    MediaReadService mediaRead) : ControllerBase
 {
     [HttpPost]
     public Task<IActionResult> CreateAsync(CreateEventRequest request, CancellationToken cancellationToken) =>
@@ -35,7 +38,7 @@ public sealed class EventsController(EventsService service, MediaService mediaSe
             return Failure(result.Error!);
         }
 
-        var url = await mediaService.CreateReadUrlAsync(result.Value, cancellationToken);
+        var url = await mediaRead.CreateReadUrlAsync(result.Value, cancellationToken);
         return url.Succeeded ? Redirect(url.Value!.Url) : NotFound();
     }
 
@@ -57,24 +60,24 @@ public sealed class EventsController(EventsService service, MediaService mediaSe
 
     [HttpPost("{id:guid}/rsvp")]
     public Task<IActionResult> RsvpAsync(Guid id, SetEventRsvpRequest request, CancellationToken cancellationToken) =>
-        ExecuteAsync(actor => service.RsvpAsync(actor, id, request.Status, cancellationToken), value => Ok(value));
+        ExecuteAsync(actor => attendance.RsvpAsync(actor, id, request.Status, cancellationToken), value => Ok(value));
 
     [HttpDelete("{id:guid}/rsvp")]
     public Task<IActionResult> RemoveRsvpAsync(Guid id, CancellationToken cancellationToken) =>
-        ExecuteAsync(actor => service.RemoveRsvpAsync(actor, id, cancellationToken));
+        ExecuteAsync(actor => attendance.RemoveRsvpAsync(actor, id, cancellationToken));
 
     [HttpPost("{id:guid}/invites")]
     public Task<IActionResult> InviteAsync(Guid id, CreateEventInvitationRequest request, CancellationToken cancellationToken) =>
-        ExecuteAsync(actor => service.InviteAsync(actor, id, request.UserId, cancellationToken),
+        ExecuteAsync(actor => attendance.InviteAsync(actor, id, request.UserId, cancellationToken),
             value => Created($"/api/events/invitations/{value.Id}", value));
 
     [HttpPost("invitations/{inviteId:guid}/accept")]
     public Task<IActionResult> AcceptInvitationAsync(Guid inviteId, CancellationToken cancellationToken) =>
-        ExecuteAsync(actor => service.RespondInviteAsync(actor, inviteId, true, cancellationToken), value => Ok(value));
+        ExecuteAsync(actor => attendance.RespondInviteAsync(actor, inviteId, true, cancellationToken), value => Ok(value));
 
     [HttpPost("invitations/{inviteId:guid}/decline")]
     public Task<IActionResult> DeclineInvitationAsync(Guid inviteId, CancellationToken cancellationToken) =>
-        ExecuteAsync(actor => service.RespondInviteAsync(actor, inviteId, false, cancellationToken), value => Ok(value));
+        ExecuteAsync(actor => attendance.RespondInviteAsync(actor, inviteId, false, cancellationToken), value => Ok(value));
 
     [HttpPost("{id:guid}/posts")]
     public Task<IActionResult> CreatePostAsync(Guid id, CreateEventPostRequest request, CancellationToken cancellationToken) =>
@@ -95,11 +98,11 @@ public sealed class EventsController(EventsService service, MediaService mediaSe
 
     [HttpGet("invitations/mine")]
     public Task<IActionResult> GetInvitationsAsync([FromQuery] EventPageRequest request, CancellationToken cancellationToken) =>
-        ExecuteAsync(actor => service.InvitationsAsync(actor, request.Cursor, request.Limit, cancellationToken), value => Ok(value));
+        ExecuteAsync(actor => attendance.InvitationsAsync(actor, request.Cursor, request.Limit, cancellationToken), value => Ok(value));
 
     [HttpGet("{id:guid}/participants")]
     public Task<IActionResult> GetParticipantsAsync(Guid id, [FromQuery] EventPageRequest request, CancellationToken cancellationToken) =>
-        ExecuteAsync(actor => service.ParticipantsAsync(actor, id, request.Cursor, request.Limit, cancellationToken), value => Ok(value));
+        ExecuteAsync(actor => attendance.ParticipantsAsync(actor, id, request.Cursor, request.Limit, cancellationToken), value => Ok(value));
 
     [HttpGet("{id:guid}/posts")]
     public Task<IActionResult> GetPostsAsync(Guid id, [FromQuery] EventPageRequest request, CancellationToken cancellationToken) =>

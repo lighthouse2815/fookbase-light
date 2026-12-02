@@ -1,3 +1,4 @@
+using Fookbase.Api.Modules.Messages.Repositories;
 using System.Collections.Concurrent;
 using Fookbase.Api.Modules.Messages.Hubs;
 using Microsoft.AspNetCore.SignalR;
@@ -52,54 +53,29 @@ public sealed class MessagesPresenceService(
         }
 
         await using var scope = scopeFactory.CreateAsyncScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<FookbaseDbContext>();
-        var conversationIds = await dbContext.ConversationParticipants.AsNoTracking()
-            .Where(participant => participant.UserId == viewerUserId && participant.LeftAtUtc == null)
-            .Select(participant => participant.ConversationId)
-            .ToArrayAsync(cancellationToken);
+        var repository = scope.ServiceProvider.GetRequiredService<MessagesRepository>();
+        var conversationIds = await repository.LoadActiveConversationIdsAsync(viewerUserId, cancellationToken);
         if (conversationIds.Length == 0)
         {
             return [];
         }
 
-        var blockedUserIds = await dbContext.BlockedUsers.AsNoTracking()
-            .Where(block => block.BlockerUserId == viewerUserId || block.BlockedAccountId == viewerUserId)
-            .Select(block => block.BlockerUserId == viewerUserId ? block.BlockedAccountId : block.BlockerUserId)
-            .ToArrayAsync(cancellationToken);
-        return await dbContext.ConversationParticipants.AsNoTracking()
-            .Where(participant => conversationIds.Contains(participant.ConversationId) &&
-                                  participant.LeftAtUtc == null &&
-                                  onlineUserIds.Contains(participant.UserId) &&
-                                  !blockedUserIds.Contains(participant.UserId))
-            .Select(participant => participant.UserId)
-            .Distinct()
-            .ToArrayAsync(cancellationToken);
+        var blockedUserIds = await repository.LoadBlockedUserIdsAsync(viewerUserId, cancellationToken);
+        return await repository.LoadVisibleOnlineParticipantsAsync(conversationIds, onlineUserIds, blockedUserIds, cancellationToken);
     }
 
     private async Task BroadcastAsync(Guid subjectUserId, bool isOnline, CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<FookbaseDbContext>();
-        var conversationIds = await dbContext.ConversationParticipants.AsNoTracking()
-            .Where(participant => participant.UserId == subjectUserId && participant.LeftAtUtc == null)
-            .Select(participant => participant.ConversationId)
-            .ToArrayAsync(cancellationToken);
+        var repository = scope.ServiceProvider.GetRequiredService<MessagesRepository>();
+        var conversationIds = await repository.LoadActiveConversationIdsAsync(subjectUserId, cancellationToken);
         if (conversationIds.Length == 0)
         {
             return;
         }
 
-        var blockedUserIds = await dbContext.BlockedUsers.AsNoTracking()
-            .Where(block => block.BlockerUserId == subjectUserId || block.BlockedAccountId == subjectUserId)
-            .Select(block => block.BlockerUserId == subjectUserId ? block.BlockedAccountId : block.BlockerUserId)
-            .ToArrayAsync(cancellationToken);
-        var recipients = await dbContext.ConversationParticipants.AsNoTracking()
-            .Where(participant => conversationIds.Contains(participant.ConversationId) &&
-                                  participant.LeftAtUtc == null && participant.UserId != subjectUserId &&
-                                  !blockedUserIds.Contains(participant.UserId))
-            .Select(participant => participant.UserId)
-            .Distinct()
-            .ToArrayAsync(cancellationToken);
+        var blockedUserIds = await repository.LoadBlockedUserIdsAsync(subjectUserId, cancellationToken);
+        var recipients = await repository.LoadPresenceRecipientsAsync(conversationIds, subjectUserId, blockedUserIds, cancellationToken);
         if (recipients.Length > 0)
         {
             await hubContext.Clients.Users(recipients.Select(userId => userId.ToString())).SendAsync(

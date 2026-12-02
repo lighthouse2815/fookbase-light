@@ -1,3 +1,4 @@
+using Fookbase.Api.Modules.Ai.Mappers;
 using System.ComponentModel.DataAnnotations;
 using System.Net;
 using System.Text.Json;
@@ -33,7 +34,7 @@ public sealed class AiChatService(
             var attempt = await SendAsync(provider, input, cancellationToken);
             if (!string.IsNullOrWhiteSpace(attempt.Content))
             {
-                return AiChatServiceResult.Success(new AiChatResponse(attempt.Content, provider.Options.Model));
+                return AiChatServiceResult.Success(AiMapper.ToChatResponse(provider.Options, attempt.Content));
             }
 
             if (!attempt.CanFallback)

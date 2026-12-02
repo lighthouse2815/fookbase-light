@@ -1,8 +1,8 @@
+using Fookbase.Api.Modules.Media.Repositories;
 using Fookbase.Api.Modules.Media.Domain.Enums;
 using Fookbase.Api.Modules.Media.Abstractions;
 using Fookbase.Api.Modules.Media.Config;
 using Fookbase.Api.Modules.Media.Entities;
-using Fookbase.Api.Modules.Media.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Media.Background;
@@ -18,20 +18,16 @@ internal sealed class ObjectDeletionWorker(
             try
             {
                 using var scope = scopeFactory.CreateScope();
-                var db = scope.ServiceProvider.GetRequiredService<FookbaseDbContext>();
+                var repository = scope.ServiceProvider.GetRequiredService<MediaRepository>();
+                var unitOfWork = scope.ServiceProvider.GetRequiredService<FookbaseUnitOfWork>();
                 var storage = scope.ServiceProvider.GetRequiredService<IObjectStorage>();
                 var now = timeProvider.GetUtcNow();
-                var jobs = await db.ObjectDeletions
-                    .Where(x => x.ProcessedAtUtc == null && x.FailedAtUtc == null && x.NextAttemptAtUtc <= now)
-                    .OrderBy(x => x.NextAttemptAtUtc).ThenBy(x => x.CreatedAtUtc)
-                    .Take(options.CleanupBatchSize)
-                    .ToListAsync(stoppingToken);
+                var jobs = await repository.LoadPendingDeletionsAsync(now, options.CleanupBatchSize, stoppingToken);
                 foreach (var job in jobs)
                 {
                     try
                     {
-                        var asset = await db.MediaAssets.AsNoTracking()
-                            .SingleOrDefaultAsync(asset => asset.Id == job.MediaId, stoppingToken);
+                        var asset = await repository.FindAssetAsync(job.MediaId, stoppingToken);
                         if (asset is null)
                             throw new InvalidOperationException("Media asset for object deletion was not found.");
                         var mediaType = job.ObjectKey == asset.ObjectKey ? asset.MediaType
@@ -55,7 +51,7 @@ internal sealed class ObjectDeletionWorker(
                             job.RetryCount,
                             job.FailedAtUtc is null ? "scheduled for retry" : "permanently failed");
                     }
-                    await db.SaveChangesAsync(stoppingToken);
+                    await unitOfWork.SaveChangesAsync(stoppingToken);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }

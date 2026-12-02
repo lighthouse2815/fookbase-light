@@ -1,3 +1,5 @@
+using Fookbase.Api.Modules.Identity.Mappers;
+using Fookbase.Api.Modules.Identity.Repositories;
 using System.Globalization;
 using System.Text;
 using Fookbase.Api.Modules.Identity.Common;
@@ -16,13 +18,16 @@ namespace Fookbase.Api.Modules.Identity.Services;
 
 public sealed class RegistrationChallengeService(
     UserManager<User> userManager,
-    FookbaseDbContext dbContext,
+    IdentityChallengesRepository repository,
+    FookbaseUnitOfWork unitOfWork,
     OtpService otpService,
     UserProfileService userProfileService,
     UserPrivacySettingsService privacySettingsService,
     AuthenticationService authenticationService,
     TimeProvider timeProvider)
 {
+    private const string DisplayNameTooLong = "Họ và tên tối đa 20 ký tự, tính cả dấu cách.";
+
     public async Task<RegistrationChallengeResponse> StartAsync(
         RegistrationStartRequest request,
         CancellationToken cancellationToken = default)
@@ -34,13 +39,13 @@ public sealed class RegistrationChallengeService(
         var challenge = await otpService.StartRegistrationAsync(
             input.Contact, passwordHash, input.FirstName, input.LastName, input.DateOfBirth, input.Gender, now, cancellationToken);
 
-        return ToResponse(challenge);
+        return IdentityMapper.ToRegistrationResponse(challenge);
     }
 
     public async Task<RegistrationChallengeResponse> ResendAsync(
         RegistrationResendRequest request,
         CancellationToken cancellationToken = default) =>
-        ToResponse(await otpService.ResendRegistrationAsync(request.ChallengeId, cancellationToken));
+        IdentityMapper.ToRegistrationResponse(await otpService.ResendRegistrationAsync(request.ChallengeId, cancellationToken));
 
     public async Task<AuthenticationResponse> VerifyAsync(
         RegistrationVerifyRequest request,
@@ -48,7 +53,16 @@ public sealed class RegistrationChallengeService(
         CancellationToken cancellationToken = default)
     {
         var (challenge, now) = await otpService.VerifyRegistrationAsync(request.ChallengeId, request.Code, cancellationToken);
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var displayName = $"{challenge.FirstName} {challenge.LastName}";
+        if (displayName.Length > 20)
+        {
+            throw Validation(new Dictionary<string, string[]>
+            {
+                ["lastName"] = [DisplayNameTooLong + " Hãy đăng ký lại với tên ngắn hơn."]
+            });
+        }
+
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         await otpService.ConsumeRegistrationAsync(challenge, request.Code!, now, cancellationToken);
 
         var contact = new ContactIdentifier(challenge.ContactKind, challenge.Contact);
@@ -70,7 +84,7 @@ public sealed class RegistrationChallengeService(
             PhoneNumber = contact.Kind == ContactKind.PHONE ? contact.Value : null,
             PhoneNumberConfirmed = contact.Kind == ContactKind.PHONE
         };
-        var create = await userManager.CreateAsync(user);
+        var create = await authenticationService.CreateUserWithDefaultRoleAsync(user);
         if (!create.Succeeded)
         {
             await transaction.RollbackAsync(cancellationToken);
@@ -84,9 +98,9 @@ public sealed class RegistrationChallengeService(
         await userProfileService.EnsureCreatedAsync(
             user.Id,
             username,
-            $"{challenge.FirstName} {challenge.LastName}",
             challenge.DateOfBirth,
             challenge.Gender,
+            displayName,
             cancellationToken);
         await privacySettingsService.EnsureCreatedAsync(user.Id, cancellationToken);
         var issued = await authenticationService.IssueSessionAsync(user, userAgent, cancellationToken);
@@ -101,10 +115,20 @@ public sealed class RegistrationChallengeService(
     {
         var errors = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
         var contact = ContactIdentifier.Parse(request.Contact!);
-        if (string.IsNullOrWhiteSpace(request.FirstName) || request.FirstName.Trim().Length > 50) errors["firstName"] = ["First name must contain between 1 and 50 characters."];
-        if (string.IsNullOrWhiteSpace(request.LastName) || request.LastName.Trim().Length > 50) errors["lastName"] = ["Last name must contain between 1 and 50 characters."];
-        if (request.DateOfBirth is null || !IsOldEnough(request.DateOfBirth.Value)) errors["dateOfBirth"] = ["You must be at least 13 years old."];
-        if (!TryParseGender(request.Gender, out var gender)) errors["gender"] = ["Gender is invalid."];
+        var firstName = request.FirstName?.Trim() ?? string.Empty;
+        var lastName = request.LastName?.Trim() ?? string.Empty;
+        if (firstName.Length == 0) errors["firstName"] = ["Tên là bắt buộc."];
+        if (lastName.Length == 0) errors["lastName"] = ["Họ là bắt buộc."];
+        if (firstName.Length > 0 && lastName.Length > 0 &&
+            firstName.Length + lastName.Length + 1 > 20)
+        {
+            errors["lastName"] = [DisplayNameTooLong];
+        }
+        if (request.DateOfBirth is null || !IdentityInputValidator.IsOldEnoughToRegister(request.DateOfBirth.Value, timeProvider.GetUtcNow()))
+        {
+            errors["dateOfBirth"] = [$"You must be at least {IdentityModuleConstants.Challenges.MinimumRegistrationAge} years old."];
+        }
+        if (!IdentityInputValidator.TryParseGender(request.Gender, out var gender)) errors["gender"] = ["Gender is invalid."];
         if (string.IsNullOrWhiteSpace(request.Password)) errors["password"] = ["Password is required."];
 
         if (errors.Count > 0)
@@ -131,8 +155,8 @@ public sealed class RegistrationChallengeService(
 
         return new StartInput(
             contact,
-            request.FirstName!.Trim(),
-            request.LastName!.Trim(),
+            firstName,
+            lastName,
             request.DateOfBirth!.Value,
             gender);
     }
@@ -140,13 +164,7 @@ public sealed class RegistrationChallengeService(
     private async Task<bool> ContactExistsAsync(ContactIdentifier contact, CancellationToken cancellationToken) =>
         contact.Kind == ContactKind.EMAIL
             ? await userManager.FindByEmailAsync(contact.Value) is not null
-            : await dbContext.Users.AnyAsync(user => user.PhoneNumber == contact.Value, cancellationToken);
-
-    private bool IsOldEnough(DateOnly dateOfBirth)
-    {
-        var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
-        return dateOfBirth <= today && dateOfBirth <= today.AddYears(-IdentityModuleConstants.Challenges.MinimumRegistrationAge);
-    }
+            : await repository.ContactExistsAsync(contact, cancellationToken);
 
     private async Task<string> GenerateUsernameAsync(string firstName, string lastName, CancellationToken cancellationToken)
     {
@@ -174,14 +192,8 @@ public sealed class RegistrationChallengeService(
         return result.Length < 3 ? "user" : result[..Math.Min(32, result.Length)];
     }
 
-    private static bool TryParseGender(string? value, out Gender gender) =>
-        EnumText.TryParse(value, true, out gender) && Enum.IsDefined(gender);
-
-    private static RegistrationChallengeResponse ToResponse(RegistrationChallenge challenge) =>
-        new(challenge.Id, challenge.ExpiresAtUtc, challenge.NextResendAllowedAtUtc);
-
     private static BusinessException Validation(IReadOnlyDictionary<string, string[]> errors) =>
-        new BusinessException(new ApplicationError(ErrorCode.ValidationFailed, ErrorCode.ValidationFailed.Message, ApplicationErrorType.VALIDATION, errors));
+        new BusinessException(new ApplicationError(ErrorCode.VALIDATION_FAILED, ErrorCode.VALIDATION_FAILED.Message, ApplicationErrorType.VALIDATION, errors));
 
     private static BusinessException Conflict(string code, string message) =>
         new BusinessException(new ApplicationError(code, message, ApplicationErrorType.CONFLICT));

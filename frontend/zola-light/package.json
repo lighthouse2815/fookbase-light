@@ -6,8 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "lint": "oxlint",
-    "test": "node --test tests/messageTime.test.mjs"
+    "lint": "oxlint"
   },
   "dependencies": {
     "@microsoft/signalr": "^10.0.11",

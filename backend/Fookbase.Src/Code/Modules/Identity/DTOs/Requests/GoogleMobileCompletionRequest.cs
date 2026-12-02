@@ -12,4 +12,8 @@ public sealed record GoogleMobileCompletionRequest(
 
     string? Password = null,
 
-    string? Client = null);
+    string? Client = null,
+
+    DateOnly? DateOfBirth = null,
+
+    string? Gender = null);

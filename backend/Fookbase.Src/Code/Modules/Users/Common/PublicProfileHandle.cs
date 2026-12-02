@@ -2,7 +2,8 @@ namespace Fookbase.Api.Modules.Users.Common;
 
 public static class PublicProfileHandle
 {
-    public static string From(string username) => IsPrivateContact(username) ? string.Empty : username;
+    public static string From(string? username) =>
+        username is null || IsPrivateContact(username) ? string.Empty : username;
 
     public static bool IsPrivateContact(string value)
     {

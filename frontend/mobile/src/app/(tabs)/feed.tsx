@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Image } from 'expo-image';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '../../api/client';
 import { feedApi } from '../../api/feed';
 import type { MediaReadUrl } from '../../api/media';
@@ -11,6 +11,7 @@ import { resolveProfileImageUrl } from '../../api/users';
 import { useAuth } from '../../auth/AuthProvider';
 import { Avatar, Card, ErrorNotice, Icon, IconButton, Label, Loading, PostAction, styles, useTheme } from '../../components/ui';
 import { PostCard } from '../../components/PostCard';
+import { SponsoredBanner } from '../../components/SponsoredBanner';
 
 function StoryTile({ story }: { story: Story }) {
   const { session } = useAuth(); const t = useTheme();
@@ -42,15 +43,17 @@ function FeedHeader({ mode, onModeChange, username, userId }: { mode: 'home' | '
       <Pressable accessibilityRole="button" accessibilityLabel="Đăng tin mới" onPress={() => router.push({ pathname: '/media/create', params: { kind: 'story' } })} style={[feedStyles.storyCard, { backgroundColor: t.surface2 }]}><View style={feedStyles.createStoryVisual}><Avatar label={username || initial} size={62} /></View><View style={[feedStyles.createStoryPlus, { backgroundColor: t.primary, borderColor: t.card }]}><Icon name="add" color="#fff" size={20} /></View><View style={[feedStyles.createStoryFooter, { backgroundColor: t.card }]}><Text style={{ color: t.text, fontSize: 12, fontWeight: '800' }}>Tạo tin</Text></View></Pressable>
       {tray.map(story => <StoryTile key={story.id} story={story} />)}
     </ScrollView>
+    <SponsoredBanner userId={userId} />
     <View style={[feedStyles.modeTabs, { borderBottomColor: t.border }]}><Pressable accessibilityRole="button" accessibilityLabel="Dành cho bạn" onPress={() => onModeChange('home')} style={[feedStyles.modeTab, mode === 'home' && { borderBottomColor: t.primary }]}><Text style={{ color: mode === 'home' ? t.primary : t.muted, fontSize: 14, fontWeight: '800' }}>Dành cho bạn</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Đang theo dõi" onPress={() => onModeChange('following')} style={[feedStyles.modeTab, mode === 'following' && { borderBottomColor: t.primary }]}><Text style={{ color: mode === 'following' ? t.primary : t.muted, fontSize: 14, fontWeight: '800' }}>Đang theo dõi</Text></Pressable></View>
   </View>;
 }
 
 export default function FeedScreen() {
+  const cache = useQueryClient();
   const { session } = useAuth(); const t = useTheme(); const [mode, setMode] = useState<'home' | 'following'>('home');
   const query = useInfiniteQuery({ queryKey: ['feed', session?.user.id, mode], initialPageParam: undefined as string | undefined, queryFn: ({ pageParam, signal }) => mode === 'home' ? feedApi.getHome(pageParam, 20, { signal }) : feedApi.getFollowing(pageParam, 20, { signal }), getNextPageParam: page => page.nextCursor ?? undefined });
   const items = query.data?.pages.flatMap(p => p.items) ?? [];
-  return <FlatList style={{ backgroundColor: t.bg }} contentContainerStyle={feedStyles.list} data={items} keyExtractor={p => p.id} renderItem={({ item }) => <View style={feedStyles.postWrap}>{item.share && <View style={feedStyles.shareLine}><Icon name="share" color={t.success} size={15} /><Text style={{ color: t.muted, fontSize: 12 }}>{item.share.actor.displayName} đã chia sẻ</Text></View>}<PostCard post={item.contentType === 'share' && item.share ? item.share.originalPost : { ...item, authorUserId: item.author.userId, displayAuthor: item.displayAuthor, contentType: item.contentType === 'reel' ? 'reel' : 'standardPost' }} /></View>} ListHeaderComponent={<FeedHeader mode={mode} onModeChange={setMode} username={session?.user.username ?? 'bạn'} userId={session?.user.id ?? ''} />} ListEmptyComponent={query.isPending ? <Loading /> : query.error ? null : <View style={feedStyles.empty}><Icon name="sparkle" color={t.accent} size={25} /><Label title style={{ fontSize: 18 }}>Bảng tin đang chờ tia sáng đầu tiên</Label><Text style={{ color: t.muted, textAlign: 'center', lineHeight: 21 }}>Kết nối thêm bạn bè hoặc viết một điều nhỏ để bắt đầu.</Text></View>} ListFooterComponent={query.error ? <ErrorNotice error={query.error} retry={() => void query.refetch()} /> : query.hasNextPage ? <View style={{ paddingHorizontal: 16 }}><PostAction title={query.isFetchingNextPage ? 'Đang tải…' : 'Xem thêm bài viết'} icon="arrow" disabled={query.isFetchingNextPage} onPress={() => void query.fetchNextPage()} /></View> : <Text style={{ color: t.subtle, textAlign: 'center', paddingVertical: 20, fontSize: 12 }}>Bạn đã chạm đáy của dòng thời gian ✦</Text>} refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />;
+  return <FlatList style={{ backgroundColor: t.bg }} contentContainerStyle={feedStyles.list} data={items} keyExtractor={p => p.id} renderItem={({ item }) => <View style={feedStyles.postWrap}>{item.share && <View style={feedStyles.shareLine}><Icon name="share" color={t.success} size={15} /><Text style={{ color: t.muted, fontSize: 12 }}>{item.share.actor.displayName} đã chia sẻ</Text></View>}<PostCard post={item.contentType === 'share' && item.share ? item.share.originalPost : { ...item, authorUserId: item.author.userId, displayAuthor: item.displayAuthor, contentType: item.contentType === 'reel' ? 'reel' : 'standardPost' }} /></View>} ListHeaderComponent={<FeedHeader mode={mode} onModeChange={setMode} username={session?.user.username ?? 'bạn'} userId={session?.user.id ?? ''} />} ListEmptyComponent={query.isPending ? <Loading /> : query.error ? null : <View style={feedStyles.empty}><Icon name="sparkle" color={t.accent} size={25} /><Label title style={{ fontSize: 18 }}>Bảng tin đang chờ tia sáng đầu tiên</Label><Text style={{ color: t.muted, textAlign: 'center', lineHeight: 21 }}>Kết nối thêm bạn bè hoặc viết một điều nhỏ để bắt đầu.</Text></View>} ListFooterComponent={query.error ? <ErrorNotice error={query.error} retry={() => void query.refetch()} /> : query.hasNextPage ? <View style={{ paddingHorizontal: 16 }}><PostAction title={query.isFetchingNextPage ? 'Đang tải…' : 'Xem thêm bài viết'} icon="arrow" disabled={query.isFetchingNextPage} onPress={() => void query.fetchNextPage()} /></View> : <Text style={{ color: t.subtle, textAlign: 'center', paddingVertical: 20, fontSize: 12 }}>Bạn đã chạm đáy của dòng thời gian ✦</Text>} refreshing={query.isRefetching} onRefresh={() => { void query.refetch(); void cache.invalidateQueries({ queryKey: ['ads-banner', session?.user.id] }); }} />;
 }
 
 const feedStyles = StyleSheet.create({

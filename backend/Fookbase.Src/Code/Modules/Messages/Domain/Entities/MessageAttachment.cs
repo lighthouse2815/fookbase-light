@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations.Schema;
+using Volo.Abp.Domain.Entities;
 using Fookbase.Api.Modules.Media.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,8 +7,17 @@ namespace Fookbase.Api.Modules.Messages.Entities;
 [PrimaryKey(nameof(MessageId), nameof(MediaId))]
 [Index(nameof(MediaId))]
 [Index(nameof(MessageId), nameof(SortOrder), IsUnique = true)]
-public sealed class MessageAttachment
+public sealed class MessageAttachment : Entity
 {
+    public Guid MessageId { get; private set; }
+    public Guid MediaId { get; private set; }
+    public int SortOrder { get; private set; }
+
+    public Message Message { get; private set; } = null!;
+
+    [DeleteBehavior(DeleteBehavior.Restrict)]
+    public MediaAsset Media { get; private set; } = null!;
+
     private MessageAttachment() { }
 
     public MessageAttachment(Guid messageId, Guid mediaId, int sortOrder)
@@ -18,14 +27,5 @@ public sealed class MessageAttachment
         SortOrder = sortOrder;
     }
 
-    public Guid MessageId { get; private set; }
-    public Guid MediaId { get; private set; }
-    public int SortOrder { get; private set; }
-
-    [InverseProperty(nameof(Message.Attachments))]
-    [DeleteBehavior(DeleteBehavior.Cascade)]
-    public Message Message { get; private set; } = null!;
-
-    [DeleteBehavior(DeleteBehavior.Restrict)]
-    public MediaAsset Media { get; private set; } = null!;
+    public override object[] GetKeys() => [MessageId, MediaId];
 }

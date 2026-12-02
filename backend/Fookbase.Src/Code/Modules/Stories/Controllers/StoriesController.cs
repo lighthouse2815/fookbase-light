@@ -11,7 +11,10 @@ namespace Fookbase.Api.Modules.Stories.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/stories")]
-public sealed class StoriesController(StoriesService service) : ControllerBase
+public sealed class StoriesController(
+    StoriesService service,
+    StoryReactionsService reactionsService,
+    StoryViewsService viewsService) : ControllerBase
 {
     [HttpGet]
     public async Task<IResult> GetTrayAsync(
@@ -72,7 +75,7 @@ public sealed class StoriesController(StoriesService service) : ControllerBase
         CancellationToken cancellationToken)
     {
         if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
-        var result = await service.RecordViewAsync(actorUserId, storyId, cancellationToken);
+        var result = await viewsService.RecordViewAsync(actorUserId, storyId, cancellationToken);
         return result.Succeeded ? Results.NoContent() : result.Error!.ToHttpResult();
     }
 
@@ -84,7 +87,7 @@ public sealed class StoriesController(StoriesService service) : ControllerBase
         [FromQuery] int limit = StoriesService.DefaultPageSize)
     {
         if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
-        var result = await service.GetViewersAsync(actorUserId, storyId, cursor, limit, cancellationToken);
+        var result = await viewsService.GetViewersAsync(actorUserId, storyId, cursor, limit, cancellationToken);
         return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
     }
 
@@ -95,7 +98,7 @@ public sealed class StoriesController(StoriesService service) : ControllerBase
         CancellationToken cancellationToken)
     {
         if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
-        var result = await service.SetReactionAsync(actorUserId, storyId, request.Type, cancellationToken);
+        var result = await reactionsService.SetReactionAsync(actorUserId, storyId, request.Type, cancellationToken);
         return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
     }
 
@@ -105,7 +108,7 @@ public sealed class StoriesController(StoriesService service) : ControllerBase
         CancellationToken cancellationToken)
     {
         if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
-        var result = await service.RemoveReactionAsync(actorUserId, storyId, cancellationToken);
+        var result = await reactionsService.RemoveReactionAsync(actorUserId, storyId, cancellationToken);
         return result.Succeeded ? Results.NoContent() : result.Error!.ToHttpResult();
     }
 

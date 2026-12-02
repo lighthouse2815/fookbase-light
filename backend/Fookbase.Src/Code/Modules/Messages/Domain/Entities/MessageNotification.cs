@@ -1,5 +1,5 @@
+using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
-using System.ComponentModel.DataAnnotations.Schema;
 using Fookbase.Api.Modules.Identity.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,24 +7,8 @@ namespace Fookbase.Api.Modules.Messages.Entities;
 
 [Index(nameof(RecipientUserId), nameof(MessageId), IsUnique = true)]
 [Index(nameof(RecipientUserId), nameof(ReadAtUtc), nameof(CreatedAtUtc))]
-public sealed class MessageNotification
+public sealed class MessageNotification : Entity
 {
-    private MessageNotification() { }
-
-    public MessageNotification(
-        Guid id,
-        Guid recipientUserId,
-        Guid conversationId,
-        Guid messageId,
-        DateTimeOffset createdAtUtc)
-    {
-        Id = id;
-        RecipientUserId = recipientUserId;
-        ConversationId = conversationId;
-        MessageId = messageId;
-        CreatedAtUtc = createdAtUtc;
-    }
-
     [Key]
     public Guid Id { get; private set; }
 
@@ -41,13 +25,27 @@ public sealed class MessageNotification
     [DeleteBehavior(DeleteBehavior.Restrict)]
     public User RecipientUser { get; private set; } = null!;
 
-    [InverseProperty(nameof(Conversation.Notifications))]
-    [DeleteBehavior(DeleteBehavior.Cascade)]
     public Conversation Conversation { get; private set; } = null!;
 
-    [InverseProperty(nameof(Message.Notifications))]
-    [DeleteBehavior(DeleteBehavior.Cascade)]
     public Message Message { get; private set; } = null!;
+
+    private MessageNotification() { }
+
+    public MessageNotification(
+        Guid id,
+        Guid recipientUserId,
+        Guid conversationId,
+        Guid messageId,
+        DateTimeOffset createdAtUtc)
+    {
+        Id = id;
+        RecipientUserId = recipientUserId;
+        ConversationId = conversationId;
+        MessageId = messageId;
+        CreatedAtUtc = createdAtUtc;
+    }
+
+    public override object[] GetKeys() => [Id];
 
     public void MarkRead(DateTimeOffset readAtUtc) => ReadAtUtc ??= readAtUtc;
 }

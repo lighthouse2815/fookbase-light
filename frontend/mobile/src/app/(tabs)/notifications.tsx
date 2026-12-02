@@ -4,7 +4,7 @@ import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-q
 import { notificationsApi, type AppNotification } from '../../api/notifications';
 import { useAuth } from '../../auth/AuthProvider';
 import { AppHeader, Avatar, Button, Card, ErrorNotice, Label, Loading, Screen } from '../../components/ui';
-const labels: Record<string, string> = { FriendRequestReceived: 'đã gửi lời mời kết bạn', FriendRequestAccepted: 'đã chấp nhận kết bạn', UserFollowed: 'đã theo dõi bạn', PostReaction: 'đã bày tỏ cảm xúc với bài viết', PostComment: 'đã bình luận', CommentReaction: 'đã bày tỏ cảm xúc với bình luận', PostShared: 'đã chia sẻ bài viết', PostMention: 'đã nhắc đến bạn', CommentMention: 'đã nhắc đến bạn trong bình luận', GroupInvite: 'đã mời bạn vào nhóm', GroupJoinApproved: 'đã duyệt yêu cầu vào nhóm', StoryReaction: 'đã phản hồi tin của bạn' };
+const labels: Record<string, string> = { FriendRequestReceived: 'đã gửi lời mời kết bạn', FriendRequestAccepted: 'đã chấp nhận kết bạn', UserFollowed: 'đã theo dõi bạn', PostReaction: 'đã bày tỏ cảm xúc với bài viết', PostComment: 'đã bình luận', CommentReaction: 'đã bày tỏ cảm xúc với bình luận', PostShared: 'đã chia sẻ bài viết', PostMention: 'đã nhắc đến bạn', CommentMention: 'đã nhắc đến bạn trong bình luận', GroupInvite: 'đã mời bạn vào nhóm', GroupJoinApproved: 'đã duyệt yêu cầu vào nhóm', StoryReaction: 'đã phản hồi tin của bạn', PageRoleInvite: 'đã mời bạn quản lý Trang', EventInvite: 'đã mời bạn tham gia sự kiện', EventUpdated: 'đã cập nhật sự kiện', EventCancelled: 'đã hủy sự kiện' };
 export function notificationPath(n: AppNotification): string | null {
   if (!n.entityId) return null;
   switch (n.entityType) {
@@ -14,6 +14,9 @@ export function notificationPath(n: AppNotification): string | null {
     case 'GroupInvite': case 'GroupJoinRequest': return n.parentEntityId ? `/groups/${n.parentEntityId}` : '/groups';
     case 'FriendRequest': return '/friends';
     case 'UserFollow': return n.actorUserId ? `/profile/${n.actorUserId}` : null;
+    case 'Page': return `/pages/${n.entityId}`;
+    case 'Event': return `/events/${n.entityId}`;
+    case 'PageRoleInvitation': return '/pages';
     case 'Story': return `/stories/${n.entityId}`;
     default: return null;
   }

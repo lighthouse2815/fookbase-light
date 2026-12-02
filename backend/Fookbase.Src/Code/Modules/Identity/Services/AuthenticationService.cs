@@ -1,3 +1,5 @@
+using Fookbase.Api.Modules.Identity.Mappers;
+using Fookbase.Api.Modules.Identity.Repositories;
 using Fookbase.Api.Modules.Admin.Services;
 using Fookbase.Api.Modules.Identity.DTOs.Requests;
 using Fookbase.Api.Modules.Identity.DTOs.Responses;
@@ -13,11 +15,20 @@ namespace Fookbase.Api.Modules.Identity.Services;
 
 public sealed class AuthenticationService(
     UserManager<User> userManager,
-    FookbaseDbContext dbContext,
+    IdentityRepository repository,
+    FookbaseUnitOfWork unitOfWork,
     JwtTokenService tokenService,
     AccountModerationService accountModerationService,
     TimeProvider timeProvider)
 {
+    internal async Task<IdentityResult> CreateUserWithDefaultRoleAsync(User user)
+    {
+        var result = await userManager.CreateAsync(user);
+        return result.Succeeded
+            ? await userManager.AddToRoleAsync(user, IdentityModuleConstants.Roles.User)
+            : result;
+    }
+
     public async Task<object> LoginAsync(
         LoginRequest request,
         string? userAgent,
@@ -29,13 +40,13 @@ public sealed class AuthenticationService(
         if (user is null || !user.IsActive || await userManager.IsLockedOutAsync(user) ||
             await accountModerationService.IsUnavailableAsync(user.Id, cancellationToken))
         {
-            throw Failure(ErrorCode.InvalidCredentials);
+            throw Failure(ErrorCode.INVALID_CREDENTIALS);
         }
 
         if (!await userManager.CheckPasswordAsync(user, request.Password!))
         {
             await userManager.AccessFailedAsync(user);
-            throw Failure(ErrorCode.InvalidCredentials);
+            throw Failure(ErrorCode.INVALID_CREDENTIALS);
         }
 
         await userManager.ResetAccessFailedCountAsync(user);
@@ -53,7 +64,7 @@ public sealed class AuthenticationService(
         if (!user.IsActive || await userManager.IsLockedOutAsync(user) ||
             await accountModerationService.IsUnavailableAsync(user.Id, cancellationToken))
         {
-            throw Failure(ErrorCode.InvalidExternalLogin);
+            throw Failure(ErrorCode.INVALID_EXTERNAL_LOGIN);
         }
 
         return await CompleteLoginAsync(
@@ -71,20 +82,20 @@ public sealed class AuthenticationService(
     {
         if (string.IsNullOrWhiteSpace(request.Challenge) || string.IsNullOrWhiteSpace(request.Code) ||
             !Guid.TryParseExact(request.Challenge, "N", out var challengeId))
-            throw Failure(ErrorCode.InvalidTwoFactorChallenge);
+            throw Failure(ErrorCode.INVALID_TWO_FACTOR_CHALLENGE);
         var now = timeProvider.GetUtcNow();
-        var challenge = await dbContext.TwoFactorLoginChallenges.SingleOrDefaultAsync(item => item.Id == challengeId, cancellationToken);
+        var challenge = await repository.FindTwoFactorChallengeForUpdateAsync(challengeId, cancellationToken);
         if (challenge is null || !challenge.IsUsableAt(now))
-            throw Failure(ErrorCode.InvalidTwoFactorChallenge);
+            throw Failure(ErrorCode.INVALID_TWO_FACTOR_CHALLENGE);
         var user = await userManager.FindByIdAsync(challenge.UserId.ToString());
         if (user is null || !user.IsActive || !user.TwoFactorEnabled ||
             await accountModerationService.IsUnavailableAsync(user.Id, cancellationToken))
-            throw Failure(ErrorCode.InvalidTwoFactorChallenge);
+            throw Failure(ErrorCode.INVALID_TWO_FACTOR_CHALLENGE);
         var recoveryCode = request.Code.Trim();
         var valid = await VerifyAuthenticatorCodeAsync(user, recoveryCode) ||
             (await userManager.RedeemTwoFactorRecoveryCodeAsync(user, recoveryCode)).Succeeded;
         if (!valid)
-            throw Failure(ErrorCode.InvalidTwoFactorCode);
+            throw Failure(ErrorCode.INVALID_TWO_FACTOR_CODE);
 
         if (challenge.PendingExternalProvider is not null && challenge.PendingExternalProviderKey is not null)
         {
@@ -96,12 +107,12 @@ public sealed class AuthenticationService(
                     challenge.PendingExternalProvider));
             if (!addLogin.Succeeded)
             {
-                throw Failure(ErrorCode.InvalidTwoFactorChallenge);
+                throw Failure(ErrorCode.INVALID_TWO_FACTOR_CHALLENGE);
             }
         }
 
         challenge.Consume(now);
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
         return await IssueSessionAsync(user, now, userAgent, cancellationToken);
     }
 
@@ -111,32 +122,28 @@ public sealed class AuthenticationService(
     {
         if (string.IsNullOrWhiteSpace(request.RefreshToken))
         {
-            throw Failure(ErrorCode.InvalidRefreshToken);
+            throw Failure(ErrorCode.INVALID_REFRESH_TOKEN);
         }
 
         var tokenHash = tokenService.HashRefreshToken(request.RefreshToken);
-        var currentToken = await dbContext.RefreshTokens
-            .AsNoTracking()
-            .SingleOrDefaultAsync(token => token.TokenHash == tokenHash, cancellationToken);
+        var currentToken = await repository.FindRefreshTokenAsync(tokenHash, cancellationToken);
         var now = timeProvider.GetUtcNow();
 
         if (currentToken is null || !currentToken.IsActiveAt(now))
         {
-            throw Failure(ErrorCode.InvalidRefreshToken);
+            throw Failure(ErrorCode.INVALID_REFRESH_TOKEN);
         }
 
         var user = await userManager.FindByIdAsync(currentToken.UserId.ToString());
         if (user is null || !user.IsActive || await accountModerationService.IsUnavailableAsync(user.Id, cancellationToken))
         {
-            throw Failure(ErrorCode.InvalidRefreshToken);
+            throw Failure(ErrorCode.INVALID_REFRESH_TOKEN);
         }
 
-        var session = await dbContext.AuthSessions.SingleOrDefaultAsync(
-            item => item.Id == currentToken.SessionId,
-            cancellationToken);
+        var session = await repository.FindSessionForUpdateAsync(currentToken.SessionId, cancellationToken);
         if (session is null || session.UserId != user.Id || !session.IsActiveAt(now))
         {
-            throw Failure(ErrorCode.InvalidRefreshToken);
+            throw Failure(ErrorCode.INVALID_REFRESH_TOKEN);
         }
 
         var replacement = tokenService.CreateRefreshToken(user.Id, session.Id, now);
@@ -148,11 +155,11 @@ public sealed class AuthenticationService(
 
         if (!rotated)
         {
-            throw Failure(ErrorCode.InvalidRefreshToken);
+            throw Failure(ErrorCode.INVALID_REFRESH_TOKEN);
         }
 
         session.Touch(now);
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var roles = await GetRolesAsync(user);
         return BuildResponse(user, roles, tokenService.CreateAccessToken(user, roles, now, session.Id), replacement);
@@ -165,16 +172,15 @@ public sealed class AuthenticationService(
     {
         if (string.IsNullOrWhiteSpace(request.RefreshToken))
         {
-            throw Failure(ErrorCode.InvalidRefreshToken);
+            throw Failure(ErrorCode.INVALID_REFRESH_TOKEN);
         }
 
         var now = timeProvider.GetUtcNow();
-        var currentToken = await dbContext.RefreshTokens.AsNoTracking().SingleOrDefaultAsync(
-            token => token.TokenHash == tokenService.HashRefreshToken(request.RefreshToken) && token.UserId == userId,
-            cancellationToken);
+        var currentToken = await repository.FindUserRefreshTokenAsync(
+            userId, tokenService.HashRefreshToken(request.RefreshToken), cancellationToken);
         if (currentToken is null)
         {
-            throw Failure(ErrorCode.InvalidRefreshToken);
+            throw Failure(ErrorCode.INVALID_REFRESH_TOKEN);
         }
 
         await RevokeSessionAsync(userId, currentToken.SessionId, now, cancellationToken);
@@ -186,7 +192,7 @@ public sealed class AuthenticationService(
     {
         var user = await GetActiveUserAsync(userId);
 
-        return ToResponse(user, await GetRolesAsync(user));
+        return IdentityMapper.ToUserResponse(user, await GetRolesAsync(user));
     }
 
     internal async Task<bool> VerifyAuthenticatorCodeAsync(User user, string? code) =>
@@ -198,12 +204,12 @@ public sealed class AuthenticationService(
         CancellationToken cancellationToken = default) =>
         contact.Kind == ContactKind.EMAIL
             ? userManager.FindByEmailAsync(contact.Value)
-            : dbContext.Users.SingleOrDefaultAsync(user => user.PhoneNumber == contact.Value, cancellationToken);
+            : repository.FindUserByPhoneAsync(contact.Value, cancellationToken);
 
     internal async Task<User> GetActiveUserAsync(Guid userId)
     {
         var user = await userManager.FindByIdAsync(userId.ToString());
-        return user is { IsActive: true } ? user : throw Failure(ErrorCode.InvalidAccessToken);
+        return user is { IsActive: true } ? user : throw Failure(ErrorCode.INVALID_ACCESS_TOKEN);
     }
 
     private async Task<object> CompleteLoginAsync(
@@ -220,9 +226,9 @@ public sealed class AuthenticationService(
         }
 
         var challenge = new TwoFactorLoginChallenge(user.Id, now, pendingExternalProvider, pendingExternalProviderKey);
-        dbContext.TwoFactorLoginChallenges.Add(challenge);
-        await dbContext.SaveChangesAsync(cancellationToken);
-        return new TwoFactorChallengeResponse(true, challenge.Id.ToString("N"), challenge.ExpiresAtUtc);
+        repository.AddTwoFactorLoginChallenge(challenge);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return IdentityMapper.ToTwoFactorResponse(challenge);
     }
 
     internal async Task<AuthenticationResponse> IssueSessionAsync(
@@ -236,9 +242,9 @@ public sealed class AuthenticationService(
         var accessToken = tokenService.CreateAccessToken(user, roles, now, session.Id);
         var refreshToken = tokenService.CreateRefreshToken(user.Id, session.Id, now);
 
-        dbContext.AuthSessions.Add(session);
-        dbContext.RefreshTokens.Add(refreshToken.RefreshToken);
-        await dbContext.SaveChangesAsync(cancellationToken);
+        repository.AddAuthSession(session);
+        await repository.InsertAsync(refreshToken.RefreshToken, cancellationToken: cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return BuildResponse(user, roles, accessToken, refreshToken);
     }
@@ -248,22 +254,11 @@ public sealed class AuthenticationService(
         IReadOnlyList<string> roles,
         AccessTokenResult accessToken,
         RefreshTokenResult refreshToken) =>
-        new(
-            ToResponse(user, roles),
-            accessToken.Token,
-            accessToken.ExpiresAt,
+        IdentityMapper.ToAuthenticationResponse(
+            accessToken,
+            IdentityMapper.ToUserResponse(user, roles),
             refreshToken.RawToken,
             refreshToken.RefreshToken.ExpiresAt);
-
-    private static AuthenticatedUserResponse ToResponse(User user, IReadOnlyList<string> roles) =>
-        new(
-            user.Id,
-            user.Email,
-            user.PhoneNumber,
-            user.UserName!,
-            user.EmailConfirmed,
-            user.PhoneNumberConfirmed,
-            roles);
 
     private async Task<IReadOnlyList<string>> GetRolesAsync(User user) =>
         (await userManager.GetRolesAsync(user))
@@ -276,19 +271,15 @@ public sealed class AuthenticationService(
         DateTimeOffset revokedAt,
         CancellationToken cancellationToken)
     {
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        dbContext.RefreshTokens.Add(replacement);
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        await repository.InsertAsync(replacement, cancellationToken: cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        var updatedRows = await dbContext.RefreshTokens
-            .Where(token => token.Id == currentTokenId && token.RevokedAt == null && token.ExpiresAt > revokedAt)
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(token => token.RevokedAt, revokedAt)
-                .SetProperty(token => token.ReplacedByTokenId, replacement.Id), cancellationToken);
+        var updatedRows = await repository.ReplaceRefreshTokenAsync(currentTokenId, revokedAt, replacement, cancellationToken);
         if (updatedRows != 1)
         {
             await transaction.RollbackAsync(cancellationToken);
-            dbContext.Entry(replacement).State = EntityState.Detached;
+            repository.DetachRefreshToken(replacement);
             return false;
         }
 
@@ -296,44 +287,34 @@ public sealed class AuthenticationService(
         return true;
     }
 
+    public Task<bool> IsAdminSessionActiveAsync(Guid userId, Guid sessionId, CancellationToken cancellationToken) =>
+        repository.IsAdminSessionActiveAsync(userId, sessionId, timeProvider.GetUtcNow(), cancellationToken);
+
     public async Task<IReadOnlyList<AuthSessionResponse>> GetSessionsAsync(
         Guid userId, Guid? currentSessionId, CancellationToken cancellationToken = default)
     {
         var now = timeProvider.GetUtcNow();
-        return await dbContext.AuthSessions.AsNoTracking()
-            .Where(session => session.UserId == userId && session.RevokedAtUtc == null && session.ExpiresAtUtc > now)
-            .OrderByDescending(session => session.LastSeenAtUtc)
-            .Select(session => new AuthSessionResponse(session.Id, session.UserAgent, session.CreatedAtUtc,
-                session.LastSeenAtUtc, session.ExpiresAtUtc, session.Id == currentSessionId))
-            .ToListAsync(cancellationToken);
+        return await repository.LoadOtherActiveSessionsAsync(userId, now, currentSessionId, cancellationToken);
     }
 
     public async Task RevokeSessionAsync(
         Guid userId, Guid sessionId, DateTimeOffset now, CancellationToken cancellationToken = default)
     {
-        var session = await dbContext.AuthSessions.SingleOrDefaultAsync(
-            item => item.Id == sessionId && item.UserId == userId, cancellationToken);
+        var session = await repository.FindUserSessionForUpdateAsync(sessionId, userId, cancellationToken);
         if (session is null)
-            throw Failure(ErrorCode.SessionNotFound, ApplicationErrorType.NOT_FOUND);
+            throw Failure(ErrorCode.SESSION_NOT_FOUND, ApplicationErrorType.NOT_FOUND);
         session.Revoke(now);
-        await dbContext.RefreshTokens.Where(token => token.SessionId == sessionId && token.RevokedAt == null && token.ExpiresAt > now)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(token => token.RevokedAt, now), cancellationToken);
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await repository.RevokeSessionRefreshTokensAsync(sessionId, now, cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
     }
 
     public async Task RevokeOtherSessionsAsync(Guid userId, Guid? currentSessionId, DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        var sessionIds = await dbContext.AuthSessions
-            .Where(session => session.UserId == userId && session.RevokedAtUtc == null && session.ExpiresAtUtc > now &&
-                              (currentSessionId == null || session.Id != currentSessionId))
-            .Select(session => session.Id)
-            .ToListAsync(cancellationToken);
+        var sessionIds = await repository.LoadOtherActiveSessionIdsAsync(userId, now, currentSessionId, cancellationToken);
         if (sessionIds.Count == 0) return;
-        await dbContext.AuthSessions.Where(session => sessionIds.Contains(session.Id))
-            .ExecuteUpdateAsync(setters => setters.SetProperty(session => session.RevokedAtUtc, now), cancellationToken);
-        await dbContext.RefreshTokens.Where(token => sessionIds.Contains(token.SessionId) && token.RevokedAt == null && token.ExpiresAt > now)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(token => token.RevokedAt, now), cancellationToken);
+        await repository.RevokeSessionsAsync(sessionIds, now, cancellationToken);
+        await repository.RevokeSessionsRefreshTokensAsync(sessionIds, now, cancellationToken);
     }
 
     private static BusinessException Failure(

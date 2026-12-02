@@ -1,0 +1,188 @@
+.login-fight-artwork {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  container-type: inline-size;
+  isolation: isolate;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.login-fight-artwork[data-scene='unavailable'],
+.login-fight-artwork__fallback {
+  display: none;
+}
+
+.login-fight-artwork__wordmark {
+  --word-impact-x: 4%;
+  --word-impact-y: 7%;
+
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--login-ink);
+  font-family: var(--font-heading);
+  font-size: 19cqi;
+  font-weight: 800;
+  line-height: 0.9;
+  letter-spacing: -0.1em;
+  text-transform: uppercase;
+}
+
+.login-fight-artwork__wordmark span {
+  --word-direction: 1;
+}
+
+.login-fight-artwork__wordmark span + span {
+  --word-direction: -1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .login-fight-artwork[data-scene='loading'] .login-fight-artwork__wordmark {
+    visibility: hidden;
+  }
+
+  .login-fight-artwork[data-scene='ready'] .login-fight-artwork__wordmark span {
+    animation: login-wordmark-collision 2.2s both;
+  }
+}
+
+@keyframes login-wordmark-collision {
+  0% {
+    translate: 0 calc(-1 * var(--word-direction) * clamp(10rem, 36vw, 36rem));
+    scale: 0.94 1.08;
+    rotate: calc(-5deg * var(--word-direction));
+    animation-timing-function: cubic-bezier(0.42, 0, 0.82, 0.42);
+  }
+
+  43% {
+    translate: calc(var(--word-direction) * var(--word-impact-x)) calc(var(--word-direction) * var(--word-impact-y));
+    scale: 1 1;
+    rotate: 0deg;
+    animation-timing-function: ease-out;
+  }
+
+  49% {
+    translate: calc(var(--word-direction) * var(--word-impact-x)) calc(var(--word-direction) * var(--word-impact-y));
+    scale: 1.06 0.82;
+    animation-timing-function: cubic-bezier(0.13, 0.78, 0.28, 1);
+  }
+
+  66% {
+    translate: calc(-4% * var(--word-direction)) calc(-25% * var(--word-direction));
+    scale: 0.98 1.06;
+    rotate: calc(4deg * var(--word-direction));
+    animation-timing-function: ease-in-out;
+  }
+
+  81% {
+    translate: 0 calc(7% * var(--word-direction));
+    scale: 1.025 0.96;
+    rotate: calc(-1.4deg * var(--word-direction));
+    animation-timing-function: ease-out;
+  }
+
+  91% {
+    translate: 0 calc(-3% * var(--word-direction));
+    scale: 1 1.015;
+    rotate: calc(0.5deg * var(--word-direction));
+    animation-timing-function: ease-in-out;
+  }
+
+  100% {
+    translate: 0 0;
+    scale: 1 1;
+    rotate: 0deg;
+  }
+}
+
+.login-fight-artwork__viewport {
+  --fight-height: clamp(5.5rem, 39svh - 7.5rem, 14rem);
+
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: var(--fight-height);
+}
+
+.login-fight-artwork__canvas {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  display: block;
+  width: min(100%, var(--fight-height) * 2.7);
+  height: calc(var(--fight-height) * 1.52);
+  translate: -50%;
+  filter: drop-shadow(1px 1px 0 rgb(255 226 194 / 80%));
+}
+
+@media (width < 40rem) and (height <= 38rem) {
+  .login-fight-artwork__viewport {
+    --fight-height: 3.75rem;
+  }
+}
+
+@media (min-width: 40rem) {
+  .login-fight-artwork__viewport {
+    --fight-height: 15rem;
+  }
+}
+
+@media (min-width: 64rem) {
+  .login-fight-artwork {
+    align-self: stretch;
+  }
+
+  .login-fight-artwork__wordmark {
+    --word-impact-x: 12%;
+    --word-impact-y: 45%;
+
+    inset: 5% 3% 10%;
+    flex-direction: column;
+    align-items: stretch;
+    font-size: min(35cqi, 17rem);
+    line-height: 0.78;
+    text-align: left;
+  }
+
+  .login-fight-artwork__wordmark span + span {
+    text-align: right;
+  }
+
+  .login-fight-artwork[data-scene='unavailable'] {
+    display: flex;
+  }
+
+  .login-fight-artwork__fallback {
+    position: absolute;
+    display: grid;
+    inset: 0;
+    z-index: 2;
+    place-items: center;
+  }
+
+  .login-fight-artwork__viewport {
+    position: absolute;
+    inset: 0;
+    height: auto;
+  }
+
+  .login-fight-artwork__canvas {
+    bottom: 48%;
+    left: 52%;
+    width: 109%;
+    height: min(124%, 58rem);
+    translate: -50% 50%;
+  }
+}
+
+.login-fight-artwork::before {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, rgb(11 10 19 / 45%) 1px, transparent 1.35px) 0 0 / 0.48rem 0.48rem;
+  mask-image: linear-gradient(125deg, #000 0%, transparent 19% 80%, #000 100%);
+  content: '';
+}

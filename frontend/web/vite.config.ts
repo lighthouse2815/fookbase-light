@@ -25,17 +25,29 @@ function seo(siteUrl: string): Plugin {
       return {
         html: isHome ? html.replace('<div id="root"></div>', `<div id="root"><div data-seo-landing>${renderToStaticMarkup(createElement(LandingContent))}</div></div>`) : html,
         tags: [
-          // Static hosting serves this entry for every route. Run before paint,
-          // without waiting for the app bundle, and hide only the static landing.
+          // Static hosting serves this entry for every route. Apply the initial
+          // cover and static landing visibility before the app bundle runs.
           { tag: 'script', children: `(() => {
-            let isAppPage = window.location.pathname !== '/';
+            const pathname = window.location.pathname;
+            let hasSession = false;
             try {
-              isAppPage ||= Boolean(JSON.parse(localStorage.getItem('fookbase.session') ?? 'null'));
+              hasSession = Boolean(JSON.parse(localStorage.getItem('fookbase.session') ?? 'null'));
             } catch {}
-            if (isAppPage) {
+            if (pathname !== '/' || hasSession) {
               const style = document.createElement('style');
               style.textContent = '#root > [data-seo-landing] { display: none; }';
               document.head.appendChild(style);
+            }
+
+            const route = pathname.toLowerCase().replace(/[/]+$/, '');
+            if ((pathname === '/' || route === '/login' || route === '/feed') && window.matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+              const root = document.documentElement;
+              root.dataset.catClawCover = 'startup';
+              window.setTimeout(() => {
+                if (root.dataset.catClawCover !== 'startup') return;
+                delete root.dataset.catClawCover;
+                root.dataset.catClawStartupExpired = '';
+              }, 4000);
             }
           })();` },
           { tag: 'title', children: isHome ? site.title : 'Fookbase' },

@@ -1,0 +1,32 @@
+using Fookbase.Api.Modules.Ads.Domain.Enums;
+using Fookbase.Api.Modules.Ads.Entities;
+using Microsoft.EntityFrameworkCore;
+using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
+
+namespace Fookbase.Api.Modules.Ads.Repositories;
+
+public sealed class AdProposalRepository(FookbaseDbContextProvider dbContextProvider)
+    : EfCoreRepository<FookbaseDbContext, AdProposal>(dbContextProvider)
+{
+    private readonly FookbaseDbContext dbContext = dbContextProvider.Context;
+
+    internal Task<AdProposal?> FindReadOnlyAsync(Guid id, CancellationToken cancellationToken) =>
+        dbContext.AdProposals.AsNoTracking().SingleOrDefaultAsync(proposal => proposal.Id == id, cancellationToken);
+
+    internal Task<AdProposal?> FindForReviewAsync(Guid id, CancellationToken cancellationToken) =>
+        dbContext.AdProposals.SingleOrDefaultAsync(proposal => proposal.Id == id, cancellationToken);
+
+    internal async Task<(List<AdProposal> Items, int Total)> ListAsync(Guid? userId, AdProposalStatus? status,
+        int offset, int limit, CancellationToken cancellationToken)
+    {
+        var query = dbContext.AdProposals.AsNoTracking();
+        if (userId is Guid ownerId) query = query.Where(proposal => proposal.UserId == ownerId);
+        if (status is AdProposalStatus filter) query = query.Where(proposal => proposal.Status == filter);
+
+        var total = await query.CountAsync(cancellationToken);
+        var items = await query.OrderByDescending(proposal => proposal.CreatedAtUtc)
+            .ThenByDescending(proposal => proposal.Id)
+            .Skip(offset).Take(limit).ToListAsync(cancellationToken);
+        return (items, total);
+    }
+}

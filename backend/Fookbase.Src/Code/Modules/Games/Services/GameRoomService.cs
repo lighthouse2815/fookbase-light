@@ -1,8 +1,9 @@
 using System.Security.Cryptography;
+using Riok.Mapperly.Abstractions;
 
 namespace Fookbase.Api.Modules.Games.Services;
 
-public sealed class GameRoomService(TimeProvider timeProvider)
+public sealed partial class GameRoomService(TimeProvider timeProvider)
 {
     private const string RoomAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private readonly object syncRoot = new();
@@ -19,7 +20,7 @@ public sealed class GameRoomService(TimeProvider timeProvider)
             room.Players.Add(connectionId, ownerUserId);
             rooms.Add(code, room);
             roomCodeByConnectionId.Add(connectionId, code);
-            return ToMembership(room, ownerUserId);
+            return RoomMapper.ToMembership(room, isHost: true);
         }
     }
 
@@ -35,7 +36,7 @@ public sealed class GameRoomService(TimeProvider timeProvider)
 
             room.Players.Add(connectionId, userId);
             roomCodeByConnectionId.Add(connectionId, roomCode);
-            return ToMembership(room, userId);
+            return RoomMapper.ToMembership(room, room.OwnerUserId == userId);
         }
     }
 
@@ -45,7 +46,7 @@ public sealed class GameRoomService(TimeProvider timeProvider)
         {
             return roomCodeByConnectionId.TryGetValue(connectionId, out var roomCode) &&
                 rooms.TryGetValue(roomCode, out var room)
-                ? ToMembership(room, userId)
+                ? RoomMapper.ToMembership(room, room.OwnerUserId == userId)
                 : null;
         }
     }
@@ -70,7 +71,7 @@ public sealed class GameRoomService(TimeProvider timeProvider)
                 room.OwnerUserId = room.Players.Values.First();
             }
 
-            return new GameRoomUpdate(roomCode, room.Players.Count, room.OwnerUserId);
+            return RoomMapper.ToUpdate(room);
         }
     }
 
@@ -88,7 +89,7 @@ public sealed class GameRoomService(TimeProvider timeProvider)
                 Guid.NewGuid(),
                 RandomNumberGenerator.GetInt32(int.MaxValue),
                 timeProvider.GetUtcNow().AddSeconds(3));
-            return ToMembership(room, userId);
+            return RoomMapper.ToMembership(room, room.OwnerUserId == userId);
         }
     }
 
@@ -142,8 +143,17 @@ public sealed class GameRoomService(TimeProvider timeProvider)
         return code;
     }
 
-    private static GameRoomMembership ToMembership(GameRoom room, Guid userId) =>
-        new(room.Code, room.OwnerUserId == userId, room.Players.Count, room.Round, room.OwnerUserId);
+    [Mapper(RequiredMappingStrategy = RequiredMappingStrategy.Target)]
+    private static partial class RoomMapper
+    {
+        [MapProperty(nameof(GameRoom.OwnerUserId), nameof(GameRoomMembership.HostUserId))]
+        [MapProperty("Players.Count", nameof(GameRoomMembership.PlayerCount))]
+        internal static partial GameRoomMembership ToMembership(GameRoom room, bool isHost);
+
+        [MapProperty(nameof(GameRoom.OwnerUserId), nameof(GameRoomUpdate.HostUserId))]
+        [MapProperty("Players.Count", nameof(GameRoomUpdate.PlayerCount))]
+        internal static partial GameRoomUpdate ToUpdate(GameRoom room);
+    }
 
     private sealed class GameRoom(string code, Guid ownerUserId)
     {

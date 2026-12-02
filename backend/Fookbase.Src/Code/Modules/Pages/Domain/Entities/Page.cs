@@ -1,3 +1,4 @@
+using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using Fookbase.Api.Modules.Identity.Entities;
@@ -11,29 +12,8 @@ namespace Fookbase.Api.Modules.Pages.Entities;
 [Index(nameof(Username), IsUnique = true)]
 [Index(nameof(Status), nameof(Name), nameof(Id))]
 [Index(nameof(CreatedByUserId), nameof(CreatedAtUtc))]
-public sealed class Page
+public sealed class Page : Entity
 {
-    private Page() { }
-
-    public Page(
-        Guid id,
-        string name,
-        string username,
-        string category,
-        string? bio,
-        Guid createdByUserId,
-        DateTimeOffset createdAtUtc)
-    {
-        Id = id;
-        Name = PageNormalization.NormalizeName(name);
-        Username = PageNormalization.NormalizeUsername(username);
-        Category = PageNormalization.NormalizeCategory(category);
-        Bio = PageNormalization.NormalizeBio(bio);
-        CreatedByUserId = createdByUserId;
-        Status = PageStatus.UNPUBLISHED;
-        CreatedAtUtc = createdAtUtc;
-    }
-
     [Key]
     public Guid Id { get; private set; }
 
@@ -74,13 +54,43 @@ public sealed class Page
 
     public DateTimeOffset? UpdatedAtUtc { get; private set; }
 
+    [ConcurrencyCheck]
     public DateTimeOffset? DeletedAtUtc { get; private set; }
+
+    [ConcurrencyCheck]
+    public DateTimeOffset? ModerationRestrictedAtUtc { get; private set; }
 
     public ICollection<PageMember> Members { get; private set; } = new List<PageMember>();
 
     public ICollection<PageFollower> Followers { get; private set; } = new List<PageFollower>();
 
     public ICollection<PageRoleInvitation> RoleInvitations { get; private set; } = new List<PageRoleInvitation>();
+
+    internal void SetModerationRestriction(bool restricted, DateTimeOffset now) =>
+        ModerationRestrictedAtUtc = restricted ? now : null;
+
+    private Page() { }
+
+    public Page(
+        Guid id,
+        string name,
+        string username,
+        string category,
+        string? bio,
+        Guid createdByUserId,
+        DateTimeOffset createdAtUtc)
+    {
+        Id = id;
+        Name = PageNormalization.NormalizeName(name);
+        Username = PageNormalization.NormalizeUsername(username);
+        Category = PageNormalization.NormalizeCategory(category);
+        Bio = PageNormalization.NormalizeBio(bio);
+        CreatedByUserId = createdByUserId;
+        Status = PageStatus.UNPUBLISHED;
+        CreatedAtUtc = createdAtUtc;
+    }
+
+    public override object[] GetKeys() => [Id];
 
     public void Update(string name, string username, string category, string? bio, DateTimeOffset updatedAtUtc)
     {

@@ -13,6 +13,7 @@ export interface AdminUser {
   id: string
   email: string
   username: string
+  avatarUrl?: string | null
   isActive: boolean
   createdAt: string
   roles: string[]
@@ -21,19 +22,55 @@ export interface AdminUser {
   moderationDisabledAtUtc: string | null
 }
 
+export interface AdminUserProfile {
+  displayName: string
+  avatarUrl: string | null
+  bio: string | null
+  currentCity: string | null
+  hometown: string | null
+  workplace: string | null
+  education: string | null
+  website: string | null
+}
+
 export type ReportStatus = 'pending' | 'reviewed' | 'resolved' | 'dismissed'
+export type CommunityKind = 'page' | 'group'
+export type ReportTargetType = 'user' | 'post' | CommunityKind
+
+export interface AdminCommunity {
+  id: string
+  name: string
+  username: string | null
+  ownerUserId: string | null
+  ownerUsername: string | null
+  audienceCount: number
+  isPublic: boolean
+  moderationRestrictedAtUtc: string | null
+}
+
+export interface HashtagCount {
+  tag: string
+  displayName: string
+  postCount: number
+}
 
 export interface ModerationAction {
   id: string
+  moderatorUserId: string
   reportId: string | null
   subjectUserId: string
-  targetType: 'user' | 'post'
+  targetType: ReportTargetType
   targetId: string
   actionType: string
   reason: string
   internalNote: string | null
   createdAtUtc: string
   expiresAtUtc: string | null
+}
+
+interface ModerationHistoryPage {
+  items: ModerationAction[]
+  nextCursor: string | null
 }
 
 export interface UserModerationState {
@@ -55,7 +92,7 @@ export interface ReportDetail extends ModerationReport {
 export interface ModerationReport {
   id: string
   reporterUserId: string
-  targetType: 'user' | 'post'
+  targetType: ReportTargetType
   targetId: string
   reason: string
   details: string | null
@@ -74,10 +111,33 @@ const jsonBody = (value: unknown) => ({ body: JSON.stringify(value) })
 
 export const adminApi = {
   getDashboard: () => apiRequest<AdminDashboard>('/api/admin/dashboard'),
+  getTopHashtags: (days: number, signal: AbortSignal) =>
+    apiRequest<HashtagCount[]>(`/api/admin/hashtags?days=${days}`, { signal }),
+  getCommunities: (kind: CommunityKind, query: string, offset: number, signal: AbortSignal) => {
+    const params = new URLSearchParams({ offset: String(offset) })
+    if (query) params.set('query', query)
+    return apiRequest<PagedResponse<AdminCommunity>>(`/api/admin/communities/${kind}?${params}`, { signal })
+  },
+  getCommunityHistory: (kind: CommunityKind, id: string, cursor?: string, signal?: AbortSignal) => {
+    const params = cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''
+    return apiRequest<ModerationHistoryPage>(
+      `/api/admin/communities/${kind}/${id}/history${params}`, { signal },
+    )
+  },
+  setCommunityRestriction: (kind: CommunityKind, id: string, restricted: boolean, reason: string) =>
+    apiRequest<ModerationAction>(`/api/admin/communities/${kind}/${id}/restriction`, {
+      method: 'PATCH', ...jsonBody({ restricted, reason }),
+    }),
   getUsers: (query = '', offset = 0, limit = 20) => {
     const params = new URLSearchParams({ offset: String(offset), limit: String(limit) })
     if (query.trim()) params.set('query', query.trim())
     return apiRequest<PagedResponse<AdminUser>>(`/api/admin/users?${params.toString()}`)
+  },
+  getUserProfile: (userId: string, signal: AbortSignal) =>
+    apiRequest<AdminUserProfile>(`/api/users/${encodeURIComponent(userId)}`, { signal }),
+  getUserHistory: (userId: string, cursor?: string, signal?: AbortSignal) => {
+    const params = cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''
+    return apiRequest<ModerationHistoryPage>(`/api/admin/users/${encodeURIComponent(userId)}/moderation-history${params}`, { signal })
   },
   updateUserStatus: (userId: string, isActive: boolean) => apiRequest<AdminUser>(`/api/admin/users/${userId}/status`, {
     method: 'PATCH',
@@ -93,7 +153,11 @@ export const adminApi = {
     ...jsonBody({ status }),
   }),
   deletePost: (postId: string) => apiRequest<void>(`/api/admin/posts/${postId}`, { method: 'DELETE' }),
-  getReport: (reportId: string) => apiRequest<ReportDetail>(`/api/admin/reports/${reportId}`),
+  getReport: (reportId: string, signal?: AbortSignal) => apiRequest<ReportDetail>(`/api/admin/reports/${reportId}`, { signal }),
+  restrictReportedCommunity: (reportId: string, reason: string) =>
+    apiRequest<ModerationAction>(`/api/admin/reports/${reportId}/restrict-community`, {
+      method: 'POST', ...jsonBody({ reason }),
+    }),
   dismissReport: (reportId: string, reason?: string) => apiRequest<ModerationAction>(`/api/admin/reports/${reportId}/dismiss`, {
     method: 'POST', ...jsonBody({ reason }),
   }),

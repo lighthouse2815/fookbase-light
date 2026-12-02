@@ -1,11 +1,11 @@
 import { createContext } from 'react'
-import type { ChangePasswordDetails, Credentials, LoginResponse, RegistrationChallenge, RegistrationDetails } from '../api/auth'
+import type { ChangePasswordDetails, Credentials, GoogleRegistrationDetails, LoginResponse, RegistrationChallenge, RegistrationDetails } from '../api/auth'
 import type { AuthSession } from './session'
 
 export interface AuthContextValue {
   session: AuthSession | null
   signIn: (credentials: Credentials) => Promise<LoginResponse>
-  completeGoogleSignIn: (code: string) => Promise<LoginResponse>
+  completeGoogleSignIn: (code: string, registration?: GoogleRegistrationDetails) => Promise<LoginResponse>
   linkGoogleSignIn: (code: string, password: string) => Promise<LoginResponse>
   completeTwoFactor: (challenge: string, code: string) => Promise<void>
   signUp: (details: RegistrationDetails) => Promise<RegistrationChallenge>

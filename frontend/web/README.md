@@ -1,8 +1,5 @@
 # Fookbase Web
 
-Các file trong `tests/` chỉ có ở máy local và được Git bỏ qua.
-Lệnh test và hướng dẫn kiểm tra bằng trình duyệt bên dưới cần bộ test local.
-
 Client mạng xã hội Fookbase Light, dùng React, TypeScript, React Router, Vite và Tailwind CSS.
 
 ## Chạy và kiểm tra
@@ -14,8 +11,6 @@ npm run lint
 npm run build
 ```
 
-`test:games` chạy các test Node ở `tests/*.test.mjs`, gồm cả feed, tìm kiếm, thông báo và tương tác bài viết. `test:auth` kiểm tra hợp đồng Identity của web, admin và Zola Light.
-
 ## Kết nối API
 
 Development proxy `/api` và `/hubs` tới `http://localhost:5000`. Đặt `VITE_API_PROXY_TARGET` nếu backend dùng origin khác; đặt `VITE_API_BASE_URL` khi frontend và API triển khai riêng.
@@ -25,8 +20,6 @@ Web lưu access token và thông tin người dùng trong local storage; refresh
 ## Cache và phân trang
 
 Saved và Search dùng TanStack Query để quản lý dữ liệu, lỗi và cursor. Cache nằm trong bộ nhớ, riêng cho từng tài khoản, có stale time 30 giây và được xóa khi đổi tài khoản/đăng xuất. Thao tác lưu, bỏ lưu, sửa và xóa bài viết cập nhật hoặc đánh dấu cache Saved cần tải lại. Retry giữ nút điều khiển trên giao diện; request bị hủy khi trang hoặc phiên thay đổi.
-
-Sau khi chạy web, kiểm tra Saved bằng `SAVED_BASE_URL=http://127.0.0.1:5173 node tests/browser/savedQueries.mjs`. Script dùng Playwright/Chromium như các browser check hiện có; có thể đặt `PLAYWRIGHT_MODULE` để dùng bản Playwright đã cài ngoài repository.
 
 ## SEO và Google Search
 
@@ -46,4 +39,4 @@ Sau khi deploy, owner domain cần tự thực hiện trong [Google Search Conso
 
 Tham khảo hướng dẫn chính thức của Google về [khởi động Search Console](https://developers.google.com/search/docs/monitor-debug/search-console-start), [sitemap](https://developers.google.com/search/docs/crawling-indexing/sitemaps/overview) và [yêu cầu Google thu thập lại URL](https://developers.google.com/search/docs/crawling-indexing/ask-google-to-recrawl). Repository không lưu credential Search Console, nên bước xác minh/gửi sitemap cần do owner có quyền tài khoản thực hiện. Các bước này giúp Google phát hiện và hiểu site, nhưng không bảo đảm thứ hạng hoặc xuất hiện ngay trên trang đầu.
 
-Kiểm tra SEO trên bản build production bằng `npm run build`, rồi chạy `npm run preview -- --host 127.0.0.1 --port 5197 --strictPort`. Ở terminal khác, chạy `node tests/browser/seo.mjs` với Playwright/Chromium đã cài; có thể đặt `PLAYWRIGHT_MODULE` để dùng Playwright ngoài repository, `SEO_BASE_URL` nếu đổi cổng và `SEO_SITE_URL` nếu build cho domain khác. Bộ kiểm tra bao gồm domain canonical, HTML trước khi chạy JavaScript, sitemap/robots, giao diện điện thoại khi tắt JavaScript và luồng vào trang đăng nhập/bảng tin. Với static hosting, các route ứng dụng dùng chung HTML entry; chỉ thị `noindex` cho chúng được cập nhật khi JavaScript chạy.
+Kiểm tra SEO trên bản build production bằng `npm run build`, rồi chạy `npm run preview -- --host 127.0.0.1 --port 5197 --strictPort`. Kiểm tra canonical URL, HTML khi tắt JavaScript, sitemap và robots. Với static hosting, các route ứng dụng dùng chung HTML entry; chỉ thị `noindex` cho chúng được cập nhật khi JavaScript chạy.

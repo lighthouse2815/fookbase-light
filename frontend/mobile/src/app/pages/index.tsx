@@ -1,7 +1,8 @@
+import { usePageImage } from '../../features/pages/usePageImage'
 import { useRef, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { Image } from 'expo-image'
-import { useLocalSearchParams } from 'expo-router'
+import { router, useLocalSearchParams } from 'expo-router'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { pagesApi, type Page, type PageInvitation } from '../../api/pages'
 import { useAuth } from '../../auth/AuthProvider'
@@ -17,12 +18,14 @@ const modeLabels: Record<PageMode, string> = {
 
 function PageCard({ page, pending, onToggleFollow }: { page: Page; pending: boolean; onToggleFollow: () => void }) {
   const theme = useTheme()
+  const avatarUrl = usePageImage(page, 'avatar')
+  const coverUrl = usePageImage(page, 'cover')
   return <Card style={pageStyles.pageCard}>
-    {page.coverUrl
-      ? <Image source={{ uri: page.coverUrl }} contentFit="cover" style={pageStyles.cover} />
+    {coverUrl
+      ? <Image source={{ uri: coverUrl }} contentFit="cover" style={pageStyles.cover} />
       : <View style={[pageStyles.cover, { backgroundColor: `${theme.primary}20` }]}><Icon name="people" color={theme.primary} size={34} /></View>}
     <View style={pageStyles.pageBody}>
-      <Avatar label={page.name} uri={page.avatarUrl} size={54} />
+      <Avatar label={page.name} uri={avatarUrl} size={54} />
       <View style={pageStyles.pageCopy}>
         <Label style={pageStyles.pageName} numberOfLines={1}>{page.name}</Label>
         <Text style={{ color: theme.muted, fontSize: 12 }} numberOfLines={1}>{page.category} · {page.followerCount.toLocaleString('vi-VN')} người theo dõi</Text>
@@ -30,6 +33,7 @@ function PageCard({ page, pending, onToggleFollow }: { page: Page; pending: bool
     </View>
     {page.bio && <Text style={[pageStyles.bio, { color: theme.muted }]} numberOfLines={2}>{page.bio}</Text>}
     <View style={styles.row}>
+      <Button title="Xem Trang" secondary onPress={() => router.push(`/pages/${page.id}`)} />
       <Button title={page.isFollowing ? 'Đang theo dõi' : 'Theo dõi'} secondary={page.isFollowing} disabled={pending} onPress={onToggleFollow} />
       {page.viewerRole && <View style={[pageStyles.role, { backgroundColor: `${theme.success}1c` }]}><Text style={{ color: theme.success, fontSize: 12, fontWeight: '800' }}>Bạn là {page.viewerRole}</Text></View>}
     </View>
@@ -87,6 +91,7 @@ function PagesScreenContent() {
   const theme = useTheme()
 
   return <Screen scrollRef={scrollRef}>
+    <Button title="Tạo Trang" onPress={() => router.push('/pages/create')} />
     <View style={pageStyles.hero}><View style={[pageStyles.heroIcon, { backgroundColor: `${theme.primary}1c` }]}><Icon name="people" color={theme.primary} size={28} /></View><View style={{ flex: 1 }}><Label title style={{ fontSize: 26 }}>Trang</Label><Text style={{ color: theme.muted, fontSize: 13 }}>Theo dõi những thương hiệu và cộng đồng bạn yêu thích.</Text></View></View>
     {pendingInvitations.length > 0 && <View style={{ gap: 8 }}><Label style={{ fontWeight: '800' }}>Lời mời quản lý</Label>{pendingInvitations.map(invitation => <InvitationCard key={invitation.id} invitation={invitation} pending={inviteAction.isPending} onAccept={() => inviteAction.mutate(() => pagesApi.acceptInvitation(invitation.id))} onDecline={() => inviteAction.mutate(() => pagesApi.declineInvitation(invitation.id))} />)}</View>}
     <View style={[pageStyles.modeTabs, { backgroundColor: theme.surface2, borderColor: theme.border }]}>{(Object.keys(modeLabels) as PageMode[]).map(value => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: mode === value }} onPress={() => setMode(value)} style={[pageStyles.modeTab, mode === value && { backgroundColor: theme.card }]}><Text style={{ color: mode === value ? theme.primary : theme.muted, fontWeight: '800', fontSize: 12 }}>{modeLabels[value]}</Text></Pressable>)}</View>

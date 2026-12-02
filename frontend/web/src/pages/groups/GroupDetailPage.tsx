@@ -9,6 +9,7 @@ import type { UserProfile } from '../../api/users'
 import { resolveProfileImageUrl } from '../../api/users'
 import { useAuth } from '../../auth/useAuth'
 import PaginationControls from '../../shared/components/PaginationControls'
+import ReportButton from '../../shared/components/ReportButton'
 import AppDialog from '../../shared/components/AppDialog'
 import UserSearchPicker from '../../shared/components/UserSearchPicker'
 import LivePostCard from '../feed/components/LivePostCard'
@@ -333,6 +334,7 @@ export default function GroupDetailPage() {
             ) : (
               <button type="button" disabled={isJoining || requested} onClick={() => void joinOrLeave()} className="rounded-lg border-0 bg-primary px-3.5 py-2 text-sm font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60">{requested ? 'Đã gửi yêu cầu' : isJoining ? 'Đang xử lý…' : group.privacy === 'private' ? 'Xin tham gia' : 'Tham gia nhóm'}</button>
             )}
+            {session && !isOwner && (group.privacy === 'public' || isMember) && <ReportButton key={group.id} targetType="group" targetId={group.id} />}
             {isMember && <div className="relative">
               <button type="button" aria-label="Tùy chọn nhóm" aria-expanded={isHeaderMenuOpen} onClick={() => setIsHeaderMenuOpen((current) => !current)} className="grid h-9 w-9 place-items-center rounded-lg border border-border bg-surface-2 text-lg font-bold text-text transition hover:bg-surface-3">⌄</button>
               {isHeaderMenuOpen && <div className="absolute right-0 top-11 z-20 min-w-48 rounded-xl border border-border bg-surface p-1.5 shadow-2xl">

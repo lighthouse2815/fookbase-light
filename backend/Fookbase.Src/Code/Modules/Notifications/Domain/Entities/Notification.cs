@@ -1,3 +1,4 @@
+using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
 using Fookbase.Api.Modules.Identity.Entities;
 using Fookbase.Api.Modules.Notifications.Domain.Enums;
@@ -9,30 +10,8 @@ namespace Fookbase.Api.Modules.Notifications.Entities;
 [Index(nameof(RecipientUserId), nameof(IsRead), nameof(CreatedAtUtc))]
 [Index(nameof(RecipientUserId), nameof(ActorUserId), nameof(Type), nameof(EntityType), nameof(EntityId))]
 [Index(nameof(LegacyFriendNotificationId), IsUnique = true)]
-public sealed class Notification
+public sealed class Notification : Entity
 {
-    private Notification()
-    {
-    }
-
-    public Notification(
-        Guid id,
-        Guid recipientUserId,
-        Guid? actorUserId,
-        NotificationType type,
-        NotificationEntityType? entityType,
-        Guid? entityId,
-        DateTimeOffset createdAtUtc)
-    {
-        Id = id;
-        RecipientUserId = recipientUserId;
-        ActorUserId = actorUserId;
-        Type = type;
-        EntityType = entityType;
-        EntityId = entityId;
-        CreatedAtUtc = createdAtUtc;
-    }
-
     [Key]
     public Guid Id { get; private set; }
 
@@ -59,6 +38,30 @@ public sealed class Notification
 
     [DeleteBehavior(DeleteBehavior.Restrict)]
     public User? ActorUser { get; private set; }
+
+    private Notification()
+    {
+    }
+
+    public Notification(
+        Guid id,
+        Guid recipientUserId,
+        Guid? actorUserId,
+        NotificationType type,
+        NotificationEntityType? entityType,
+        Guid? entityId,
+        DateTimeOffset createdAtUtc)
+    {
+        Id = id;
+        RecipientUserId = recipientUserId;
+        ActorUserId = actorUserId;
+        Type = type;
+        EntityType = entityType;
+        EntityId = entityId;
+        CreatedAtUtc = createdAtUtc;
+    }
+
+    public override object[] GetKeys() => [Id];
 
     public void Refresh(DateTimeOffset createdAtUtc)
     {

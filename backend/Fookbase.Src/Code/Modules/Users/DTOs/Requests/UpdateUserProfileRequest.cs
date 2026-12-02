@@ -7,8 +7,8 @@ namespace Fookbase.Api.Modules.Users.DTOs.Requests;
 
 public sealed record UpdateUserProfileRequest(
 
-    [TrimmedStringLength(100, MinimumLength = 1,
-        ErrorMessage = "Tên hiển thị phải có từ 1 đến 100 ký tự.")]
+    [TrimmedStringLength(20, MinimumLength = 1,
+        ErrorMessage = "Tên hiển thị phải có từ 1 đến 20 ký tự.")]
     string? DisplayName,
 
     [StringLength(500, ErrorMessage = "Giới thiệu không được vượt quá 500 ký tự.")]

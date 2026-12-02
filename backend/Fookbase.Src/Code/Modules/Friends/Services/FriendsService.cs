@@ -1,8 +1,11 @@
+using Fookbase.Api.Modules.Friends.Mappers;
+using Fookbase.Api.Modules.Friends.Repositories;
 using Fookbase.Api.Modules.Friends.Common;
 using Fookbase.Api.Modules.Friends.Domain.Enums;
 using Fookbase.Api.Modules.Friends.Domain.ValueObjects;
 using Fookbase.Api.Modules.Notifications.Domain.Enums;
 using Fookbase.Api.Modules.Friends.DTOs.Responses;
+using Fookbase.Api.Modules.Users.Common;
 using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Friends.Entities;
 using Fookbase.Api.Modules.Messages.Hubs;
@@ -18,9 +21,11 @@ using Microsoft.AspNetCore.SignalR;
 namespace Fookbase.Api.Modules.Friends.Services;
 
 public sealed class FriendsService(
-    FookbaseDbContext dbContext,
+    FriendsRepository repository,
+    FookbaseUnitOfWork unitOfWork,
     IHubContext<MessagesHub> hubContext,
     NotificationService notificationService,
+    NotificationVisibilityService notificationVisibility,
     IDataProtectionProvider protectionProvider,
     TimeProvider timeProvider)
 {
@@ -216,111 +221,6 @@ public sealed class FriendsService(
         return ApplicationResult.Success();
     }
 
-    public async Task<ApplicationResult<RelationshipStatusResponse>> GetStatusAsync(
-        Guid actorUserId,
-        Guid otherUserId,
-        CancellationToken cancellationToken = default)
-    {
-        if (actorUserId == otherUserId)
-        {
-            return ApplicationResult<RelationshipStatusResponse>.Success(
-                new RelationshipStatusResponse(otherUserId, "self"));
-        }
-
-        return Map(await GetStatusCoreAsync(actorUserId, otherUserId, cancellationToken));
-    }
-
-    public async Task<IReadOnlyDictionary<Guid, RelationshipStatusResponse>> GetStatusesAsync(
-        Guid actorUserId,
-        IReadOnlyCollection<Guid> otherUserIds,
-        CancellationToken cancellationToken = default)
-    {
-        var userIds = otherUserIds.Distinct().ToArray();
-        var statuses = userIds.ToDictionary(
-            userId => userId,
-            userId => new RelationshipStatusResponse(
-                userId,
-                userId == actorUserId ? "self" : "none"));
-        var relationshipUserIds = userIds.Where(userId => userId != actorUserId).ToArray();
-        if (relationshipUserIds.Length == 0)
-        {
-            return statuses;
-        }
-
-        var pendingRequests = await dbContext.FriendRequests.AsNoTracking()
-            .Where(request =>
-                request.Status == FriendRequestStatus.PENDING &&
-                ((request.SenderUserId == actorUserId && relationshipUserIds.Contains(request.ReceiverUserId)) ||
-                 (request.ReceiverUserId == actorUserId && relationshipUserIds.Contains(request.SenderUserId))))
-            .Select(request => new { request.Id, request.SenderUserId, request.ReceiverUserId })
-            .ToListAsync(cancellationToken);
-        foreach (var request in pendingRequests)
-        {
-            var otherUserId = request.SenderUserId == actorUserId
-                ? request.ReceiverUserId
-                : request.SenderUserId;
-            statuses[otherUserId] = new RelationshipStatusResponse(
-                otherUserId,
-                request.SenderUserId == actorUserId ? "request_sent" : "request_received",
-                request.Id);
-        }
-
-        var friendUserIds = await dbContext.Friendships.AsNoTracking()
-            .Where(friendship =>
-                (friendship.User1Id == actorUserId && relationshipUserIds.Contains(friendship.User2Id)) ||
-                (friendship.User2Id == actorUserId && relationshipUserIds.Contains(friendship.User1Id)))
-            .Select(friendship => friendship.User1Id == actorUserId
-                ? friendship.User2Id
-                : friendship.User1Id)
-            .ToListAsync(cancellationToken);
-        foreach (var friendUserId in friendUserIds)
-        {
-            statuses[friendUserId] = new RelationshipStatusResponse(friendUserId, "friends");
-        }
-
-        var blockedUserIds = await dbContext.BlockedUsers.AsNoTracking()
-            .Where(block =>
-                (block.BlockerUserId == actorUserId && relationshipUserIds.Contains(block.BlockedAccountId)) ||
-                (block.BlockedAccountId == actorUserId && relationshipUserIds.Contains(block.BlockerUserId)))
-            .Select(block => block.BlockerUserId == actorUserId
-                ? block.BlockedAccountId
-                : block.BlockerUserId)
-            .ToListAsync(cancellationToken);
-        foreach (var blockedUserId in blockedUserIds)
-        {
-            statuses[blockedUserId] = new RelationshipStatusResponse(blockedUserId, "blocked");
-        }
-
-        return statuses;
-    }
-
-    public async Task<RelationshipAccessSnapshot> GetAccessSnapshotAsync(
-        Guid userId,
-        CancellationToken cancellationToken = default)
-    {
-        var friendUserIds = await dbContext.Friendships.AsNoTracking()
-            .Where(friendship => friendship.User1Id == userId || friendship.User2Id == userId)
-            .Select(friendship => friendship.User1Id == userId
-                ? friendship.User2Id
-                : friendship.User1Id)
-            .ToHashSetAsync(cancellationToken);
-        var blockedUserIds = await dbContext.BlockedUsers.AsNoTracking()
-            .Where(block => block.BlockerUserId == userId || block.BlockedAccountId == userId)
-            .Select(block => block.BlockerUserId == userId
-                ? block.BlockedAccountId
-                : block.BlockerUserId)
-            .ToHashSetAsync(cancellationToken);
-        var followedUserIds = await dbContext.UserFollows.AsNoTracking()
-            .Where(follow => follow.FollowerUserId == userId &&
-                !dbContext.BlockedUsers.Any(block =>
-                    (block.BlockerUserId == userId && block.BlockedAccountId == follow.FollowingUserId) ||
-                    (block.BlockerUserId == follow.FollowingUserId && block.BlockedAccountId == userId)))
-            .Select(follow => follow.FollowingUserId)
-            .ToHashSetAsync(cancellationToken);
-
-        return new RelationshipAccessSnapshot(friendUserIds, blockedUserIds, followedUserIds);
-    }
-
     public async Task<ApplicationResult<MutualFriendsResponse>> GetMutualFriendsAsync(
         Guid actorUserId,
         Guid otherUserId,
@@ -347,7 +247,7 @@ public sealed class FriendsService(
         CancellationToken cancellationToken = default)
     {
         var pair = UserPair.Create(senderUserId, receiverUserId);
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         await AcquirePairLockAsync(pair, cancellationToken);
 
         if (await IsBlockedAsync(senderUserId, receiverUserId, cancellationToken))
@@ -384,7 +284,7 @@ public sealed class FriendsService(
 
         var now = timeProvider.GetUtcNow();
         var request = new FriendRequest(senderUserId, receiverUserId, now);
-        dbContext.FriendRequests.Add(request);
+        await repository.InsertAsync(request, cancellationToken: cancellationToken);
         var generalNotification = await notificationService.QueueAsync(
             receiverUserId,
             senderUserId,
@@ -393,14 +293,14 @@ public sealed class FriendsService(
             request.Id,
             cancellationToken);
 
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         if (generalNotification is not null)
         {
             await PublishNotificationAsync(generalNotification, cancellationToken);
             await notificationService.PublishAsync(generalNotification, cancellationToken);
         }
-        return ApplicationResult<FriendRequestResponse>.Success(ToResponse(request));
+        return ApplicationResult<FriendRequestResponse>.Success(FriendsMapper.ToRequestResponse(request));
     }
 
     private async Task<ApplicationResult<FriendResponse>> AcceptRequestCoreAsync(
@@ -408,19 +308,16 @@ public sealed class FriendsService(
         Guid requestId,
         CancellationToken cancellationToken = default)
     {
-        var snapshot = await dbContext.FriendRequests.AsNoTracking()
-            .SingleOrDefaultAsync(request => request.Id == requestId, cancellationToken);
+        var snapshot = await repository.FindRequestSnapshotAsync(requestId, cancellationToken);
         if (snapshot is null)
         {
             return ApplicationResult<FriendResponse>.Failure(ToApplicationError(FriendsOperationError.REQUEST_NOT_FOUND));
         }
 
         var pair = UserPair.Create(snapshot.User1Id, snapshot.User2Id);
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         await AcquirePairLockAsync(pair, cancellationToken);
-        var request = await dbContext.FriendRequests.SingleAsync(
-            item => item.Id == requestId,
-            cancellationToken);
+        var request = await repository.GetRequestForUpdateAsync(requestId, cancellationToken);
 
         if (actorUserId != request.ReceiverUserId)
         {
@@ -457,8 +354,8 @@ public sealed class FriendsService(
         var now = timeProvider.GetUtcNow();
         request.Accept(actorUserId, now);
         var friendship = new Friendship(pair.UserId1, pair.UserId2, now);
-        dbContext.Friendships.Add(friendship);
-        var follows = await dbContext.UserFollows
+        repository.AddFriendship(friendship);
+        var follows = await repository.QueryUserFollowsForUpdate()
             .Where(follow =>
                 (follow.FollowerUserId == request.SenderUserId && follow.FollowingUserId == request.ReceiverUserId) ||
                 (follow.FollowerUserId == request.ReceiverUserId && follow.FollowingUserId == request.SenderUserId))
@@ -467,7 +364,7 @@ public sealed class FriendsService(
                 follow.FollowerUserId == request.SenderUserId &&
                 follow.FollowingUserId == request.ReceiverUserId))
         {
-            dbContext.UserFollows.Add(new UserFollow(
+            repository.AddUserFollow(new UserFollow(
                 request.SenderUserId,
                 request.ReceiverUserId,
                 now));
@@ -477,7 +374,7 @@ public sealed class FriendsService(
                 follow.FollowerUserId == request.ReceiverUserId &&
                 follow.FollowingUserId == request.SenderUserId))
         {
-            dbContext.UserFollows.Add(new UserFollow(
+            repository.AddUserFollow(new UserFollow(
                 request.ReceiverUserId,
                 request.SenderUserId,
                 now));
@@ -491,7 +388,7 @@ public sealed class FriendsService(
             request.Id,
             cancellationToken);
 
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         if (generalNotification is not null)
         {
@@ -499,7 +396,7 @@ public sealed class FriendsService(
             await notificationService.PublishAsync(generalNotification, cancellationToken);
         }
         return ApplicationResult<FriendResponse>.Success(
-            new FriendResponse(friendship.OtherUserId(actorUserId), friendship.CreatedAtUtc));
+            FriendsMapper.ToFriendResponse(friendship, friendship.OtherUserId(actorUserId)));
     }
 
     private Task<FriendsOperationError> DeclineRequestCoreAsync(
@@ -530,11 +427,9 @@ public sealed class FriendsService(
         CancellationToken cancellationToken = default)
     {
         var pair = UserPair.Create(actorUserId, otherUserId);
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         await AcquirePairLockAsync(pair, cancellationToken);
-        var friendship = await dbContext.Friendships.SingleOrDefaultAsync(
-            item => item.User1Id == pair.UserId1 && item.User2Id == pair.UserId2,
-            cancellationToken);
+        var friendship = await repository.FindFriendshipForUpdateAsync(pair, cancellationToken);
         if (friendship is null)
         {
             await transaction.RollbackAsync(cancellationToken);
@@ -547,8 +442,8 @@ public sealed class FriendsService(
             return FriendsOperationError.FORBIDDEN;
         }
 
-        dbContext.Friendships.Remove(friendship);
-        await dbContext.SaveChangesAsync(cancellationToken);
+        repository.RemoveFriendship(friendship);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return FriendsOperationError.NONE;
     }
@@ -559,16 +454,10 @@ public sealed class FriendsService(
         CancellationToken cancellationToken)
     {
         var pair = UserPair.Create(actorUserId, targetUserId);
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         await AcquirePairLockAsync(pair, cancellationToken);
 
-        var target = await (from user in dbContext.Users.AsNoTracking()
-                            join profile in dbContext.UserProfiles.AsNoTracking()
-                                on user.Id equals profile.UserId into profiles
-                            from profile in profiles.DefaultIfEmpty()
-                            where user.Id == targetUserId
-                            select new { user.IsActive, HasProfile = profile != null })
-            .SingleOrDefaultAsync(cancellationToken);
+        var target = await repository.FindFollowTargetAsync(targetUserId, cancellationToken);
         if (target is null)
         {
             await transaction.RollbackAsync(cancellationToken);
@@ -587,15 +476,13 @@ public sealed class FriendsService(
             return FriendsOperationError.RELATIONSHIP_BLOCKED;
         }
 
-        if (await dbContext.UserFollows.AnyAsync(follow =>
-                follow.FollowerUserId == actorUserId && follow.FollowingUserId == targetUserId,
-                cancellationToken))
+        if (await repository.IsFollowingAsync(actorUserId, targetUserId, cancellationToken))
         {
             await transaction.CommitAsync(cancellationToken);
             return FriendsOperationError.NONE;
         }
 
-        dbContext.UserFollows.Add(new UserFollow(actorUserId, targetUserId, timeProvider.GetUtcNow()));
+        repository.AddUserFollow(new UserFollow(actorUserId, targetUserId, timeProvider.GetUtcNow()));
         Notification? generalNotification = null;
         if (!await FriendshipExistsAsync(pair, cancellationToken))
         {
@@ -608,7 +495,7 @@ public sealed class FriendsService(
                 cancellationToken);
         }
 
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         if (generalNotification is not null)
         {
@@ -624,15 +511,13 @@ public sealed class FriendsService(
         CancellationToken cancellationToken)
     {
         var pair = UserPair.Create(actorUserId, targetUserId);
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         await AcquirePairLockAsync(pair, cancellationToken);
-        var follow = await dbContext.UserFollows.SingleOrDefaultAsync(item =>
-            item.FollowerUserId == actorUserId && item.FollowingUserId == targetUserId,
-            cancellationToken);
+        var follow = await repository.FindFollowForUpdateAsync(actorUserId, targetUserId, cancellationToken);
         if (follow is not null)
         {
-            dbContext.UserFollows.Remove(follow);
-            await dbContext.SaveChangesAsync(cancellationToken);
+            repository.RemoveUserFollow(follow);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
         await transaction.CommitAsync(cancellationToken);
@@ -645,46 +530,34 @@ public sealed class FriendsService(
         CancellationToken cancellationToken = default)
     {
         var pair = UserPair.Create(actorUserId, blockedUserId);
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         await AcquirePairLockAsync(pair, cancellationToken);
 
-        if (await dbContext.BlockedUsers.AnyAsync(
-                block => block.BlockerUserId == actorUserId && block.BlockedAccountId == blockedUserId,
-                cancellationToken))
+        if (await repository.HasBlockFromUserAsync(actorUserId, blockedUserId, cancellationToken))
         {
             await transaction.CommitAsync(cancellationToken);
             return FriendsOperationError.NONE;
         }
 
         var now = timeProvider.GetUtcNow();
-        dbContext.BlockedUsers.Add(new BlockedUser(actorUserId, blockedUserId, now));
+        repository.AddBlockedUser(new BlockedUser(actorUserId, blockedUserId, now));
 
-        var friendship = await dbContext.Friendships.SingleOrDefaultAsync(
-            item => item.User1Id == pair.UserId1 && item.User2Id == pair.UserId2,
-            cancellationToken);
+        var friendship = await repository.FindFriendshipForUpdateAsync(pair, cancellationToken);
         if (friendship is not null)
         {
-            dbContext.Friendships.Remove(friendship);
+            repository.RemoveFriendship(friendship);
         }
 
-        var follows = await dbContext.UserFollows.Where(follow =>
-                (follow.FollowerUserId == actorUserId && follow.FollowingUserId == blockedUserId) ||
-                (follow.FollowerUserId == blockedUserId && follow.FollowingUserId == actorUserId))
-            .ToListAsync(cancellationToken);
-        dbContext.UserFollows.RemoveRange(follows);
+        var follows = await repository.LoadFollowsBetweenUsersAsync(actorUserId, blockedUserId, cancellationToken);
+        repository.RemoveUserFollows(follows);
 
-        var pendingRequests = await dbContext.FriendRequests
-            .Where(request =>
-                request.User1Id == pair.UserId1 &&
-                request.User2Id == pair.UserId2 &&
-                request.Status == FriendRequestStatus.PENDING)
-            .ToListAsync(cancellationToken);
+        var pendingRequests = await repository.LoadPendingRequestsAsync(pair, cancellationToken);
         foreach (var pendingRequest in pendingRequests)
         {
             pendingRequest.CancelBecauseBlocked(now);
         }
 
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return FriendsOperationError.NONE;
     }
@@ -695,15 +568,13 @@ public sealed class FriendsService(
         CancellationToken cancellationToken = default)
     {
         var pair = UserPair.Create(actorUserId, blockedUserId);
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         await AcquirePairLockAsync(pair, cancellationToken);
-        var block = await dbContext.BlockedUsers.SingleOrDefaultAsync(
-            item => item.BlockerUserId == actorUserId && item.BlockedAccountId == blockedUserId,
-            cancellationToken);
+        var block = await repository.FindBlockForUpdateAsync(actorUserId, blockedUserId, cancellationToken);
         if (block is not null)
         {
-            dbContext.BlockedUsers.Remove(block);
-            await dbContext.SaveChangesAsync(cancellationToken);
+            repository.RemoveBlockedUser(block);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
         await transaction.CommitAsync(cancellationToken);
@@ -716,8 +587,7 @@ public sealed class FriendsService(
         int limit,
         CancellationToken cancellationToken = default)
     {
-        var query = dbContext.Friendships.AsNoTracking()
-            .Where(friendship => friendship.User1Id == userId || friendship.User2Id == userId);
+        var query = repository.QueryUserFriendships(userId);
         var total = await query.CountAsync(cancellationToken);
         var items = await query
             .OrderBy(friendship => friendship.User1Id == userId
@@ -751,61 +621,16 @@ public sealed class FriendsService(
             cursorValue, viewerUserId, direction, targetUserId, protectionProvider);
 
         var isFollowers = direction == "followers";
-        var query =
-            from follow in dbContext.UserFollows.AsNoTracking()
-            join profile in dbContext.UserProfiles.AsNoTracking()
-                on (isFollowers ? follow.FollowerUserId : follow.FollowingUserId) equals profile.UserId
-            join user in dbContext.Users.AsNoTracking() on profile.UserId equals user.Id
-            where (isFollowers ? follow.FollowingUserId : follow.FollowerUserId) == targetUserId &&
-                  user.IsActive &&
-                  !dbContext.BlockedUsers.AsNoTracking().Any(block =>
-                      (block.BlockerUserId == viewerUserId && block.BlockedAccountId == profile.UserId) ||
-                      (block.BlockerUserId == profile.UserId && block.BlockedAccountId == viewerUserId))
-            select new
-            {
-                profile.UserId,
-                profile.Username,
-                profile.DisplayName,
-                profile.AvatarUrl,
-                profile.AvatarMediaId,
-                follow.FollowedAtUtc
-            };
-        var total = await query.CountAsync(cancellationToken);
-        if (cursor is not null)
-        {
-            query = query.Where(item =>
-                item.FollowedAtUtc < cursor.FollowedAtUtc ||
-                (item.FollowedAtUtc == cursor.FollowedAtUtc &&
-                 item.UserId.CompareTo(cursor.UserId) < 0));
-        }
-
-        var rows = await query
-            .OrderByDescending(item => item.FollowedAtUtc)
-            .ThenByDescending(item => item.UserId)
-            .Take(limit + 1)
-            .ToListAsync(cancellationToken);
-        var items = rows.Select(item => new FollowListItem(
-            item.UserId,
-            item.Username,
-            item.DisplayName,
-            item.AvatarUrl,
-            item.AvatarMediaId,
-            item.FollowedAtUtc)).ToList();
-        var page = items.Take(limit).ToList();
-        var nextCursor = items.Count > limit
+        var (rows, total) = await repository.LoadFollowPageAsync(
+            viewerUserId, targetUserId, isFollowers, cursor, limit, cancellationToken);
+        var page = rows.Take(limit).ToList();
+        var nextCursor = rows.Count > limit
             ? new FollowCursor(page[^1].FollowedAtUtc, page[^1].UserId)
                 .Encode(viewerUserId, direction, targetUserId, protectionProvider)
             : null;
         return ApplicationResult<CursorPageResponse<UserFollowResponse>>.Success(
             new CursorPageResponse<UserFollowResponse>(
-                page.Select(item => new UserFollowResponse(
-                    item.UserId,
-                    item.Username,
-                    item.DisplayName,
-                    item.AvatarMediaId is null
-                        ? item.AvatarUrl
-                        : $"/api/users/{item.UserId}/avatar",
-                    item.FollowedAtUtc)).ToList(),
+                page.Select(FriendsMapper.ToFollowResponse).ToList(),
                 nextCursor,
                 total));
     }
@@ -840,8 +665,7 @@ public sealed class FriendsService(
         int limit,
         CancellationToken cancellationToken = default)
     {
-        var query = dbContext.BlockedUsers.AsNoTracking()
-            .Where(block => block.BlockerUserId == userId);
+        var query = repository.QueryBlocksByUser(userId);
         var total = await query.CountAsync(cancellationToken);
         var items = await query.OrderByDescending(block => block.CreatedAtUtc)
             .ThenBy(block => block.BlockedAccountId)
@@ -858,7 +682,7 @@ public sealed class FriendsService(
         int limit,
         CancellationToken cancellationToken = default)
     {
-        var query = notificationService.VisibleFriendRequestNotifications(userId).AsNoTracking()
+        var query = notificationVisibility.VisibleFriendRequestNotifications(userId).AsNoTracking()
             .Where(notification => !notification.IsRead);
         var total = await query.CountAsync(cancellationToken);
         var notifications = await query
@@ -868,48 +692,10 @@ public sealed class FriendsService(
             .Take(limit)
             .ToListAsync(cancellationToken);
         return new PagedResponse<FriendNotificationResponse>(
-            notifications.Select(ToResponse).ToList(),
+            notifications.Select(FriendsMapper.ToNotificationResponse).ToList(),
             offset,
             limit,
             total);
-    }
-
-    private async Task<FriendsOperationResult<RelationshipStatusResponse>> GetStatusCoreAsync(
-        Guid userId,
-        Guid otherUserId,
-        CancellationToken cancellationToken = default)
-    {
-        var pair = UserPair.Create(userId, otherUserId);
-        if (await IsBlockedAsync(userId, otherUserId, cancellationToken))
-        {
-            return FriendsOperationResult<RelationshipStatusResponse>.Success(
-                new RelationshipStatusResponse(otherUserId, "blocked"));
-        }
-
-        if (await FriendshipExistsAsync(pair, cancellationToken))
-        {
-            return FriendsOperationResult<RelationshipStatusResponse>.Success(
-                new RelationshipStatusResponse(otherUserId, "friends"));
-        }
-
-        var pendingRequest = await dbContext.FriendRequests.AsNoTracking()
-            .SingleOrDefaultAsync(
-                request =>
-                    request.User1Id == pair.UserId1 &&
-                    request.User2Id == pair.UserId2 &&
-                    request.Status == FriendRequestStatus.PENDING,
-                cancellationToken);
-        if (pendingRequest is null)
-        {
-            return FriendsOperationResult<RelationshipStatusResponse>.Success(
-                new RelationshipStatusResponse(otherUserId, "none"));
-        }
-
-        var status = pendingRequest.SenderUserId == userId
-            ? "request_sent"
-            : "request_received";
-        return FriendsOperationResult<RelationshipStatusResponse>.Success(
-            new RelationshipStatusResponse(otherUserId, status, pendingRequest.Id));
     }
 
     private async Task<FriendsOperationResult<MutualFriendsResponse>> GetMutualFriendsCoreAsync(
@@ -938,19 +724,16 @@ public sealed class FriendsService(
         Action<FriendRequest, DateTimeOffset> change,
         CancellationToken cancellationToken)
     {
-        var snapshot = await dbContext.FriendRequests.AsNoTracking()
-            .SingleOrDefaultAsync(request => request.Id == requestId, cancellationToken);
+        var snapshot = await repository.FindRequestSnapshotAsync(requestId, cancellationToken);
         if (snapshot is null)
         {
             return FriendsOperationError.REQUEST_NOT_FOUND;
         }
 
         var pair = UserPair.Create(snapshot.User1Id, snapshot.User2Id);
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         await AcquirePairLockAsync(pair, cancellationToken);
-        var request = await dbContext.FriendRequests.SingleAsync(
-            item => item.Id == requestId,
-            cancellationToken);
+        var request = await repository.GetRequestForUpdateAsync(requestId, cancellationToken);
         var authorizedUserId = requireReceiver ? request.ReceiverUserId : request.SenderUserId;
         if (actorUserId != authorizedUserId)
         {
@@ -965,7 +748,7 @@ public sealed class FriendsService(
         }
 
         change(request, timeProvider.GetUtcNow());
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return FriendsOperationError.NONE;
     }
@@ -977,12 +760,7 @@ public sealed class FriendsService(
         int limit,
         CancellationToken cancellationToken)
     {
-        var query = dbContext.FriendRequests.AsNoTracking()
-            .Where(request =>
-                request.Status == FriendRequestStatus.PENDING &&
-                (incoming
-                    ? request.ReceiverUserId == userId
-                    : request.SenderUserId == userId));
+        var query = repository.QueryRequestsForUser(incoming, userId);
         var total = await query.CountAsync(cancellationToken);
         var requests = await query.OrderByDescending(request => request.CreatedAtUtc)
             .ThenBy(request => request.Id)
@@ -990,42 +768,26 @@ public sealed class FriendsService(
             .Take(limit)
             .ToListAsync(cancellationToken);
         return new PagedResponse<FriendRequestResponse>(
-            requests.Select(ToResponse).ToList(),
+            requests.Select(FriendsMapper.ToRequestResponse).ToList(),
             offset,
             limit,
             total);
     }
 
     private IQueryable<Guid> FriendIds(Guid userId) =>
-        dbContext.Friendships.AsNoTracking()
-            .Where(friendship => friendship.User1Id == userId || friendship.User2Id == userId)
-            .Select(friendship => friendship.User1Id == userId
-                ? friendship.User2Id
-                : friendship.User1Id);
+        repository.QueryFriendIds(userId);
 
     private Task<bool> IsBlockedAsync(
         Guid firstUserId,
         Guid secondUserId,
         CancellationToken cancellationToken) =>
-        dbContext.BlockedUsers.AnyAsync(
-            block =>
-                (block.BlockerUserId == firstUserId && block.BlockedAccountId == secondUserId) ||
-                (block.BlockerUserId == secondUserId && block.BlockedAccountId == firstUserId),
-            cancellationToken);
+        repository.IsBlockedAsync(firstUserId, secondUserId, cancellationToken);
 
     private Task<bool> FriendshipExistsAsync(UserPair pair, CancellationToken cancellationToken) =>
-        dbContext.Friendships.AnyAsync(
-            friendship =>
-                friendship.User1Id == pair.UserId1 && friendship.User2Id == pair.UserId2,
-            cancellationToken);
+        repository.FriendshipExistsAsync(pair, cancellationToken);
 
     private Task<bool> PendingRequestExistsAsync(UserPair pair, CancellationToken cancellationToken) =>
-        dbContext.FriendRequests.AnyAsync(
-            request =>
-                request.User1Id == pair.UserId1 &&
-                request.User2Id == pair.UserId2 &&
-                request.Status == FriendRequestStatus.PENDING,
-            cancellationToken);
+        repository.PendingRequestExistsAsync(pair, cancellationToken);
 
     private async Task<bool> CanViewRelationshipListAsync(
         Guid viewerUserId,
@@ -1033,20 +795,13 @@ public sealed class FriendsService(
         Func<UserPrivacySettings, RelationshipListVisibility> visibilitySelector,
         CancellationToken cancellationToken)
     {
-        var ownerExists = await (from user in dbContext.Users.AsNoTracking()
-                                 join profile in dbContext.UserProfiles.AsNoTracking() on user.Id equals profile.UserId
-                                 where user.Id == ownerUserId && user.IsActive &&
-                                       !dbContext.BlockedUsers.AsNoTracking().Any(block =>
-                                           (block.BlockerUserId == viewerUserId && block.BlockedAccountId == ownerUserId) ||
-                                           (block.BlockerUserId == ownerUserId && block.BlockedAccountId == viewerUserId))
-                                 select user.Id).AnyAsync(cancellationToken);
+        var ownerExists = await repository.VisibleProfileExistsAsync(ownerUserId, viewerUserId, cancellationToken);
         if (!ownerExists || viewerUserId == ownerUserId)
         {
             return ownerExists;
         }
 
-        var settings = await dbContext.UserPrivacySettings.AsNoTracking()
-            .SingleOrDefaultAsync(item => item.UserId == ownerUserId, cancellationToken);
+        var settings = await repository.FindPrivacySettingsAsync(ownerUserId, cancellationToken);
         return (settings is null ? RelationshipListVisibility.PUBLIC : visibilitySelector(settings)) switch
         {
             RelationshipListVisibility.PUBLIC => true,
@@ -1061,41 +816,16 @@ public sealed class FriendsService(
         Guid receiverUserId,
         CancellationToken cancellationToken)
     {
-        var policy = await dbContext.UserPrivacySettings.AsNoTracking()
-            .Where(settings => settings.UserId == receiverUserId)
-            .Select(settings => (FriendRequestPolicy?)settings.FriendRequestPolicy)
-            .SingleOrDefaultAsync(cancellationToken) ?? FriendRequestPolicy.EVERYONE;
+        var policy = await repository.FindFriendRequestPolicyAsync(receiverUserId, cancellationToken) ?? FriendRequestPolicy.EVERYONE;
         return policy != FriendRequestPolicy.FRIENDS_OF_FRIENDS ||
                await FriendIds(senderUserId).Intersect(FriendIds(receiverUserId)).AnyAsync(cancellationToken);
     }
 
     private Task<int> AcquirePairLockAsync(UserPair pair, CancellationToken cancellationToken) =>
-        dbContext.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtextextended({PairLockKey(pair)}, 0))",
-            cancellationToken);
+        repository.LockRelationshipPairAsync(PairLockKey(pair), cancellationToken);
 
     private static string PairLockKey(UserPair pair) =>
         $"{pair.UserId1:N}:{pair.UserId2:N}";
-
-    private static FriendRequestResponse ToResponse(FriendRequest request) =>
-        new(
-            request.Id,
-            request.SenderUserId,
-            request.ReceiverUserId,
-            request.Status.ToString().ToLowerInvariant(),
-            request.CreatedAtUtc,
-            request.RespondedAtUtc);
-
-    private static FriendNotificationResponse ToResponse(Notification notification) =>
-        new(
-            notification.Id,
-            notification.ActorUserId!.Value,
-            notification.EntityId!.Value,
-            notification.Type == NotificationType.FRIEND_REQUEST_RECEIVED
-                ? "friend_request"
-                : "friend_accepted",
-            notification.CreatedAtUtc,
-            notification.ReadAtUtc);
 
     private async Task PublishNotificationAsync(
         Notification notification,
@@ -1105,7 +835,7 @@ public sealed class FriendsService(
         {
             await hubContext.Clients.User(notification.RecipientUserId.ToString()).SendAsync(
                 "FriendNotificationReceived",
-                ToResponse(notification),
+                FriendsMapper.ToNotificationResponse(notification),
                 cancellationToken);
         }
         catch
@@ -1146,7 +876,7 @@ public sealed class FriendsService(
         FriendsOperationError.FRIENDSHIP_NOT_FOUND => new(
             "friendship_not_found", "The friendship was not found.", ApplicationErrorType.NOT_FOUND),
         FriendsOperationError.FORBIDDEN => new(
-            ErrorCode.Forbidden, "You are not allowed to perform this operation.", ApplicationErrorType.FORBIDDEN),
+            ErrorCode.FORBIDDEN, "You are not allowed to perform this operation.", ApplicationErrorType.FORBIDDEN),
         FriendsOperationError.ALREADY_FRIENDS => new(
             "already_friends", "The users are already friends.", ApplicationErrorType.CONFLICT),
         FriendsOperationError.PENDING_REQUEST_EXISTS => new(
@@ -1195,12 +925,4 @@ public sealed class FriendsService(
         public static FriendsOperationResult<T> Failure(FriendsOperationError error) =>
             new(default, error);
     }
-
-    private sealed record FollowListItem(
-        Guid UserId,
-        string Username,
-        string DisplayName,
-        string? AvatarUrl,
-        Guid? AvatarMediaId,
-        DateTimeOffset FollowedAtUtc);
 }

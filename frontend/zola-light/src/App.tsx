@@ -53,9 +53,12 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
 function Login({ onSession }: { onSession: (session: AuthSession) => void }) {
   const googleQuery = new URLSearchParams(window.location.search)
   const googleCompletionCode = googleQuery.get('provider') === 'google' ? googleQuery.get('code') : null
-  const googleLinkMode = googleQuery.get('mode') === 'link'
+  const googleMode = googleQuery.get('mode')
+  const googleLinkMode = googleMode === 'link'
   const [identifier, setIdentifier] = useState(() => googleLinkMode ? googleQuery.get('email') ?? '' : '')
   const [password, setPassword] = useState('')
+  const [dateOfBirth, setDateOfBirth] = useState('')
+  const [gender, setGender] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [challenge, setChallenge] = useState<string | null>(null)
@@ -63,6 +66,8 @@ function Login({ onSession }: { onSession: (session: AuthSession) => void }) {
   const [googleEnabled, setGoogleEnabled] = useState(false)
   const [googleLink] = useState(() =>
     googleLinkMode && googleCompletionCode ? { code: googleCompletionCode, email: googleQuery.get('email') ?? '' } : null)
+  const [googleRegistrationCode, setGoogleRegistrationCode] = useState(() =>
+    googleMode === 'register' ? googleCompletionCode : null)
   const completedGoogleCodes = useRef(new Set<string>())
   const isEmbeddedBrowser = /\b(Zalo|FBAN|FBAV|Messenger)\b/i.test(navigator.userAgent)
 
@@ -80,7 +85,7 @@ function Login({ onSession }: { onSession: (session: AuthSession) => void }) {
     if (!googleCompletionCode || completedGoogleCodes.current.has(googleCompletionCode)) return
     completedGoogleCodes.current.add(googleCompletionCode)
     window.history.replaceState({}, document.title, window.location.pathname)
-    if (googleLinkMode) return
+    if (googleMode === 'link' || googleMode === 'register') return
 
     let active = true
     void authApi.completeGoogle(googleCompletionCode).then((result) => {
@@ -91,16 +96,19 @@ function Login({ onSession }: { onSession: (session: AuthSession) => void }) {
       if (active) setError(reason instanceof ApiError ? reason.message : 'Không thể hoàn tất đăng nhập Google.')
     })
     return () => { active = false }
-  }, [googleCompletionCode, googleLinkMode, onSession])
+  }, [googleCompletionCode, googleMode, onSession])
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
     setBusy(true)
     setError(null)
     try {
-      const session = googleLink
-        ? await authApi.linkGoogle(googleLink.code, password)
-        : await authApi.login(identifier, password)
+      const session = googleRegistrationCode
+        ? await authApi.completeGoogle(googleRegistrationCode, { dateOfBirth, gender })
+        : googleLink
+          ? await authApi.linkGoogle(googleLink.code, password)
+          : await authApi.login(identifier, password)
+      if (googleRegistrationCode) setGoogleRegistrationCode(null)
       if ('twoFactorRequired' in session) setChallenge(session.challenge)
       else { saveSession(session); onSession(session) }
     } catch (reason) {
@@ -110,11 +118,31 @@ function Login({ onSession }: { onSession: (session: AuthSession) => void }) {
     }
   }
   return <main className="login-shell"><form className="login-card" onSubmit={submit}>
-    <div className="brand-mark">z</div><h1>Zola Light</h1><p>{googleLink ? `Xác nhận mật khẩu Fookbase cho ${googleLink.email}.` : 'Đăng nhập bằng tài khoản Fookbase của bạn.'}</p>
+    <div className="brand-mark">z</div><h1>Zola Light</h1>
+    <p>{googleRegistrationCode ? 'Tạo tài khoản bằng Google' : googleLink ? `Xác nhận mật khẩu Fookbase cho ${googleLink.email}.` : 'Đăng nhập bằng tài khoản Fookbase của bạn.'}</p>
     {error && <p className="alert">{error}</p>}
     {challenge ? <>
       <label>Mã xác thực<input autoFocus autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value)} required /></label>
       <button type="button" className="primary" disabled={busy || !code} onClick={() => { setBusy(true); void authApi.verifyTwoFactor(challenge, code).then((next) => { saveSession(next); onSession(next) }).catch((reason) => setError(reason instanceof ApiError ? reason.message : 'Mã không hợp lệ.')).finally(() => setBusy(false)) }}>Xác minh</button>
+    </> : googleRegistrationCode ? <>
+      <label>Ngày sinh<input type="date" autoComplete="bday" value={dateOfBirth} onChange={(event) => setDateOfBirth(event.target.value)} required /></label>
+      <label>
+        Giới tính
+        <select value={gender} onChange={(event) => setGender(event.target.value)} required>
+          <option value="" disabled>Chọn giới tính</option>
+          <option value="female">Nữ</option>
+          <option value="male">Nam</option>
+          <option value="other">Khác</option>
+          <option value="preferNotToSay">Không muốn tiết lộ</option>
+        </select>
+      </label>
+      <button className="primary" disabled={busy}>{busy ? 'Đang xử lý…' : 'Tạo tài khoản'}</button>
+      <button type="button" className="google-login" disabled={busy} onClick={() => {
+        setGoogleRegistrationCode(null)
+        setDateOfBirth('')
+        setGender('')
+        setError(null)
+      }}>Quay lại đăng nhập</button>
     </> : <>
       <label>Email hoặc số điện thoại<input autoComplete="username" value={identifier} onChange={(event) => setIdentifier(event.target.value)} readOnly={Boolean(googleLink)} required /></label>
       <label>Mật khẩu<input autoComplete="current-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>

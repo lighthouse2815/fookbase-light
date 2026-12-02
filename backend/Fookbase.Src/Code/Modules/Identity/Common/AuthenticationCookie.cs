@@ -1,3 +1,4 @@
+using Fookbase.Api.Modules.Identity.Mappers;
 using Fookbase.Api.Modules.Identity.DTOs.Responses;
 
 namespace Fookbase.Api.Modules.Identity.Common;
@@ -42,11 +43,7 @@ public static class AuthenticationCookie
     {
         Write(context, response);
         return UsesCookieTransport(context.Request)
-            ? new BrowserAuthenticationResponse(
-                response.User,
-                response.AccessToken,
-                response.AccessTokenExpiresAt,
-                response.RefreshTokenExpiresAt)
+            ? IdentityMapper.ToBrowserResponse(response)
             : response;
     }
 

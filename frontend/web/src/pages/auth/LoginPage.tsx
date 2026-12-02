@@ -1,48 +1,33 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Navigate, useSearchParams } from 'react-router-dom'
-import { authApi, type RegistrationChallenge } from '../../api/auth'
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { authApi, type RegistrationChallenge, type RegistrationGender } from '../../api/auth'
 import { ApiError, apiBaseUrl } from '../../api/client'
+import { maximumDisplayNameLength } from '../../api/users'
+import { clearAuthSession } from '../../auth/session'
 import { useAuth } from '../../auth/useAuth'
 import { PreferenceControls, usePreferences } from '../../preferences'
+import { adProposalsPath } from '../../routes/paths'
 import { Mascot } from 'page-mascot'
+import LoginCatEarRibbon from './LoginCatEarRibbon'
+import LoginFightArtwork from './LoginFightArtwork'
+import './loginPage.css'
 
-function LoginArtwork() {
-  return <div className="relative h-[590px] w-full max-w-[560px]">
-    <div className="absolute left-[26%] top-4 h-[430px] w-[290px] overflow-hidden rounded-[2rem] bg-[linear-gradient(145deg,#36b5da_0%,#1978d4_45%,#8ed7f0_100%)] shadow-2xl shadow-[#1877f2]/20">
-      <div className="absolute inset-x-6 top-6 h-1 rounded-full bg-white/70" />
-      <div className="absolute -right-16 bottom-[-20%] h-72 w-72 rounded-full bg-white/30 blur-2xl" />
-      <div className="absolute bottom-12 left-9 h-36 w-52 -rotate-12 rounded-[2rem] border-[10px] border-white/85 bg-[#f2b778] shadow-xl" />
-      <div className="absolute bottom-20 left-[43%] h-32 w-28 rotate-12 rounded-[2rem] bg-[#1b2638] shadow-xl" />
-    </div>
-    <div className="absolute left-[4%] top-32 h-64 w-64 overflow-hidden rounded-[1.6rem] bg-[linear-gradient(145deg,#ffd1b6,#fa8d62)] shadow-xl">
-      <div className="absolute -left-12 top-10 h-52 w-72 rotate-12 rounded-[3rem] bg-[#8fd7ee]" />
-      <div className="absolute bottom-6 left-8 h-24 w-36 rounded-3xl bg-white/65" />
-    </div>
-    <div className="absolute bottom-4 left-[17%] h-[260px] w-[245px] rounded-[1.7rem] bg-white p-4 shadow-2xl">
-      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-sm font-black text-white">★</div>
-      <div className="mt-4 flex h-36 items-center justify-center overflow-hidden rounded-xl bg-[linear-gradient(140deg,#eff6ff,#dbeafe)]">
-        <Mascot
-          directions="/mascots/fox-directions.webp"
-          reactions="/mascots/fox-reactions.webp"
-          size={116}
-          label="Fookbase Fox Mascot"
-        />
-      </div>
-      <div className="mt-4 h-4 w-4/5 rounded-full bg-[#e4e6eb]" />
-      <div className="mt-2 h-3 w-3/5 rounded-full bg-[#e4e6eb]" />
-    </div>
-    <div className="absolute bottom-[-2%] left-[49%] h-40 w-40 rounded-full border-[5px] border-primary bg-[radial-gradient(circle_at_55%_34%,#f5d0c3_0_28%,#934f42_29%_32%,#f8bf9f_33%_66%,#3d2a29_67%)] shadow-xl" />
-    <div className="absolute right-[1%] top-[59%] grid h-20 w-20 place-items-center rounded-full bg-[#f02849] text-4xl text-white shadow-xl">♥</div>
-    <div className="absolute left-[1%] top-[4%] grid h-16 w-16 place-items-center rounded-full bg-[#ffd35c] text-4xl shadow-lg">☺</div>
-  </div>
-}
+const googleReturnPathKey = 'fookbase.googleReturnPath'
 
 export default function LoginPage() {
   const { session, signIn, completeGoogleSignIn, linkGoogleSignIn, completeTwoFactor, signUp, completeRegistration, resendRegistration } = useAuth()
   const { t } = usePreferences()
+  const [isMarqueePaused, setIsMarqueePaused] = useState(false)
+  const marqueeTrack = useRef<HTMLDivElement>(null)
+  const marqueeGroup = useRef<HTMLDivElement>(null)
+  const location = useLocation()
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const googleCompletionCode = searchParams.get('provider') === 'google' ? searchParams.get('code') : null
-  const callbackRequiresGoogleLink = searchParams.get('mode') === 'link'
+  const [returnToAdProposals] = useState(() => location.state?.returnTo === adProposalsPath ||
+    sessionStorage.getItem(googleReturnPathKey) === adProposalsPath)
+  const accountMode = searchParams.get('mode')
+  const googleCallbackNeedsInput = accountMode === 'link' || accountMode === 'register'
   const [isRegistering, setIsRegistering] = useState(false)
   const [email, setEmail] = useState(() => searchParams.get('email') ?? '')
   const [firstName, setFirstName] = useState('')
@@ -50,7 +35,8 @@ export default function LoginPage() {
   const [birthDay, setBirthDay] = useState('')
   const [birthMonth, setBirthMonth] = useState('')
   const [birthYear, setBirthYear] = useState('')
-  const [gender, setGender] = useState<'female' | 'male' | 'other' | 'preferNotToSay'>('preferNotToSay')
+  const [gender, setGender] = useState<RegistrationGender | ''>(() =>
+    googleCompletionCode && accountMode === 'register' ? '' : 'preferNotToSay')
   const [registrationChallenge, setRegistrationChallenge] = useState<RegistrationChallenge | null>(null)
   const [registrationCode, setRegistrationCode] = useState('')
   const [isResettingPhone, setIsResettingPhone] = useState(false)
@@ -66,11 +52,13 @@ export default function LoginPage() {
   const [verificationState, setVerificationState] = useState<'loading' | 'success' | 'error'>('loading')
   const [googleEnabled, setGoogleEnabled] = useState(false)
   const [isCompletingGoogle, setIsCompletingGoogle] = useState(
-    () => Boolean(googleCompletionCode && !callbackRequiresGoogleLink))
+    () => Boolean(googleCompletionCode && !googleCallbackNeedsInput))
   const [googleLinkCompletion, setGoogleLinkCompletion] = useState(() =>
-    callbackRequiresGoogleLink && googleCompletionCode
+    accountMode === 'link' && googleCompletionCode
       ? { code: googleCompletionCode, email: searchParams.get('email') ?? '' }
       : null)
+  const [googleRegistrationCode, setGoogleRegistrationCode] = useState(() =>
+    accountMode === 'register' ? googleCompletionCode : null)
   const completedGoogleCodes = useRef(new Set<string>())
   const submitRef = useRef(false)
   const [now, setNow] = useState(Date.now)
@@ -83,7 +71,18 @@ export default function LoginPage() {
     return () => window.clearInterval(timer)
   }, [registrationChallenge])
 
-  const accountMode = searchParams.get('mode')
+  useEffect(() => {
+    const track = marqueeTrack.current
+    const group = marqueeGroup.current
+    if (!track || !group) return
+
+    const resize = new ResizeObserver(([entry]) => {
+      track.style.setProperty('--login-rail-duration', `${entry.contentRect.width / 80}s`)
+    })
+    resize.observe(group)
+    return () => resize.disconnect()
+  }, [session, accountMode])
+
   const linkedEmail = searchParams.get('email') ?? ''
   const linkedToken = searchParams.get('token') ?? ''
   const isRequestingReset = accountMode === 'forgot'
@@ -95,7 +94,11 @@ export default function LoginPage() {
   const isEmbeddedBrowser = /\b(Zalo|FBAN|FBAV|Messenger)\b/i.test(navigator.userAgent)
 
   useEffect(() => {
-    if (isAccountFlow || isRegistering || isGoogleLinking) return
+    if (session && !isAccountFlow && returnToAdProposals) sessionStorage.removeItem(googleReturnPathKey)
+  }, [session, isAccountFlow, returnToAdProposals])
+
+  useEffect(() => {
+    if (isAccountFlow || isRegistering || isGoogleLinking || googleRegistrationCode) return
 
     let isActive = true
     void authApi.providers()
@@ -109,14 +112,14 @@ export default function LoginPage() {
     return () => {
       isActive = false
     }
-  }, [isAccountFlow, isGoogleLinking, isRegistering])
+  }, [googleRegistrationCode, isAccountFlow, isGoogleLinking, isRegistering])
 
   useEffect(() => {
     if (!googleCompletionCode || completedGoogleCodes.current.has(googleCompletionCode)) return
 
     completedGoogleCodes.current.add(googleCompletionCode)
     window.history.replaceState({}, document.title, window.location.pathname)
-    if (callbackRequiresGoogleLink) return
+    if (googleCallbackNeedsInput) return
 
     let isActive = true
     void completeGoogleSignIn(googleCompletionCode)
@@ -133,7 +136,7 @@ export default function LoginPage() {
     return () => {
       isActive = false
     }
-  }, [callbackRequiresGoogleLink, completeGoogleSignIn, googleCompletionCode, t])
+  }, [completeGoogleSignIn, googleCallbackNeedsInput, googleCompletionCode, t])
 
   useEffect(() => {
     if (!isVerifying) return
@@ -159,7 +162,28 @@ export default function LoginPage() {
     }
   }, [isVerifying, linkedEmail, linkedToken, t])
 
-  if (session && !isAccountFlow) return <Navigate to="/feed" replace />
+  if (session && !isAccountFlow) return <Navigate to={returnToAdProposals ? adProposalsPath : '/feed'} replace />
+
+  const startGoogleSignIn = () => {
+    if (returnToAdProposals) sessionStorage.setItem(googleReturnPathKey, adProposalsPath)
+    else sessionStorage.removeItem(googleReturnPathKey)
+    window.location.assign(`${apiBaseUrl}/api/auth/google/start?client=web`)
+  }
+
+  const finishPasswordReset = (sessionPreserved: boolean) => {
+    if (sessionPreserved) {
+      navigate('/feed', { replace: true })
+      return
+    }
+
+    clearAuthSession()
+    setPassword('')
+    setConfirmPassword('')
+    setPasswordResetCode('')
+    setIsResettingPhone(false)
+    setSearchParams({}, { replace: true })
+    setNotice(t('passwordReset'))
+  }
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -169,20 +193,26 @@ export default function LoginPage() {
     setError(null)
     setNotice(null)
     setIsSubmitting(true)
+    const dateOfBirth = `${birthYear}-${birthMonth.padStart(2, '0')}-${birthDay.padStart(2, '0')}`
 
     try {
       if (twoFactorChallenge) {
         await completeTwoFactor(twoFactorChallenge, twoFactorCode)
+      } else if (googleRegistrationCode) {
+        if (!gender) {
+          setError(t('selectGender'))
+          return
+        }
+        const response = await completeGoogleSignIn(googleRegistrationCode, { dateOfBirth, gender })
+        setGoogleRegistrationCode(null)
+        if ('twoFactorRequired' in response) setTwoFactorChallenge(response.challenge)
       } else if (isGoogleLinking) {
         const response = await linkGoogleSignIn(googleLinkCompletion.code, password)
         if ('twoFactorRequired' in response) setTwoFactorChallenge(response.challenge)
       } else if (isRequestingReset) {
         if (isPhoneResetting) {
           await authApi.resetPassword({ identifier: email, code: passwordResetCode, password, confirmPassword })
-          setNotice(t('passwordReset'))
-          setPassword('')
-          setConfirmPassword('')
-          setPasswordResetCode('')
+          finishPasswordReset(false)
         } else {
           await authApi.requestPasswordReset(email)
           if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
@@ -193,16 +223,19 @@ export default function LoginPage() {
           }
         }
       } else if (isResetting) {
-        await authApi.resetPassword({ identifier: email, token: linkedToken, password, confirmPassword })
-        setNotice(t('passwordReset'))
-        setPassword('')
-        setConfirmPassword('')
+        const result = await authApi.resetPassword({ identifier: email, token: linkedToken, password, confirmPassword })
+        finishPasswordReset(result?.sessionPreserved === true)
       } else if (isRegistering) {
         if (registrationChallenge) {
           await completeRegistration(registrationChallenge.challengeId, registrationCode)
         } else {
-          const dateOfBirth = `${birthYear}-${birthMonth.padStart(2, '0')}-${birthDay.padStart(2, '0')}`
-          setRegistrationChallenge(await signUp({ firstName, lastName, dateOfBirth, gender, contact: email, password }))
+          if (firstName.trim().length + lastName.trim().length + 1 > maximumDisplayNameLength) {
+            setError(t('registrationNameTooLong'))
+            return
+          }
+          setRegistrationChallenge(await signUp({
+            firstName, lastName, dateOfBirth, gender: gender || 'preferNotToSay', contact: email, password,
+          }))
           setNow(Date.now())
           setRegistrationCode('')
         }
@@ -250,6 +283,8 @@ export default function LoginPage() {
     setSearchParams({})
     setIsRegistering(false)
     setGoogleLinkCompletion(null)
+    if (googleRegistrationCode) setGender('preferNotToSay')
+    setGoogleRegistrationCode(null)
     setError(null)
     setNotice(null)
     setPassword('')
@@ -262,56 +297,120 @@ export default function LoginPage() {
     setPasswordResetCode('')
   }
 
-  const fieldClassName = 'w-full rounded-lg border border-border bg-surface px-11 py-3 text-[15px] text-text outline-none transition placeholder:text-text-light focus:border-primary focus:bg-surface focus:ring-4 focus:ring-primary/15'
+  const fieldClassName = 'login-field px-11'
+  const dateOfBirthFields = (isRegistering || googleRegistrationCode) && (
+    <fieldset className="flex flex-col gap-2 text-sm font-semibold text-text">
+      <legend>{t('dateOfBirth')}</legend>
+      <div className="grid grid-cols-3 gap-3">
+        <select required aria-label={t('day')} value={birthDay} onChange={(event) => setBirthDay(event.target.value)} className={fieldClassName.replace('px-11', 'px-4')}>
+          <option value="">{t('day')}</option>
+          {Array.from({ length: 31 }, (_, index) => <option key={index + 1} value={String(index + 1)}>{index + 1}</option>)}
+        </select>
+        <select required aria-label={t('month')} value={birthMonth} onChange={(event) => setBirthMonth(event.target.value)} className={fieldClassName.replace('px-11', 'px-4')}>
+          <option value="">{t('month')}</option>
+          {Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={String(index + 1)}>{index + 1}</option>)}
+        </select>
+        <select required aria-label={t('year')} value={birthYear} onChange={(event) => setBirthYear(event.target.value)} className={fieldClassName.replace('px-11', 'px-4')}>
+          <option value="">{t('year')}</option>
+          {Array.from({ length: 100 }, (_, index) => new Date().getFullYear() - 13 - index).map((year) => <option key={year} value={String(year)}>{year}</option>)}
+        </select>
+      </div>
+    </fieldset>
+  )
+  const genderField = (isRegistering || googleRegistrationCode) && (
+    <label className="flex flex-col gap-2 text-sm font-semibold text-text">
+      {t('gender')}
+      <select required value={gender} onChange={(event) => setGender(event.target.value as RegistrationGender | '')} className={fieldClassName.replace('px-11', 'px-4')}>
+        {googleRegistrationCode && <option value="" disabled>{t('selectGender')}</option>}
+        <option value="female">{t('female')}</option>
+        <option value="male">{t('male')}</option>
+        <option value="other">{t('otherGender')}</option>
+        <option value="preferNotToSay">{t('preferNotToSay')}</option>
+      </select>
+    </label>
+  )
 
   return (
-    <main className="fookbase-login relative flex min-h-screen flex-col overflow-hidden bg-[#f5f6f7] px-4 py-5 sm:px-6 lg:p-0">
-      <PreferenceControls className="absolute right-5 top-5 z-20 sm:right-8 sm:top-8" />
-      <div className="grid flex-1 overflow-hidden border border-[#e4e6eb] bg-white lg:grid-cols-[minmax(230px,0.78fr)_minmax(470px,1.2fr)_minmax(360px,0.78fr)]">
-        <section className="relative hidden min-h-[760px] border-r border-[#e4e6eb] p-9 xl:flex xl:flex-col">
-          <div className="flex items-center gap-3 text-primary"><div className="grid h-12 w-12 place-items-center rounded-full bg-primary text-4xl font-bold text-white">f</div><span className="font-heading text-xl font-extrabold tracking-tight text-[#1c1e21]">Fookbase</span></div>
-          <div className="mt-auto pb-6"><h1 className="font-heading text-4xl font-extrabold leading-[1.08] tracking-tight text-[#1c1e21]">Khám phá<br />những điều<br /><span className="text-primary">bạn yêu<br />thích.</span></h1></div>
-        </section>
-        <section className="relative hidden min-h-[760px] items-center justify-center overflow-hidden border-r border-[#e4e6eb] bg-white px-8 xl:flex"><LoginArtwork /></section>
-        <section className="flex min-h-[620px] items-center justify-center bg-white p-5 sm:p-10 lg:p-12">
-          <form onSubmit={isVerifying ? (event) => event.preventDefault() : submit} className="w-full max-w-md">
-            <div className="mb-9 flex items-center justify-between xl:hidden">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-xl font-extrabold text-white">f</div>
-                <span className="font-heading text-lg font-extrabold tracking-tight text-text">fookbase</span>
+    <main className="fookbase-login">
+      <header className="login-toolbar">
+        <Link to="/" className="login-brand">
+          <span className="login-brand__mark" aria-hidden="true">f</span>
+          <span>Fookbase</span>
+        </Link>
+        <PreferenceControls className="login-toolbar__preferences" />
+      </header>
+      <div className="login-rail" data-paused={isMarqueePaused}>
+        <div className="login-rail__viewport" aria-hidden="true">
+          <div ref={marqueeTrack} className="login-rail__track">
+            {[0, 1].map(copy => (
+              <div ref={copy === 0 ? marqueeGroup : undefined} className="login-rail__group" key={copy}>
+                {[0, 1, 2].map(repeat => (
+                  <span className="login-rail__phrase" key={repeat}>
+                    Fookbase <b>•</b> {t('welcomeBack')} <b>•</b> {t('socialSimplified')} <b>•</b>
+                  </span>
+                ))}
               </div>
-              <span className="text-xs font-semibold text-text-light">{t('socialSimplified')}</span>
-            </div>
-
-            <div className="mb-7">
-              <div className="flex items-center gap-4">
-                <div className="flex shrink-0 items-center justify-center rounded-2xl border border-[#e4e6eb] bg-[#f5f6f7] p-1.5 shadow-sm">
+            ))}
+          </div>
+        </div>
+        <button
+          type="button"
+          className="login-rail__toggle"
+          aria-pressed={isMarqueePaused}
+          aria-label={t('pauseLoginMarquee')}
+          onClick={() => setIsMarqueePaused(paused => !paused)}
+        >
+          <span aria-hidden="true">{isMarqueePaused ? '▶' : 'Ⅱ'}</span>
+        </button>
+      </div>
+      <div className="login-layout">
+        <LoginFightArtwork fallback={
+          <Mascot
+            directions="/mascots/fox-directions.webp"
+            reactions="/mascots/fox-reactions.webp"
+            size={152}
+            label="Fookbase Fox Mascot"
+          />
+        } />
+        <section className="login-form-pane">
+          <form onSubmit={isVerifying ? (event) => event.preventDefault() : submit} className="w-full max-w-lg">
+            <div className="mb-5 sm:mb-6">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="login-eyebrow">{isGoogleLinking || googleRegistrationCode ? t('continueWithGoogle') : isVerifying ? t('emailVerification') : isResetting ? t('resetPassword') : isRequestingReset ? t('accountRecovery') : registrationChallenge ? t('registrationVerification') : isRegistering ? t('joinFookbase') : t('welcomeBack')}</p>
+                  <h1 className="login-heading">{googleRegistrationCode ? t('createAccount') : isGoogleLinking ? t('signInSpaceTitle') : isVerifying ? t('verifyEmailTitle') : isResetting ? t('newPasswordTitle') : isRequestingReset ? t('resetPasswordTitle') : registrationChallenge ? t('registrationVerificationTitle') : isRegistering ? t('createSpaceTitle') : t('signInSpaceTitle')}</h1>
+                </div>
+                <div className="login-mascot">
                   <Mascot
                     directions="/mascots/fox-directions.webp"
                     reactions="/mascots/fox-reactions.webp"
-                    size={64}
+                    size={44}
                     label="Fookbase Mascot"
                   />
                 </div>
-                <div>
-                  <p className="text-sm font-semibold text-primary-light">{isGoogleLinking ? t('continueWithGoogle') : isVerifying ? t('emailVerification') : isResetting ? t('resetPassword') : isRequestingReset ? t('accountRecovery') : registrationChallenge ? t('registrationVerification') : isRegistering ? t('joinFookbase') : t('welcomeBack')}</p>
-                  <h1 className="mt-1 font-heading text-2xl font-extrabold tracking-tight text-text sm:text-3xl">{isGoogleLinking ? t('signInSpaceTitle') : isVerifying ? t('verifyEmailTitle') : isResetting ? t('newPasswordTitle') : isRequestingReset ? t('resetPasswordTitle') : registrationChallenge ? t('registrationVerificationTitle') : isRegistering ? t('createSpaceTitle') : t('signInSpaceTitle')}</h1>
-                </div>
               </div>
-              <p className="mt-3 text-sm leading-6 text-text-muted">{isGoogleLinking ? t('confirmGooglePassword').replace('{email}', googleLinkCompletion.email) : isVerifying ? t('verifyEmailDescription') : isResetting ? t('newPasswordDescription') : isRequestingReset ? t('resetPasswordDescription') : registrationChallenge ? t('registrationVerificationDescription') : isRegistering ? t('createSpaceDescription') : t('signInSpaceDescription')}</p>
+              {!googleRegistrationCode && <p className="mt-2 text-sm leading-6 text-text-muted [overflow-wrap:anywhere]">{isGoogleLinking ? t('confirmGooglePassword').replace('{email}', googleLinkCompletion.email) : isVerifying ? t('verifyEmailDescription') : isResetting ? t('newPasswordDescription') : isRequestingReset ? t('resetPasswordDescription') : registrationChallenge ? t('registrationVerificationDescription') : isRegistering ? t('createSpaceDescription') : t('signInSpaceDescription')}</p>}
             </div>
 
-            {error && <p role="alert" className="mb-5 rounded-xl border border-[#e15f5f]/45 bg-[#e15f5f]/10 px-4 py-3 text-sm leading-5 text-[#ff9b9b]">{error}</p>}
-            {notice && <p role="status" className="mb-5 rounded-xl border border-primary/35 bg-primary/10 px-4 py-3 text-sm leading-5 text-primary-light">{notice}</p>}
+            {error && <p role="alert" className="login-message login-message--error">{error}</p>}
+            {notice && <p role="status" className="login-message">{notice}</p>}
 
             {twoFactorChallenge ? (
-              <div className="flex flex-col gap-5"><label className="flex flex-col gap-2 text-sm font-semibold text-text">{t('verificationCode')}<input required autoFocus disabled={isSubmitting} inputMode="numeric" autoComplete="one-time-code" value={twoFactorCode} onChange={(event) => setTwoFactorCode(event.target.value)} className={fieldClassName} /></label><button type="submit" className="rounded-xl bg-primary px-4 py-3 font-bold text-white disabled:opacity-60" disabled={isSubmitting || !twoFactorCode.trim()}>{t(isSubmitting ? 'pleaseWait' : 'verifyCode')}</button></div>
+              <div className="flex flex-col gap-5"><label className="flex flex-col gap-2 text-sm font-semibold text-text">{t('verificationCode')}<input required autoFocus disabled={isSubmitting} inputMode="numeric" autoComplete="one-time-code" value={twoFactorCode} onChange={(event) => setTwoFactorCode(event.target.value)} className={fieldClassName} /></label><button type="submit" className="login-action login-action--primary" disabled={isSubmitting || !twoFactorCode.trim()}>{t(isSubmitting ? 'pleaseWait' : 'verifyCode')}</button></div>
             ) : isVerifying ? (
-              <div className="rounded-xl border border-border bg-surface-2/60 p-5 text-sm leading-6 text-text-muted">
+              <div className="rounded-sm border border-border bg-surface-2 p-5 text-sm leading-6 text-text-muted">
                 {(!linkedEmail || !linkedToken) && t('invalidVerificationLink')}
                 {linkedEmail && linkedToken && verificationState === 'loading' && t('verifyingEmail')}
                 {verificationState === 'success' && t('emailVerified')}
                 {verificationState === 'error' && t('unableVerifyEmail')}
+              </div>
+            ) : googleRegistrationCode ? (
+              <div className="flex flex-col gap-5">
+                {dateOfBirthFields}
+                {genderField}
+                <button type="submit" disabled={isSubmitting} className="login-action login-action--primary">
+                  {t(isSubmitting ? 'pleaseWait' : 'createAccount')}
+                </button>
               </div>
             ) : registrationChallenge ? (
               <div className="flex flex-col gap-5">
@@ -319,27 +418,27 @@ export default function LoginPage() {
                   {t('verificationCode')}
                   <input required autoFocus disabled={isSubmitting} inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={registrationCode} onChange={(event) => setRegistrationCode(event.target.value.replace(/\D/g, ''))} placeholder="123456" className={fieldClassName} />
                 </label>
-                <button disabled={isSubmitting || registrationExpired || registrationCode.length !== 6} className="rounded-xl bg-primary px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-primary/25 disabled:cursor-not-allowed disabled:opacity-60">
+                <button disabled={isSubmitting || registrationExpired || registrationCode.length !== 6} className="login-action login-action--primary">
                   {isSubmitting ? t('pleaseWait') : t('verifyAndCreateAccount')}
                 </button>
                 {registrationExpired && <p role="status" className="text-sm text-danger">{t('verificationCodeExpired')}</p>}
-                <button type="button" disabled={isSubmitting || resendSeconds > 0} onClick={() => void resendCode()} className="rounded-xl border border-border bg-surface-2/40 px-4 py-3 text-sm font-bold text-text disabled:opacity-60">
+                <button type="button" disabled={isSubmitting || resendSeconds > 0} onClick={() => void resendCode()} className="login-action">
                   {resendSeconds > 0 ? t('resendCodeCountdown').replace('{seconds}', String(resendSeconds)) : t('resendCode')}
                 </button>
-                <button type="button" disabled={isSubmitting} onClick={() => { setRegistrationChallenge(null); setRegistrationCode(''); setError(null); setNotice(null) }} className="text-sm font-semibold text-primary-light hover:text-text">
+                <button type="button" disabled={isSubmitting} onClick={() => { setRegistrationChallenge(null); setRegistrationCode(''); setError(null); setNotice(null) }} className="login-text-action">
                   {t('editRegistrationDetails')}
                 </button>
               </div>
             ) : (
               <>
-                <div className="flex flex-col gap-5">
+                <div className="flex flex-col gap-4 sm:gap-5">
                   {isRegistering && <>
                     <div className="grid grid-cols-2 gap-3">
-                      <label className="flex flex-col gap-2 text-sm font-semibold text-text">{t('lastName')}<input required maxLength={50} autoComplete="family-name" value={lastName} onChange={(event) => setLastName(event.target.value)} className={fieldClassName.replace('px-11', 'px-4')} /></label>
-                      <label className="flex flex-col gap-2 text-sm font-semibold text-text">{t('firstName')}<input required maxLength={50} autoComplete="given-name" value={firstName} onChange={(event) => setFirstName(event.target.value)} className={fieldClassName.replace('px-11', 'px-4')} /></label>
+                      <label className="flex flex-col gap-2 text-sm font-semibold text-text">{t('lastName')}<input required maxLength={maximumDisplayNameLength} autoComplete="family-name" value={lastName} onChange={(event) => setLastName(event.target.value)} className={fieldClassName.replace('px-11', 'px-4')} /></label>
+                      <label className="flex flex-col gap-2 text-sm font-semibold text-text">{t('firstName')}<input required maxLength={maximumDisplayNameLength} autoComplete="given-name" value={firstName} onChange={(event) => setFirstName(event.target.value)} className={fieldClassName.replace('px-11', 'px-4')} /></label>
                     </div>
-                    <fieldset className="flex flex-col gap-2 text-sm font-semibold text-text"><legend>{t('dateOfBirth')}</legend><div className="grid grid-cols-3 gap-3"><select required value={birthDay} onChange={(event) => setBirthDay(event.target.value)} className={fieldClassName.replace('px-11', 'px-4')}><option value="">{t('day')}</option>{Array.from({ length: 31 }, (_, index) => <option key={index + 1} value={String(index + 1)}>{index + 1}</option>)}</select><select required value={birthMonth} onChange={(event) => setBirthMonth(event.target.value)} className={fieldClassName.replace('px-11', 'px-4')}><option value="">{t('month')}</option>{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={String(index + 1)}>{index + 1}</option>)}</select><select required value={birthYear} onChange={(event) => setBirthYear(event.target.value)} className={fieldClassName.replace('px-11', 'px-4')}><option value="">{t('year')}</option>{Array.from({ length: 100 }, (_, index) => new Date().getFullYear() - 13 - index).map((year) => <option key={year} value={String(year)}>{year}</option>)}</select></div></fieldset>
-                    <label className="flex flex-col gap-2 text-sm font-semibold text-text">{t('gender')}<select value={gender} onChange={(event) => setGender(event.target.value as typeof gender)} className={fieldClassName.replace('px-11', 'px-4')}><option value="female">{t('female')}</option><option value="male">{t('male')}</option><option value="other">{t('otherGender')}</option><option value="preferNotToSay">{t('preferNotToSay')}</option></select></label>
+                    {dateOfBirthFields}
+                    {genderField}
                   </>}
 
                   <label className="flex flex-col gap-2 text-sm font-semibold text-text">
@@ -356,7 +455,7 @@ export default function LoginPage() {
                       <span className="relative block">
                         <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-text-light">⌁</span>
                         <input required minLength={isRegistering || isResetting ? 8 : undefined} autoComplete={isRegistering || isResetting ? 'new-password' : 'current-password'} type={isPasswordVisible ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} placeholder={isRegistering || isResetting ? t('passwordAtLeastEight') : t('yourPassword')} className={`${fieldClassName} pr-16`} />
-                        <button type="button" onClick={() => setIsPasswordVisible((current) => !current)} className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg px-2 py-1 text-xs font-bold text-text-muted transition hover:bg-white/5 hover:text-text" aria-label={isPasswordVisible ? t('hidePassword') : t('showPassword')}>{isPasswordVisible ? t('hide') : t('show')}</button>
+                        <button type="button" onClick={() => setIsPasswordVisible((current) => !current)} className="absolute right-1.5 top-1/2 min-h-9 -translate-y-1/2 rounded-sm px-2 text-xs font-bold text-text-muted hover:bg-surface-2 hover:text-text" aria-label={isPasswordVisible ? t('hidePassword') : t('showPassword')}>{isPasswordVisible ? t('hide') : t('show')}</button>
                       </span>
                     </label>
                   )}
@@ -378,32 +477,33 @@ export default function LoginPage() {
 
                 {isRegistering && <p className="mt-4 text-xs leading-5 text-text-light">{t('respectfulUse')}</p>}
 
-                <button disabled={isSubmitting || isCompletingGoogle} className="mt-7 flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-primary/25 transition hover:bg-primary-dark hover:shadow-primary/35 disabled:cursor-not-allowed disabled:opacity-60">
-                  {(isSubmitting || isCompletingGoogle) && <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />}
+                <button disabled={isSubmitting || isCompletingGoogle} className="login-action login-action--primary mt-5">
+                  {(isSubmitting || isCompletingGoogle) && <span className="h-4 w-4 animate-spin rounded-full border-2 border-current/30 border-t-current" />}
                   {isSubmitting || isCompletingGoogle ? t('pleaseWait') : isGoogleLinking ? t('continueWithGoogle') : isPhoneResetting || isResetting ? t('resetPasswordAction') : isRequestingReset ? t('sendResetLink') : isRegistering ? t('createAccount') : t('signIn')}
                 </button>
               </>
             )}
 
-            {twoFactorChallenge || isVerifying || isRequestingReset || isResetting ? (
-              <button type="button" disabled={isSubmitting} onClick={returnToSignIn} className="mt-6 w-full rounded-xl border border-border bg-surface-2/40 px-4 py-3 text-sm font-bold text-text transition hover:border-primary/60 hover:bg-surface-2 disabled:opacity-60">{t('backToSignIn')}</button>
+            {twoFactorChallenge || googleRegistrationCode || isVerifying || isRequestingReset || isResetting ? (
+              <button type="button" disabled={isSubmitting} onClick={returnToSignIn} className="login-action mt-5">{t('backToSignIn')}</button>
             ) : (
               <>
-                {!isRegistering && !isGoogleLinking && <button type="button" disabled={isSubmitting} onClick={() => setSearchParams({ mode: 'forgot' })} className="mt-4 text-sm font-semibold text-primary-light hover:text-text disabled:opacity-60">{t('forgotPassword')}</button>}
+                {!isRegistering && !isGoogleLinking && <button type="button" disabled={isSubmitting} onClick={() => setSearchParams({ mode: 'forgot' })} className="login-text-action mt-3">{t('forgotPassword')}</button>}
                 {!isRegistering && !isGoogleLinking && googleEnabled && <>
-                  <div className="my-6 flex items-center gap-3 text-xs font-medium text-text-light"><span className="h-px flex-1 bg-border" />{t('or')}<span className="h-px flex-1 bg-border" /></div>
-                  {isEmbeddedBrowser ? <p className="rounded-xl border border-border bg-surface-2/60 px-4 py-3 text-sm leading-5 text-text-muted">{t('openExternalBrowserGoogle')}</p> : <button type="button" onClick={() => window.location.assign(`${apiBaseUrl}/api/auth/google/start?client=web`)} className="w-full rounded-xl border border-border bg-white px-4 py-3 text-sm font-bold text-text transition hover:border-primary/60 hover:bg-surface-2"><span className="mr-2 text-base text-[#4285f4]">G</span>{t('continueWithGoogle')}</button>}
+                  <div className="login-divider">{t('or')}</div>
+                  {isEmbeddedBrowser ? <p className="rounded-sm border border-border bg-surface-2 px-4 py-3 text-sm leading-5 text-text-muted">{t('openExternalBrowserGoogle')}</p> : <button type="button" onClick={startGoogleSignIn} className="login-action"><span className="text-base text-[#245bb6]" aria-hidden="true">G</span>{t('continueWithGoogle')}</button>}
                 </>}
-                {!isGoogleLinking && <><div className="my-6 flex items-center gap-3 text-xs font-medium text-text-light"><span className="h-px flex-1 bg-border" />{t('or')}<span className="h-px flex-1 bg-border" /></div>
-                  <button type="button" disabled={isSubmitting} onClick={switchMode} className="w-full rounded-xl border border-border bg-surface-2/40 px-4 py-3 text-sm font-bold text-text transition hover:border-primary/60 hover:bg-surface-2 disabled:opacity-60">
+                {!isGoogleLinking && (
+                  <button type="button" disabled={isSubmitting} onClick={switchMode} className="login-action mt-3">
                     {isRegistering ? t('alreadyHaveAccount') : t('createNewAccount')}
-                  </button></>}
+                  </button>
+                )}
               </>
             )}
           </form>
         </section>
       </div>
-      <footer className="hidden border-t border-[#e4e6eb] bg-white px-8 py-5 text-center text-xs leading-6 text-[#8a8d91] xl:block">Tiếng Việt · English (UK) · Français (France) · 日本語 · Đăng ký · Đăng nhập · Zola Light · Fookbase · Điều khoản · Quyền riêng tư · Cookie</footer>
+      <footer className="login-ribbon-frame" aria-hidden="true"><LoginCatEarRibbon /></footer>
     </main>
   )
 }

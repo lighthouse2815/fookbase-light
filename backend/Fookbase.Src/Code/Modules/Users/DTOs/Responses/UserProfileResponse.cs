@@ -12,7 +12,6 @@ public sealed record UserProfileResponse(
     DateOnly? DateOfBirth,
     string? CurrentCity,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt,
     int FollowerCount,
     int FollowingCount,
     bool? IsFollowing,

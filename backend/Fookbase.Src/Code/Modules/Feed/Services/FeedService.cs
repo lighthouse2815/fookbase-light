@@ -1,3 +1,5 @@
+using Fookbase.Api.Modules.Feed.Mappers;
+using Fookbase.Api.Modules.Feed.Repositories;
 using Fookbase.Api.Modules.Media.Domain.Enums;
 using System.Security.Cryptography;
 using System.Text;
@@ -6,27 +8,30 @@ using Fookbase.Api.Modules.Feed.Config;
 using Fookbase.Api.Modules.Feed.DTOs.Responses;
 using Fookbase.Api.Modules.Friends.Services;
 using Fookbase.Api.Modules.Groups.Services;
-using Fookbase.Api.Modules.Media.Entities;
 using Fookbase.Api.Modules.Pages.Services;
 using Fookbase.Api.Modules.Posts.DTOs.Responses;
 using Fookbase.Api.Modules.Posts.Domain.Enums;
 using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Posts.Services;
 using Fookbase.Api.Modules.Reels.DTOs.Responses;
-using Fookbase.Api.Modules.Reels.Services;
+using Fookbase.Api.Modules.Reels.Repositories;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using PublicProfileHandle = Fookbase.Api.Modules.Users.Common.PublicProfileHandle;
+using UserProfileRoutes = Fookbase.Api.Modules.Users.Common.UserProfileRoutes;
 
 namespace Fookbase.Api.Modules.Feed.Services;
 
 public sealed class FeedService(
-    FookbaseDbContext dbContext,
-    FriendsService friendsService,
+    FeedRepository repository,
+    ReelsRepository reelsRepository,
+    RelationshipQueryService relationshipQueries,
     GroupPostAccessService groupPostAccessService,
     PagePostAccessService pagePostAccessService,
-    PostsService postsService,
+    PostAccessService postAccess,
+    PostResponseLoader postResponses,
     FeedRankingOptions options,
+    FeedRankingService ranking,
     IDataProtectionProvider protectionProvider,
     TimeProvider timeProvider)
 {
@@ -60,20 +65,17 @@ public sealed class FeedService(
             following ? "following" : "home", rankingVersion);
         var session = DecodeCursor(cursorValue, protector);
         // Eligibility is rebuilt for EVERY request, including requests carrying an old cursor.
-        var relationships = await friendsService.GetAccessSnapshotAsync(viewerUserId, cancellationToken);
+        var relationships = await relationshipQueries.GetAccessSnapshotAsync(viewerUserId, cancellationToken);
         var viewer = new PostViewerContext(viewerUserId, relationships.FriendUserIds, relationships.BlockedUserIds);
-        var posts = dbContext.Posts.AsNoTracking().Where(post => post.CreatedAtUtc <= session.AsOfUtc);
+        var posts = repository.QueryPostsAt(session.AsOfUtc);
+        var reelsWithReadyVideo = reelsRepository.QueryPostsWithReadyVideo();
         var profile = PostVisibility.ApplyDirectAccess(posts, viewer)
             .Where(post => post.PostType == PostType.STANDARD ||
-                ReelMediaQuery.ApplyReadyMedia(dbContext.Posts, dbContext).Any(reel => reel.Id == post.Id));
-        var groups = groupPostAccessService.ApplyDirectAccess(posts, viewer)
-            .Where(post => post.PostType == PostType.STANDARD &&
-                dbContext.GroupMembers.Any(member => member.GroupId == post.ContainerId && member.UserId == viewerUserId));
-        var pages = pagePostAccessService.ApplyPublishedAccess(posts)
-            .Where(post => post.PostType == PostType.STANDARD &&
-                dbContext.PageFollowers.Any(follower => follower.PageId == post.ContainerId && follower.UserId == viewerUserId));
+                reelsWithReadyVideo.Any(reel => reel.Id == post.Id));
+        var groups = repository.ApplyGroupMembership(groupPostAccessService.ApplyDirectAccess(posts, viewer), viewerUserId);
+        var pages = repository.ApplyPageFollowing(pagePostAccessService.ApplyPublishedAccess(posts), viewerUserId);
 
-        var organic = new List<Candidate>();
+        var organic = new List<FeedCandidate>();
         await AddWindowAsync(profile.Where(post => post.AuthorUserId == viewerUserId), options.OwnAffinity);
         await AddWindowAsync(profile.Where(post =>
             relationships.FollowedUserIds.Contains(post.AuthorUserId) &&
@@ -84,8 +86,7 @@ public sealed class FeedService(
             post.Privacy == PostPrivacy.PUBLIC), options.FollowedNonFriendProfile);
         await AddWindowAsync(groups, options.GroupAffinity);
         await AddWindowAsync(pages, options.PageAffinity);
-        var shares = dbContext.PostShares.AsNoTracking().Where(share =>
-            share.DeletedAtUtc == null && share.CreatedAtUtc <= session.AsOfUtc);
+        var shares = repository.QuerySharesAt(session.AsOfUtc);
         await AddShareWindowAsync(shares.Where(share =>
             share.DestinationType == PostShareDestinationType.PROFILE &&
             share.DestinationId == viewerUserId), options.OwnAffinity);
@@ -94,26 +95,19 @@ public sealed class FeedService(
             share.SharingUserId != viewerUserId &&
             viewer.FriendUserIds.Contains(share.SharingUserId) &&
             !viewer.BlockedUserIds.Contains(share.SharingUserId)), options.FriendAffinity);
-        await AddShareWindowAsync(shares.Where(share =>
-            share.DestinationType == PostShareDestinationType.GROUP &&
-            dbContext.GroupMembers.Any(member =>
-                member.GroupId == share.DestinationId && member.UserId == viewerUserId)), options.GroupAffinity);
-        await AddShareWindowAsync(shares.Where(share =>
-            share.DestinationType == PostShareDestinationType.PAGE &&
-            dbContext.PageFollowers.Any(follower =>
-                follower.PageId == share.DestinationId && follower.UserId == viewerUserId)), options.PageAffinity);
-        organic = (await RankCandidatesAsync(organic, viewerUserId, session.AsOfUtc, cancellationToken))
+        await AddShareWindowAsync(repository.QueryGroupSharesForMember(shares, viewerUserId), options.GroupAffinity);
+        await AddShareWindowAsync(repository.QueryFollowedPageShares(shares, viewerUserId), options.PageAffinity);
+        organic = (await ranking.RankCandidatesAsync(organic, viewerUserId, session.AsOfUtc, cancellationToken))
             .Where(candidate => session.Organic is null || IsAfterPosition(candidate, session.Organic))
             .ToList();
         organic = organic.OrderByDescending(item => item.Score)
             .ThenByDescending(item => item.CreatedAtUtc).ThenByDescending(item => item.SortId).ToList();
 
-        var suggestions = new List<Candidate>();
+        var suggestions = new List<FeedCandidate>();
         if (!following && (organic.Count > 0 || session.OrganicSinceSuggestion >= options.OrganicItemsPerSuggestion))
         {
             var oldest = session.AsOfUtc.AddDays(-options.SuggestedReelMaxAgeDays);
-            var discoverable = ReelMediaQuery.ApplyReadyMedia(
-                PostVisibility.ApplyDirectAccess(posts, viewer), dbContext)
+            var discoverable = reelsRepository.ApplyReadyMedia(PostVisibility.ApplyDirectAccess(posts, viewer))
                 .Where(post => post.PostType == PostType.REEL && post.Privacy == PostPrivacy.PUBLIC &&
                     post.AuthorUserId != viewerUserId && !relationships.FollowedUserIds.Contains(post.AuthorUserId) &&
                     post.CreatedAtUtc >= oldest);
@@ -125,7 +119,7 @@ public sealed class FeedService(
                     !relationships.FollowedUserIds.Contains(post.AuthorUserId));
             suggestions.AddRange(await LoadWindowAsync(suggestedPosts, options.SuggestedReelAffinity,
                 null, session.AsOfUtc, true, cancellationToken));
-            suggestions = (await RankCandidatesAsync(suggestions, viewerUserId, session.AsOfUtc, cancellationToken))
+            suggestions = (await ranking.RankCandidatesAsync(suggestions, viewerUserId, session.AsOfUtc, cancellationToken))
                 .Where(candidate => session.Suggestion is null || IsAfterPosition(candidate, session.Suggestion))
                 .Where(candidate => candidate.Post.AuthorUserId != session.LastSuggestedCreatorId)
                 .OrderByDescending(candidate => candidate.Score).ThenByDescending(candidate => candidate.CreatedAtUtc)
@@ -134,13 +128,13 @@ public sealed class FeedService(
 
         // Organic score order is stable. Discovery uses its own frontier so quota-deferred
         // reels are not accidentally discarded by the organic keyset. Credit spans pages.
-        var selection = new List<(Candidate Item, FeedCursor Cursor)>();
+        var selection = new List<(FeedCandidate Item, FeedCursor Cursor)>();
         var organicIndex = 0;
         var suggestionIndex = 0;
         var state = session;
         while (selection.Count <= limit)
         {
-            Candidate candidate;
+            FeedCandidate candidate;
             if (!following && state.OrganicSinceSuggestion >= options.OrganicItemsPerSuggestion &&
                 suggestionIndex < suggestions.Count)
             {
@@ -211,7 +205,7 @@ public sealed class FeedService(
         }
     }
 
-    private async Task<List<Candidate>> LoadWindowAsync(
+    private async Task<List<FeedCandidate>> LoadWindowAsync(
         IQueryable<Post> query, int affinity, FeedPosition? position, DateTimeOffset asOfUtc,
         bool suggested, CancellationToken cancellationToken)
     {
@@ -240,7 +234,7 @@ public sealed class FeedService(
         // traverse arbitrarily far beyond the first window without retaining a timeline.
         var posts = await query.OrderByDescending(post => post.CreatedAtUtc).ThenByDescending(post => post.Id)
             .Take(options.CandidateLimitPerSource).ToListAsync(cancellationToken);
-        return posts.Select(post => new Candidate(
+        return posts.Select(post => new FeedCandidate(
             post,
             null,
             post.CreatedAtUtc,
@@ -250,7 +244,7 @@ public sealed class FeedService(
             affinity)).ToList();
     }
 
-    private async Task<List<Candidate>> LoadShareWindowAsync(
+    private async Task<List<FeedCandidate>> LoadShareWindowAsync(
         IQueryable<PostShare> shares,
         int affinity,
         FeedPosition? position,
@@ -259,7 +253,7 @@ public sealed class FeedService(
         CancellationToken cancellationToken)
     {
         var affinityTicks = (long)affinity * options.FreshnessHoursPerPoint * TimeSpan.TicksPerHour;
-        var candidates = new List<Candidate>();
+        var candidates = new List<FeedCandidate>();
         var scanPosition = position;
         while (candidates.Count < options.CandidateLimitPerSource)
         {
@@ -277,14 +271,7 @@ public sealed class FeedService(
                     share.CreatedAtUtc == boundary && share.Id.CompareTo(scanPosition.Id) < 0);
             }
 
-            var rows = await (
-                from share in window
-                join post in dbContext.Posts.AsNoTracking() on share.OriginalPostId equals post.Id
-                where post.DeletedAtUtc == null
-                orderby share.CreatedAtUtc descending, share.Id descending
-                select new { Share = share, Post = post })
-                .Take(options.CandidateLimitPerSource * 2)
-                .ToListAsync(cancellationToken);
+            var rows = await repository.LoadShareWindowAsync(window, options.CandidateLimitPerSource * 2, cancellationToken);
             if (rows.Count == 0)
             {
                 break;
@@ -296,12 +283,12 @@ public sealed class FeedService(
                     affinityTicks - (asOfUtc.Ticks - row.Share.CreatedAtUtc.Ticks),
                     row.Share.CreatedAtUtc,
                     row.Share.Id);
-                if (!await postsService.CanViewPostAsync(row.Post, viewer, cancellationToken))
+                if (!await postAccess.CanViewPostAsync(row.Post, viewer, cancellationToken))
                 {
                     continue;
                 }
 
-                candidates.Add(new Candidate(
+                candidates.Add(new FeedCandidate(
                     row.Post,
                     row.Share,
                     row.Share.CreatedAtUtc,
@@ -323,159 +310,6 @@ public sealed class FeedService(
 
         return candidates;
     }
-
-    // All interaction queries are grouped in PostgreSQL and constrained to candidate authors/sources,
-    // the bounded lookback window, and the cursor snapshot. No per-candidate query is issued here.
-    private async Task<List<Candidate>> RankCandidatesAsync(
-        List<Candidate> candidates,
-        Guid viewerUserId,
-        DateTimeOffset asOfUtc,
-        CancellationToken cancellationToken)
-    {
-        if (candidates.Count == 0)
-        {
-            return candidates;
-        }
-
-        var candidatePostIds = candidates.Select(candidate => candidate.Post.Id).Distinct().ToArray();
-        var creatorIds = candidates.Where(candidate => candidate.Post.ContainerType == PostContainerType.PROFILE)
-            .Select(candidate => candidate.Post.AuthorUserId).Distinct().ToArray();
-        var sourceKeys = candidates.Where(candidate => candidate.Post.ContainerType is PostContainerType.GROUP or PostContainerType.PAGE)
-            .Select(candidate => new SourceKey(candidate.Post.ContainerType, candidate.Post.ContainerId)).Distinct().ToArray();
-        var sourceIds = sourceKeys.Select(key => key.Id).Distinct().ToArray();
-        var lookbackStart = asOfUtc.AddDays(-options.InteractionLookbackDays);
-        var creatorSignals = new Dictionary<Guid, int>();
-        var sourceSignals = new Dictionary<SourceKey, int>();
-
-        var reactions = await (
-            from reaction in dbContext.PostReactions.AsNoTracking()
-            join post in dbContext.Posts.AsNoTracking() on reaction.PostId equals post.Id
-            where reaction.UserId == viewerUserId && reaction.CreatedAtUtc >= lookbackStart && reaction.CreatedAtUtc <= asOfUtc &&
-                  (creatorIds.Contains(post.AuthorUserId) || sourceIds.Contains(post.ContainerId))
-            group reaction by new { post.AuthorUserId, post.ContainerType, post.ContainerId } into grouped
-            select new InteractionAggregate(grouped.Key.AuthorUserId, grouped.Key.ContainerType, grouped.Key.ContainerId, grouped.Count()))
-            .ToListAsync(cancellationToken);
-        AddSignals(reactions, options.ReactionAffinityWeight, creatorSignals, sourceSignals, creatorIds, sourceKeys);
-
-        var comments = await (
-            from comment in dbContext.Comments.AsNoTracking()
-            join post in dbContext.Posts.AsNoTracking() on comment.PostId equals post.Id
-            where comment.AuthorUserId == viewerUserId && comment.DeletedAtUtc == null &&
-                  comment.CreatedAtUtc >= lookbackStart && comment.CreatedAtUtc <= asOfUtc &&
-                  (creatorIds.Contains(post.AuthorUserId) || sourceIds.Contains(post.ContainerId))
-            group comment by new { post.AuthorUserId, post.ContainerType, post.ContainerId } into grouped
-            select new InteractionAggregate(grouped.Key.AuthorUserId, grouped.Key.ContainerType, grouped.Key.ContainerId, grouped.Count()))
-            .ToListAsync(cancellationToken);
-        AddSignals(comments, options.CommentAffinityWeight, creatorSignals, sourceSignals, creatorIds, sourceKeys);
-
-        var saves = await (
-            from save in dbContext.PostSaves.AsNoTracking()
-            join post in dbContext.Posts.AsNoTracking() on save.PostId equals post.Id
-            where save.UserId == viewerUserId && save.SavedAtUtc >= lookbackStart && save.SavedAtUtc <= asOfUtc &&
-                  (creatorIds.Contains(post.AuthorUserId) || sourceIds.Contains(post.ContainerId))
-            group save by new { post.AuthorUserId, post.ContainerType, post.ContainerId } into grouped
-            select new InteractionAggregate(grouped.Key.AuthorUserId, grouped.Key.ContainerType, grouped.Key.ContainerId, grouped.Count()))
-            .ToListAsync(cancellationToken);
-        AddSignals(saves, options.SaveAffinityWeight, creatorSignals, sourceSignals, creatorIds, sourceKeys);
-
-        var shares = await (
-            from share in dbContext.PostShares.AsNoTracking()
-            join post in dbContext.Posts.AsNoTracking() on share.OriginalPostId equals post.Id
-            where share.SharingUserId == viewerUserId && share.DeletedAtUtc == null &&
-                  share.CreatedAtUtc >= lookbackStart && share.CreatedAtUtc <= asOfUtc &&
-                  (creatorIds.Contains(post.AuthorUserId) || sourceIds.Contains(post.ContainerId))
-            group share by new { post.AuthorUserId, post.ContainerType, post.ContainerId } into grouped
-            select new InteractionAggregate(grouped.Key.AuthorUserId, grouped.Key.ContainerType, grouped.Key.ContainerId, grouped.Count()))
-            .ToListAsync(cancellationToken);
-        AddSignals(shares, options.ShareAffinityWeight, creatorSignals, sourceSignals, creatorIds, sourceKeys);
-
-        var sourcePosts = await dbContext.Posts.AsNoTracking()
-            .Where(post => post.AuthorUserId == viewerUserId && post.CreatedAtUtc >= lookbackStart && post.CreatedAtUtc <= asOfUtc &&
-                sourceIds.Contains(post.ContainerId) && (post.ContainerType == PostContainerType.GROUP || post.ContainerType == PostContainerType.PAGE))
-            .GroupBy(post => new { post.ContainerType, post.ContainerId })
-            .Select(group => new SourceAggregate(group.Key.ContainerType, group.Key.ContainerId, group.Count()))
-            .ToListAsync(cancellationToken);
-        foreach (var sourcePost in sourcePosts)
-        {
-            var key = new SourceKey(sourcePost.ContainerType, sourcePost.ContainerId);
-            if (sourceKeys.Contains(key)) Add(sourceSignals, key, sourcePost.Count * options.CommentAffinityWeight);
-        }
-
-        var watches = await (
-            from view in dbContext.ReelViews.AsNoTracking()
-            join post in dbContext.Posts.AsNoTracking() on view.ReelPostId equals post.Id
-            join attachment in dbContext.PostMedia.AsNoTracking() on post.Id equals attachment.PostId
-            join media in dbContext.MediaAssets.AsNoTracking() on attachment.MediaId equals media.Id
-            where view.ViewerUserId == viewerUserId && view.ViewedAtUtc >= lookbackStart && view.ViewedAtUtc <= asOfUtc &&
-                  creatorIds.Contains(post.AuthorUserId) && media.DurationMs != null
-            group new { view, media } by post.AuthorUserId into grouped
-            select new WatchAggregate(
-                grouped.Key,
-                grouped.Count(item => item.view.Completed || item.view.WatchDurationMs * 100 >= item.media.DurationMs!.Value * options.ReelStrongCompletionThreshold),
-                grouped.Count(item => !item.view.Completed && item.view.WatchDurationMs * 100 <= item.media.DurationMs!.Value * 20)))
-            .ToListAsync(cancellationToken);
-        var watchSignals = watches.ToDictionary(
-            watch => watch.AuthorUserId,
-            watch => Math.Clamp(
-                watch.StrongCount * options.ReelCompletionWeight - watch.EarlyExitCount * options.ReelEarlyExitPenalty,
-                -options.ReelWatchAffinityCap,
-                options.ReelWatchAffinityCap));
-
-        var reactionEngagement = await dbContext.PostReactions.AsNoTracking()
-            .Where(reaction => candidatePostIds.Contains(reaction.PostId) && reaction.CreatedAtUtc <= asOfUtc)
-            .GroupBy(reaction => reaction.PostId).Select(group => new PostCount(group.Key, group.Count()))
-            .ToDictionaryAsync(row => row.PostId, row => row.Count, cancellationToken);
-        var commentEngagement = await dbContext.Comments.AsNoTracking()
-            .Where(comment => candidatePostIds.Contains(comment.PostId) && comment.DeletedAtUtc == null && comment.CreatedAtUtc <= asOfUtc)
-            .GroupBy(comment => comment.PostId).Select(group => new PostCount(group.Key, group.Count()))
-            .ToDictionaryAsync(row => row.PostId, row => row.Count, cancellationToken);
-        var shareEngagement = await dbContext.PostShares.AsNoTracking()
-            .Where(share => candidatePostIds.Contains(share.OriginalPostId) && share.DeletedAtUtc == null && share.CreatedAtUtc <= asOfUtc)
-            .GroupBy(share => share.OriginalPostId).Select(group => new PostCount(group.Key, group.Count()))
-            .ToDictionaryAsync(row => row.PostId, row => row.Count, cancellationToken);
-
-        var scoreTicksPerPoint = (long)options.FreshnessHoursPerPoint * TimeSpan.TicksPerHour;
-        return candidates.Select(candidate =>
-        {
-            var post = candidate.Post;
-            var creatorAffinity = post.ContainerType == PostContainerType.PROFILE
-                ? Math.Min(options.CreatorAffinityCap, creatorSignals.GetValueOrDefault(post.AuthorUserId))
-                : 0;
-            var sourceAffinity = post.ContainerType is PostContainerType.GROUP or PostContainerType.PAGE
-                ? Math.Min(options.SourceAffinityCap, sourceSignals.GetValueOrDefault(new SourceKey(post.ContainerType, post.ContainerId)))
-                : 0;
-            var watchAffinity = post.ContainerType == PostContainerType.PROFILE
-                ? watchSignals.GetValueOrDefault(post.AuthorUserId)
-                : 0;
-            var engagement = Math.Min(options.EngagementNormalizationCap, reactionEngagement.GetValueOrDefault(post.Id)) * options.ReactionEngagementWeight +
-                Math.Min(options.EngagementNormalizationCap, commentEngagement.GetValueOrDefault(post.Id)) * options.CommentEngagementWeight +
-                Math.Min(options.EngagementNormalizationCap, shareEngagement.GetValueOrDefault(post.Id)) * options.ShareEngagementWeight;
-            var score = (candidate.BaseAffinity + creatorAffinity + sourceAffinity + watchAffinity) * scoreTicksPerPoint +
-                (long)engagement * options.EngagementMinutesPerPoint * TimeSpan.TicksPerMinute -
-                (asOfUtc.Ticks - candidate.CreatedAtUtc.Ticks);
-            return candidate with { Score = score };
-        }).ToList();
-    }
-
-    private static void AddSignals(
-        IReadOnlyList<InteractionAggregate> aggregates,
-        int weight,
-        Dictionary<Guid, int> creatorSignals,
-        Dictionary<SourceKey, int> sourceSignals,
-        IReadOnlyCollection<Guid> creatorIds,
-        IReadOnlyCollection<SourceKey> sourceKeys)
-    {
-        foreach (var aggregate in aggregates)
-        {
-            var amount = aggregate.Count * weight;
-            if (creatorIds.Contains(aggregate.AuthorUserId)) Add(creatorSignals, aggregate.AuthorUserId, amount);
-            var source = new SourceKey(aggregate.ContainerType, aggregate.ContainerId);
-            if (sourceKeys.Contains(source)) Add(sourceSignals, source, amount);
-        }
-    }
-
-    private static void Add<TKey>(Dictionary<TKey, int> values, TKey key, int amount) where TKey : notnull =>
-        values[key] = values.GetValueOrDefault(key) + amount;
 
     private FeedCursor DecodeCursor(string? value, IDataProtector protector)
     {
@@ -516,17 +350,17 @@ public sealed class FeedService(
         position.CreatedAtUtc <= asOfUtc &&
         position.Score >= -DateTimeOffset.MaxValue.Ticks && position.Score <= DateTimeOffset.MaxValue.Ticks;
 
-    private static FeedPosition Position(Candidate candidate) =>
+    private static FeedPosition Position(FeedCandidate candidate) =>
         new(candidate.Score, candidate.CreatedAtUtc, candidate.SortId);
 
-    private static bool IsAfterPosition(Candidate candidate, FeedPosition position) =>
+    private static bool IsAfterPosition(FeedCandidate candidate, FeedPosition position) =>
         candidate.Score < position.Score ||
         candidate.Score == position.Score &&
         (candidate.CreatedAtUtc < position.CreatedAtUtc ||
          candidate.CreatedAtUtc == position.CreatedAtUtc && candidate.SortId.CompareTo(position.Id) < 0);
 
     private async Task<IReadOnlyList<FeedItemResponse>> BuildItemsAsync(
-        IReadOnlyList<Candidate> candidates, Guid viewerUserId, CancellationToken cancellationToken)
+        IReadOnlyList<FeedCandidate> candidates, Guid viewerUserId, CancellationToken cancellationToken)
     {
         if (candidates.Count == 0)
         {
@@ -534,7 +368,7 @@ public sealed class FeedService(
         }
 
         var posts = candidates.Select(candidate => candidate.Post).DistinctBy(post => post.Id).ToList();
-        var summaries = (await postsService.LoadResponsesAsync(posts, viewerUserId, cancellationToken))
+        var summaries = (await postResponses.LoadResponsesAsync(posts, viewerUserId, cancellationToken))
             .ToDictionary(post => post.Id);
         var postIds = posts.Select(post => post.Id).ToArray();
         var authorIds = candidates
@@ -551,8 +385,8 @@ public sealed class FeedService(
             })
             .Distinct()
             .ToArray();
-        var profiles = await dbContext.UserProfiles.AsNoTracking().Where(profile => authorIds.Contains(profile.UserId))
-            .Select(profile => new { profile.UserId, profile.Username, profile.DisplayName, profile.AvatarUrl, profile.AvatarMediaId })
+        var profiles = await repository.QueryProfiles(authorIds)
+            .Select(profile => new { profile.UserId, Username = profile.User.UserName, profile.DisplayName, profile.AvatarMediaId })
             .ToDictionaryAsync(profile => profile.UserId, cancellationToken);
         var groupIds = candidates.SelectMany(candidate =>
             (candidate.Post.ContainerType == PostContainerType.GROUP
@@ -563,8 +397,7 @@ public sealed class FeedService(
                 : Array.Empty<Guid>()))
             .Distinct()
             .ToArray();
-        var groups = await dbContext.Groups.AsNoTracking()
-            .Where(group => groupIds.Contains(group.Id) && group.DeletedAtUtc == null)
+        var groups = await repository.QueryGroups(groupIds)
             .Select(group => new { group.Id, group.Name, group.Privacy })
             .ToDictionaryAsync(group => group.Id, cancellationToken);
         var destinationPageIds = candidates
@@ -574,17 +407,10 @@ public sealed class FeedService(
             .ToArray();
         var destinationPages = destinationPageIds.Length == 0
             ? new Dictionary<Guid, PageDestinationIdentity>()
-            : await dbContext.Pages.AsNoTracking()
-                .Where(page => destinationPageIds.Contains(page.Id) && page.DeletedAtUtc == null)
+            : await repository.QueryDestinationPages(destinationPageIds)
                 .Select(page => new PageDestinationIdentity(page.Id, page.Username, page.Name, page.AvatarMediaId))
                 .ToDictionaryAsync(page => page.Id, cancellationToken);
-        var media = await (
-            from attachment in dbContext.PostMedia.AsNoTracking()
-            join asset in dbContext.MediaAssets.AsNoTracking() on attachment.MediaId equals asset.Id
-            where postIds.Contains(attachment.PostId) && asset.Status == MediaStatus.READY && asset.DeletedAtUtc == null
-            orderby attachment.PostId, attachment.SortOrder
-            select new { attachment.PostId, Asset = asset })
-            .ToListAsync(cancellationToken);
+        var media = await repository.LoadReadyMediaAsync(postIds, cancellationToken);
         var mediaByPost = media.ToLookup(row => row.PostId, row => row.Asset);
         var results = new List<FeedItemResponse>();
         foreach (var candidate in candidates)
@@ -607,7 +433,7 @@ public sealed class FeedService(
                 var displayName = PublicProfileHandle.From(profile?.DisplayName ?? string.Empty);
                 displayAuthor = new("user", post.AuthorUserId, username,
                     string.IsNullOrWhiteSpace(displayName) ? (string.IsNullOrWhiteSpace(username) ? "Người dùng" : username) : displayName,
-                    profile?.AvatarMediaId is null ? profile?.AvatarUrl : $"/api/users/{post.AuthorUserId}/avatar");
+                    UserProfileRoutes.AvatarUrl(post.AuthorUserId, profile?.AvatarMediaId));
                 if (post.ContainerType == PostContainerType.GROUP)
                 {
                     var group = groups.GetValueOrDefault(post.ContainerId);
@@ -638,8 +464,7 @@ public sealed class FeedService(
             var updatedAtUtc = post.UpdatedAtUtc;
             var contentType = post.PostType == PostType.REEL ? "reel" : "standardPost";
             var containerType = post.ContainerType.ToString().ToLowerInvariant();
-            var author = new FeedAuthorResponse(post.ContainerType == PostContainerType.PAGE ? null : post.AuthorUserId,
-                displayAuthor.Username, displayAuthor.Name, displayAuthor.AvatarUrl);
+            var author = FeedMapper.ToAuthorResponse(displayAuthor, post.ContainerType == PostContainerType.PAGE ? null : post.AuthorUserId);
             FeedShareResponse? shareResponse = null;
             if (candidate.Share is { } share)
             {
@@ -652,9 +477,7 @@ public sealed class FeedService(
                     string.IsNullOrWhiteSpace(actorDisplayName)
                         ? (string.IsNullOrWhiteSpace(actorUsername) ? "Người dùng" : actorUsername)
                         : actorDisplayName,
-                    actorProfile?.AvatarMediaId is null
-                        ? actorProfile?.AvatarUrl
-                        : $"/api/users/{share.SharingUserId}/avatar");
+                    UserProfileRoutes.AvatarUrl(share.SharingUserId, actorProfile?.AvatarMediaId));
                 switch (share.DestinationType)
                 {
                     case PostShareDestinationType.PROFILE:
@@ -685,11 +508,8 @@ public sealed class FeedService(
                         continue;
                 }
 
-                shareResponse = new FeedShareResponse(
-                    share.Id,
-                    post.Id,
-                    share.Caption,
-                    share.CreatedAtUtc,
+                shareResponse = FeedMapper.ToShareResponse(
+                    share,
                     actor,
                     summary.DisplayAuthor ?? new PostDisplayIdentityResponse(
                             "user", post.AuthorUserId,
@@ -699,9 +519,7 @@ public sealed class FeedService(
                                 : PublicProfileHandle.From(profile?.Username ?? string.Empty) is { Length: > 0 } originalUsername
                                     ? originalUsername
                                     : "Người dùng",
-                            profile?.AvatarMediaId is null
-                                ? profile?.AvatarUrl
-                                : $"/api/users/{post.AuthorUserId}/avatar"),
+                            UserProfileRoutes.AvatarUrl(post.AuthorUserId, profile?.AvatarMediaId)),
                     summary);
                 itemId = share.Id;
                 content = share.Caption ?? string.Empty;
@@ -713,11 +531,11 @@ public sealed class FeedService(
                 assets = [];
             }
 
-            results.Add(new FeedItemResponse(itemId, content, summary.Privacy, createdAtUtc, updatedAtUtc,
+            results.Add(FeedMapper.ToItemResponse(summary, itemId, content, createdAtUtc, updatedAtUtc,
                 author,
                 assets.Select(asset => asset.Id).ToList(),
-                assets.Select(asset => new FeedMediaResponse(asset.Id, asset.MediaType.ToString().ToLowerInvariant(), asset.ContentType)).ToList(),
-                summary.CommentCount, summary.ReactionCounts.Values.Sum(), summary.ReactionCounts, summary.ViewerReaction,
+                assets.Select(FeedMapper.ToMediaResponse).ToList(),
+                summary.ReactionCounts.Values.Sum(),
                 contentType, containerType,
                 container, displayAuthor, video, candidate.IsSuggested, summary.Mentions ?? [], shareResponse,
                 candidate.IsSuggested ? "Suggested for you" : null,
@@ -727,21 +545,8 @@ public sealed class FeedService(
         return results;
     }
 
-    private sealed record Candidate(
-        Post Post,
-        PostShare? Share,
-        DateTimeOffset CreatedAtUtc,
-        Guid SortId,
-        long Score,
-        bool IsSuggested,
-        int BaseAffinity = 0);
     private sealed record PageDestinationIdentity(Guid Id, string Username, string Name, Guid? AvatarMediaId);
     private sealed record FeedPosition(long Score, DateTimeOffset CreatedAtUtc, Guid Id);
     private sealed record FeedCursor(int Version, DateTimeOffset AsOfUtc, FeedPosition? Organic,
         FeedPosition? Suggestion, int OrganicSinceSuggestion, Guid? LastSuggestedCreatorId);
-    private sealed record SourceKey(PostContainerType ContainerType, Guid Id);
-    private sealed record InteractionAggregate(Guid AuthorUserId, PostContainerType ContainerType, Guid ContainerId, int Count);
-    private sealed record SourceAggregate(PostContainerType ContainerType, Guid ContainerId, int Count);
-    private sealed record WatchAggregate(Guid AuthorUserId, int StrongCount, int EarlyExitCount);
-    private sealed record PostCount(Guid PostId, int Count);
 }

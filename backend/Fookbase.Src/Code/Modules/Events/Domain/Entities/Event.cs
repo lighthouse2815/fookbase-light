@@ -1,3 +1,4 @@
+using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
 using Fookbase.Api.Modules.Events.Common;
 using Fookbase.Api.Modules.Events.Domain.Enums;
@@ -13,44 +14,10 @@ namespace Fookbase.Api.Modules.Events.Entities;
 [IndexFilter("\"DeletedAtUtc\" IS NULL", nameof(Status), nameof(Privacy), nameof(StartsAtUtc))]
 [Index(nameof(HostType), nameof(HostId), nameof(StartsAtUtc))]
 [IndexFilter("\"DeletedAtUtc\" IS NULL", nameof(HostType), nameof(HostId), nameof(StartsAtUtc))]
-public sealed class Event
+public sealed class Event : Entity
 {
     public const int MaximumNameLength = 160;
     public const int MaximumDescriptionLength = 10_000;
-
-    private Event() { }
-
-    public Event(
-        Guid id,
-        string name,
-        string? description,
-        EventHostType hostType,
-        Guid hostId,
-        Guid createdByUserId,
-        EventPrivacy privacy,
-        EventLocationType locationType,
-        string? locationName,
-        string? address,
-        string? onlineUrl,
-        DateTimeOffset startsAtUtc,
-        DateTimeOffset? endsAtUtc,
-        EventStatus status,
-        DateTimeOffset now)
-    {
-        Id = id;
-        Name = EventNormalization.NormalizeName(name);
-        Description = EventNormalization.NormalizeDescription(description);
-        HostType = hostType;
-        HostId = hostId;
-        CreatedByUserId = createdByUserId;
-        Privacy = privacy;
-        LocationType = locationType;
-        SetLocation(locationName, address, onlineUrl);
-        StartsAtUtc = startsAtUtc.ToUniversalTime();
-        EndsAtUtc = EventNormalization.NormalizeEnd(endsAtUtc, StartsAtUtc);
-        Status = status;
-        CreatedAtUtc = now;
-    }
 
     [Key]
     public Guid Id { get; private set; }
@@ -102,6 +69,42 @@ public sealed class Event
     public ICollection<EventParticipant> Participants { get; private set; } = new List<EventParticipant>();
 
     public ICollection<EventInvitation> Invitations { get; private set; } = new List<EventInvitation>();
+
+    private Event() { }
+
+    public Event(
+        Guid id,
+        string name,
+        string? description,
+        EventHostType hostType,
+        Guid hostId,
+        Guid createdByUserId,
+        EventPrivacy privacy,
+        EventLocationType locationType,
+        string? locationName,
+        string? address,
+        string? onlineUrl,
+        DateTimeOffset startsAtUtc,
+        DateTimeOffset? endsAtUtc,
+        EventStatus status,
+        DateTimeOffset now)
+    {
+        Id = id;
+        Name = EventNormalization.NormalizeName(name);
+        Description = EventNormalization.NormalizeDescription(description);
+        HostType = hostType;
+        HostId = hostId;
+        CreatedByUserId = createdByUserId;
+        Privacy = privacy;
+        LocationType = locationType;
+        SetLocation(locationName, address, onlineUrl);
+        StartsAtUtc = startsAtUtc.ToUniversalTime();
+        EndsAtUtc = EventNormalization.NormalizeEnd(endsAtUtc, StartsAtUtc);
+        Status = status;
+        CreatedAtUtc = now;
+    }
+
+    public override object[] GetKeys() => [Id];
 
     public void Update(
         string name,

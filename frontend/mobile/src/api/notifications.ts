@@ -66,6 +66,10 @@ export const notificationsApi = {
     apiRequest<NotificationCount>('/api/notifications/unread-count'),
   markRead: (notificationId: string) =>
     apiRequest<void>('/api/notifications/' + notificationId + '/read', { method: 'POST' }),
+  registerMessagePush: (token: string, signal: AbortSignal) =>
+    apiRequest<void>('/api/notifications/push-tokens/mobile', { method: 'POST', body: JSON.stringify({ token }), signal }),
+  unregisterMessagePush: (token: string, signal: AbortSignal) =>
+    apiRequest<void>('/api/notifications/push-tokens/mobile', { method: 'DELETE', body: JSON.stringify({ token }), signal }),
   markAllRead: () =>
     apiRequest<void>('/api/notifications/read-all', { method: 'POST' }),
 }

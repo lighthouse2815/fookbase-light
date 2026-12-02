@@ -1,13 +1,24 @@
-using System.ComponentModel.DataAnnotations.Schema;
 using Fookbase.Api.Modules.Media.Entities;
 using Microsoft.EntityFrameworkCore;
+using Volo.Abp.Domain.Entities;
 
 namespace Fookbase.Api.Modules.Posts.Entities;
 
 [PrimaryKey(nameof(PostId), nameof(MediaId))]
 [Index(nameof(PostId), nameof(SortOrder), IsUnique = true)]
-public sealed class PostMedia
+public sealed class PostMedia : Entity
 {
+    public Guid PostId { get; private set; }
+
+    public Post Post { get; private set; } = null!;
+
+    public Guid MediaId { get; private set; }
+
+    [DeleteBehavior(DeleteBehavior.Restrict)]
+    public MediaAsset Media { get; private set; } = null!;
+
+    public int SortOrder { get; private set; }
+
     private PostMedia() { }
 
     public PostMedia(
@@ -20,18 +31,7 @@ public sealed class PostMedia
         SortOrder = sortOrder;
     }
 
-    public Guid PostId { get; private set; }
-
-    [InverseProperty(nameof(Post.MediaItems))]
-    [DeleteBehavior(DeleteBehavior.Cascade)]
-    public Post Post { get; private set; } = null!;
-
-    public Guid MediaId { get; private set; }
-
-    [DeleteBehavior(DeleteBehavior.Restrict)]
-    public MediaAsset Media { get; private set; } = null!;
-
-    public int SortOrder { get; private set; }
+    public override object[] GetKeys() => [PostId, MediaId];
 
     public void ChangeSortOrder(int sortOrder) => SortOrder = sortOrder;
 }

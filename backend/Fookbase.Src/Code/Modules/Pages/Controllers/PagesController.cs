@@ -1,6 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using Fookbase.Api.Modules.Media.Services;
+using Fookbase.Api.Modules.Pages.Common;
 using Fookbase.Api.Modules.Pages.DTOs.Requests;
 using Fookbase.Api.Modules.Pages.Domain.Enums;
 using Fookbase.Api.Modules.Pages.Services;
@@ -13,7 +14,10 @@ namespace Fookbase.Api.Modules.Pages.Controllers;
 
 [ApiController]
 [Route("api/pages")]
-public sealed class PagesController(PagesService service, MediaService mediaService) : ControllerBase
+public sealed class PagesController(
+    PagesService service,
+    PageMembershipService membership,
+    MediaReadService mediaRead) : ControllerBase
 {
     [HttpPost]
     [Authorize]
@@ -85,7 +89,7 @@ public sealed class PagesController(PagesService service, MediaService mediaServ
     public async Task<IActionResult> GetMineAsync(
         CancellationToken cancellationToken,
         [FromQuery] string? cursor = null,
-        [FromQuery] int limit = PagesService.DefaultPageSize) => await ExecuteValueAsync(User,
+        [FromQuery] int limit = PagePagination.DefaultPageSize) => await ExecuteValueAsync(User,
         actorUserId => service.GetMineAsync(actorUserId, cursor, limit, cancellationToken), Ok);
 
     [HttpGet("following")]
@@ -93,7 +97,7 @@ public sealed class PagesController(PagesService service, MediaService mediaServ
     public async Task<IActionResult> GetFollowingAsync(
         CancellationToken cancellationToken,
         [FromQuery] string? cursor = null,
-        [FromQuery] int limit = PagesService.DefaultPageSize) => await ExecuteValueAsync(User,
+        [FromQuery] int limit = PagePagination.DefaultPageSize) => await ExecuteValueAsync(User,
         actorUserId => service.GetFollowingAsync(actorUserId, cursor, limit, cancellationToken), Ok);
 
     [HttpGet("discover")]
@@ -102,7 +106,7 @@ public sealed class PagesController(PagesService service, MediaService mediaServ
         CancellationToken cancellationToken,
         [FromQuery] string? query = null,
         [FromQuery] string? cursor = null,
-        [FromQuery] int limit = PagesService.DefaultPageSize)
+        [FromQuery] int limit = PagePagination.DefaultPageSize)
     {
         var result = await service.DiscoverAsync(query, cursor, limit, ViewerId(User), cancellationToken);
         return result.Succeeded ? Ok(result.Value) : Failure(result.Error!);
@@ -114,8 +118,8 @@ public sealed class PagesController(PagesService service, MediaService mediaServ
         [FromRoute] Guid pageId,
         CancellationToken cancellationToken,
         [FromQuery] string? cursor = null,
-        [FromQuery] int limit = PagesService.DefaultPageSize) => await ExecuteValueAsync(User,
-        actorUserId => service.GetMembersAsync(actorUserId, pageId, cursor, limit, cancellationToken), Ok);
+        [FromQuery] int limit = PagePagination.DefaultPageSize) => await ExecuteValueAsync(User,
+        actorUserId => membership.GetMembersAsync(actorUserId, pageId, cursor, limit, cancellationToken), Ok);
 
     [HttpPost("{pageId:guid}/invitations")]
     [Authorize]
@@ -123,7 +127,7 @@ public sealed class PagesController(PagesService service, MediaService mediaServ
         [FromRoute] Guid pageId,
         [FromBody] CreatePageRoleInvitationRequest request,
         CancellationToken cancellationToken) => await ExecuteValueAsync(User,
-        actorUserId => service.InviteAsync(actorUserId, pageId, request, cancellationToken),
+        actorUserId => membership.InviteAsync(actorUserId, pageId, request, cancellationToken),
         value => Created($"/api/pages/{pageId}/invitations/{value.Id}", value));
 
     [HttpGet("invitations/mine")]
@@ -131,22 +135,22 @@ public sealed class PagesController(PagesService service, MediaService mediaServ
     public async Task<IActionResult> GetMyInvitationsAsync(
         CancellationToken cancellationToken,
         [FromQuery] string? cursor = null,
-        [FromQuery] int limit = PagesService.DefaultPageSize) => await ExecuteValueAsync(User,
-        actorUserId => service.GetMyInvitationsAsync(actorUserId, cursor, limit, cancellationToken), Ok);
+        [FromQuery] int limit = PagePagination.DefaultPageSize) => await ExecuteValueAsync(User,
+        actorUserId => membership.GetMyInvitationsAsync(actorUserId, cursor, limit, cancellationToken), Ok);
 
     [HttpPost("invitations/{inviteId:guid}/accept")]
     [Authorize]
     public async Task<IActionResult> AcceptInvitationAsync(
         [FromRoute] Guid inviteId,
         CancellationToken cancellationToken) => await ExecuteValueAsync(User,
-        actorUserId => service.AcceptInvitationAsync(actorUserId, inviteId, cancellationToken), Ok);
+        actorUserId => membership.AcceptInvitationAsync(actorUserId, inviteId, cancellationToken), Ok);
 
     [HttpPost("invitations/{inviteId:guid}/decline")]
     [Authorize]
     public async Task<IActionResult> DeclineInvitationAsync(
         [FromRoute] Guid inviteId,
         CancellationToken cancellationToken) => await ExecuteValueAsync(User,
-        actorUserId => service.DeclineInvitationAsync(actorUserId, inviteId, cancellationToken), Ok);
+        actorUserId => membership.DeclineInvitationAsync(actorUserId, inviteId, cancellationToken), Ok);
 
     [HttpPatch("{pageId:guid}/members/{userId:guid}/role")]
     [Authorize]
@@ -155,7 +159,7 @@ public sealed class PagesController(PagesService service, MediaService mediaServ
         [FromRoute] Guid userId,
         [FromBody] ChangePageMemberRoleRequest request,
         CancellationToken cancellationToken) => await ExecuteValueAsync(User,
-        actorUserId => service.ChangeMemberRoleAsync(actorUserId, pageId, userId, request, cancellationToken), Ok);
+        actorUserId => membership.ChangeMemberRoleAsync(actorUserId, pageId, userId, request, cancellationToken), Ok);
 
     [HttpDelete("{pageId:guid}/members/{userId:guid}")]
     [Authorize]
@@ -163,7 +167,7 @@ public sealed class PagesController(PagesService service, MediaService mediaServ
         [FromRoute] Guid pageId,
         [FromRoute] Guid userId,
         CancellationToken cancellationToken) => await ExecuteAsync(User,
-        actorUserId => service.RemoveMemberAsync(actorUserId, pageId, userId, cancellationToken));
+        actorUserId => membership.RemoveMemberAsync(actorUserId, pageId, userId, cancellationToken));
 
     [HttpPost("{pageId:guid}/transfer-ownership")]
     [Authorize]
@@ -171,7 +175,7 @@ public sealed class PagesController(PagesService service, MediaService mediaServ
         [FromRoute] Guid pageId,
         [FromBody] TransferPageOwnershipRequest request,
         CancellationToken cancellationToken) => await ExecuteAsync(User,
-        actorUserId => service.TransferOwnershipAsync(actorUserId, pageId, request, cancellationToken));
+        actorUserId => membership.TransferOwnershipAsync(actorUserId, pageId, request, cancellationToken));
 
     [HttpGet("{pageId:guid}/posts")]
     [AllowAnonymous]
@@ -179,7 +183,7 @@ public sealed class PagesController(PagesService service, MediaService mediaServ
         [FromRoute] Guid pageId,
         CancellationToken cancellationToken,
         [FromQuery] string? cursor = null,
-        [FromQuery] int limit = PagesService.DefaultPageSize)
+        [FromQuery] int limit = PagePagination.DefaultPageSize)
     {
         var result = await service.GetPostsAsync(pageId, ViewerId(User), cursor, limit, cancellationToken);
         return result.Succeeded ? Ok(result.Value) : Failure(result.Error!);
@@ -198,20 +202,23 @@ public sealed class PagesController(PagesService service, MediaService mediaServ
     [AllowAnonymous]
     public async Task<IActionResult> GetAvatarAsync(
         [FromRoute] Guid pageId,
-        CancellationToken cancellationToken) => await GetMediaAsync(pageId, PageMediaSlot.AVATAR, cancellationToken);
+        CancellationToken cancellationToken,
+        [FromQuery] bool redirect = true) => await GetMediaAsync(pageId, PageMediaSlot.AVATAR, redirect, cancellationToken);
 
     [HttpGet("{pageId:guid}/cover")]
     [AllowAnonymous]
     public async Task<IActionResult> GetCoverAsync(
         [FromRoute] Guid pageId,
-        CancellationToken cancellationToken) => await GetMediaAsync(pageId, PageMediaSlot.COVER, cancellationToken);
+        CancellationToken cancellationToken,
+        [FromQuery] bool redirect = true) => await GetMediaAsync(pageId, PageMediaSlot.COVER, redirect, cancellationToken);
 
-    private async Task<IActionResult> GetMediaAsync(Guid pageId, PageMediaSlot slot, CancellationToken cancellationToken)
+    private async Task<IActionResult> GetMediaAsync(Guid pageId, PageMediaSlot slot, bool redirect, CancellationToken cancellationToken)
     {
         var mediaId = await service.GetMediaIdAsync(pageId, slot, ViewerId(User), cancellationToken);
         if (!mediaId.Succeeded) return Failure(mediaId.Error!);
-        var readUrl = await mediaService.CreateReadUrlAsync(mediaId.Value!, cancellationToken);
-        return readUrl.Succeeded ? Redirect(readUrl.Value!.Url) : NotFound();
+        var readUrl = await mediaRead.CreateReadUrlAsync(mediaId.Value!, cancellationToken);
+        if (!readUrl.Succeeded) return NotFound();
+        return redirect ? Redirect(readUrl.Value!.Url) : Ok(readUrl.Value);
     }
 
     private async Task<IActionResult> ExecuteAsync(ClaimsPrincipal principal, Func<Guid, Task<ApplicationResult>> command)

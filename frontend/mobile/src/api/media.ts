@@ -23,8 +23,8 @@ export interface MediaAsset {
   processedAtUtc: string | null
 }
 export interface PickedMedia { uri: string; name: string; mimeType: string; sizeBytes: number }
-export async function pickMedia(): Promise<PickedMedia | null> {
-  const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], quality: 1 });
+export async function pickMedia(mediaTypes: ImagePicker.MediaType[] = ['images', 'videos']): Promise<PickedMedia | null> {
+  const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes, quality: 1 });
   if (result.canceled) return null;
   const asset = result.assets[0]; const file = new File(asset.uri);
   const mimeType = asset.mimeType || file.type;

@@ -1,3 +1,6 @@
+using Fookbase.Api.Modules.Users.Domain.Enums;
+using Fookbase.Api.Shared.Common;
+
 namespace Fookbase.Api.Modules.Identity.Common;
 
 internal static class IdentityInputValidator
@@ -35,4 +38,10 @@ internal static class IdentityInputValidator
 
     public static bool IsValidSha256Hex(string? value) =>
         !string.IsNullOrWhiteSpace(value) && value.Length == 64 && value.All(Uri.IsHexDigit);
+
+    public static bool IsOldEnoughToRegister(DateOnly dateOfBirth, DateTimeOffset now) =>
+        dateOfBirth <= DateOnly.FromDateTime(now.UtcDateTime).AddYears(-IdentityModuleConstants.Challenges.MinimumRegistrationAge);
+
+    public static bool TryParseGender(string? value, out Gender gender) =>
+        EnumText.TryParse(value, true, out gender) && Enum.IsDefined(gender);
 }

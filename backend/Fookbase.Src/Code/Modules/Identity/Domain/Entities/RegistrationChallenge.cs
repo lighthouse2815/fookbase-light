@@ -1,3 +1,4 @@
+using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Identity.Domain.Enums;
@@ -7,8 +8,45 @@ using Microsoft.EntityFrameworkCore;
 namespace Fookbase.Api.Modules.Identity.Entities;
 
 [Index(nameof(Contact), IsUnique = true)]
-public sealed class RegistrationChallenge
+public sealed class RegistrationChallenge : Entity
 {
+    public Guid Id { get; private set; }
+
+    public ContactKind ContactKind { get; private set; }
+
+    [MaxLength(256)]
+    public string Contact { get; private set; } = string.Empty;
+
+    [MaxLength(64)]
+    public string CodeHash { get; private set; } = string.Empty;
+
+    [MaxLength(512)]
+    public string PasswordHash { get; private set; } = string.Empty;
+
+    [MaxLength(50)]
+    public string FirstName { get; private set; } = string.Empty;
+
+    [MaxLength(50)]
+    public string LastName { get; private set; } = string.Empty;
+
+    public DateOnly DateOfBirth { get; private set; }
+
+    public Gender Gender { get; private set; }
+
+    public int SendCount { get; private set; }
+
+    public int FailedAttemptCount { get; private set; }
+
+    public DateTimeOffset CreatedAtUtc { get; private set; }
+
+    public DateTimeOffset ExpiresAtUtc { get; private set; }
+
+    public DateTimeOffset NextResendAllowedAtUtc { get; private set; }
+
+    public DateTimeOffset SendLimitWindowStartedAtUtc { get; private set; }
+
+    public DateTimeOffset? ConsumedAtUtc { get; private set; }
+
     private RegistrationChallenge() { }
 
     public RegistrationChallenge(
@@ -47,42 +85,7 @@ public sealed class RegistrationChallenge
         SendCount = 1;
     }
 
-    public Guid Id { get; private set; }
-
-    public ContactKind ContactKind { get; private set; }
-
-    [MaxLength(256)]
-    public string Contact { get; private set; } = string.Empty;
-
-    [MaxLength(64)]
-    public string CodeHash { get; private set; } = string.Empty;
-
-    [MaxLength(512)]
-    public string PasswordHash { get; private set; } = string.Empty;
-
-    [MaxLength(50)]
-    public string FirstName { get; private set; } = string.Empty;
-
-    [MaxLength(50)]
-    public string LastName { get; private set; } = string.Empty;
-
-    public DateOnly DateOfBirth { get; private set; }
-
-    public Gender Gender { get; private set; }
-
-    public int SendCount { get; private set; }
-
-    public int FailedAttemptCount { get; private set; }
-
-    public DateTimeOffset CreatedAtUtc { get; private set; }
-
-    public DateTimeOffset ExpiresAtUtc { get; private set; }
-
-    public DateTimeOffset NextResendAllowedAtUtc { get; private set; }
-
-    public DateTimeOffset SendLimitWindowStartedAtUtc { get; private set; }
-
-    public DateTimeOffset? ConsumedAtUtc { get; private set; }
+    public override object[] GetKeys() => [Id];
 
     public bool IsUsableAt(DateTimeOffset now) =>
         ConsumedAtUtc is null && FailedAttemptCount < IdentityModuleConstants.Challenges.MaximumFailedAttempts && ExpiresAtUtc > now;

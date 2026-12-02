@@ -1,3 +1,5 @@
+using Fookbase.Api.Modules.Media.Mappers;
+using Fookbase.Api.Modules.Media.Repositories;
 using Fookbase.Api.Modules.Media.Common;
 using Fookbase.Api.Modules.Media.Domain.Enums;
 using Fookbase.Api.Modules.Media.Abstractions;
@@ -6,12 +8,15 @@ using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Media.DTOs.Requests;
 using Fookbase.Api.Modules.Media.DTOs.Responses;
 using Fookbase.Api.Modules.Media.Entities;
+using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.EntityFrameworkCore;
+using static Fookbase.Api.Modules.Media.Common.MediaAccess;
 
 namespace Fookbase.Api.Modules.Media.Services;
 
 public sealed class MediaService(
-    FookbaseDbContext dbContext,
+    MediaRepository repository,
+    FookbaseUnitOfWork unitOfWork,
     IObjectStorage objectStorage,
     MediaOptions options,
     TimeProvider timeProvider)
@@ -32,13 +37,13 @@ public sealed class MediaService(
         var asset = new MediaAsset(
             id, ownerUserId, format.MediaType, objectKey, fileName, contentType,
             request.SizeBytes, now, expiresAt);
-        dbContext.MediaAssets.Add(asset);
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await repository.InsertAsync(asset, cancellationToken: cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var uploadIntent = await objectStorage.CreateDirectUploadIntentAsync(
             objectKey, format.MediaType, TimeSpan.FromMinutes(options.UploadUrlExpiryMinutes), cancellationToken);
         return ApplicationResult<UploadIntentResponse>.Success(
-            new UploadIntentResponse(id, uploadIntent.UploadUrl, "POST", uploadIntent.UploadParameters, expiresAt));
+            MediaMapper.ToUploadIntentResponse(uploadIntent, id, "POST", expiresAt));
     }
 
     public async Task<ApplicationResult<MediaResponse>> CompleteAsync(
@@ -46,9 +51,7 @@ public sealed class MediaService(
         Guid mediaId,
         CancellationToken cancellationToken = default)
     {
-        var asset = await dbContext.MediaAssets.SingleOrDefaultAsync(
-            item => item.Id == mediaId,
-            cancellationToken);
+        var asset = await repository.FindAssetForUpdateAsync(mediaId, cancellationToken);
         var accessError = CheckOwner(asset, ownerUserId);
         if (accessError is not null)
         {
@@ -57,12 +60,12 @@ public sealed class MediaService(
 
         if (asset!.Status == MediaStatus.READY)
         {
-            return ApplicationResult<MediaResponse>.Success(ToResponse(asset));
+            return ApplicationResult<MediaResponse>.Success(MediaMapper.ToMediaResponse(asset));
         }
 
         if (asset.Status == MediaStatus.PROCESSING)
         {
-            return ApplicationResult<MediaResponse>.Success(ToResponse(asset));
+            return ApplicationResult<MediaResponse>.Success(MediaMapper.ToMediaResponse(asset));
         }
 
         if (asset.Status != MediaStatus.PENDING_UPLOAD)
@@ -114,10 +117,10 @@ public sealed class MediaService(
         else
         {
             asset.MarkProcessing(storedObject.SizeBytes, now);
-            dbContext.MediaProcessingJobs.Add(new MediaProcessingJob(Guid.NewGuid(), asset.Id, now));
+            repository.AddMediaProcessingJob(new MediaProcessingJob(Guid.NewGuid(), asset.Id, now));
         }
-        await dbContext.SaveChangesAsync(cancellationToken);
-        return ApplicationResult<MediaResponse>.Success(ToResponse(asset));
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return ApplicationResult<MediaResponse>.Success(MediaMapper.ToMediaResponse(asset));
     }
 
     public async Task<ApplicationResult<MediaResponse>> GetMetadataAsync(
@@ -125,89 +128,11 @@ public sealed class MediaService(
         Guid mediaId,
         CancellationToken cancellationToken = default)
     {
-        var asset = await dbContext.MediaAssets.AsNoTracking().SingleOrDefaultAsync(
-            item => item.Id == mediaId,
-            cancellationToken);
+        var asset = await repository.FindAssetAsync(mediaId, cancellationToken);
         var accessError = CheckOwner(asset, ownerUserId);
         return accessError is null
-            ? ApplicationResult<MediaResponse>.Success(ToResponse(asset!))
+            ? ApplicationResult<MediaResponse>.Success(MediaMapper.ToMediaResponse(asset!))
             : ApplicationResult<MediaResponse>.Failure(accessError);
-    }
-
-    public async Task<ApplicationResult<MediaReadUrlResponse>> CreateReadUrlAsync(
-        Guid mediaId,
-        CancellationToken cancellationToken = default)
-    {
-        var asset = await dbContext.MediaAssets.AsNoTracking().SingleOrDefaultAsync(
-            item => item.Id == mediaId,
-            cancellationToken);
-        if (asset is null || asset.Status != MediaStatus.READY || asset.DeletedAtUtc is not null)
-        {
-            return ApplicationResult<MediaReadUrlResponse>.Failure(NotFound());
-        }
-
-        var expiry = TimeSpan.FromMinutes(options.DownloadUrlExpiryMinutes);
-        var objectKey = asset.MediaType == MediaType.VIDEO
-            ? asset.ProcessedObjectKey
-            : asset.ObjectKey;
-        if (string.IsNullOrWhiteSpace(objectKey))
-        {
-            return ApplicationResult<MediaReadUrlResponse>.Failure(NotFound());
-        }
-
-        var url = await objectStorage.CreateSignedGetUrlAsync(objectKey, asset.MediaType, cancellationToken);
-        return ApplicationResult<MediaReadUrlResponse>.Success(
-            new MediaReadUrlResponse(
-                asset.Id,
-                url,
-                timeProvider.GetUtcNow().Add(expiry),
-                asset.MediaType.ToString().ToLowerInvariant(),
-                asset.MediaType == MediaType.VIDEO ? "video/mp4" : asset.ContentType));
-    }
-
-    public async Task<ApplicationResult<MediaReadUrlResponse>> CreatePosterReadUrlAsync(
-        Guid mediaId,
-        CancellationToken cancellationToken = default)
-    {
-        var asset = await dbContext.MediaAssets.AsNoTracking().SingleOrDefaultAsync(
-            item => item.Id == mediaId,
-            cancellationToken);
-        if (asset is null || asset.Status != MediaStatus.READY || asset.DeletedAtUtc is not null ||
-            asset.MediaType != MediaType.VIDEO || string.IsNullOrWhiteSpace(asset.PosterObjectKey))
-        {
-            return ApplicationResult<MediaReadUrlResponse>.Failure(NotFound());
-        }
-
-        var expiry = TimeSpan.FromMinutes(options.DownloadUrlExpiryMinutes);
-        var url = await objectStorage.CreateSignedGetUrlAsync(
-            asset.PosterObjectKey, MediaType.IMAGE, cancellationToken);
-        return ApplicationResult<MediaReadUrlResponse>.Success(
-            new MediaReadUrlResponse(
-                asset.Id,
-                url,
-                timeProvider.GetUtcNow().Add(expiry),
-                "image",
-                "image/jpeg"));
-    }
-
-    public async Task<ApplicationResult<MediaReadUrlResponse>> CreateOwnerReadUrlAsync(
-        Guid ownerUserId,
-        Guid mediaId,
-        bool poster,
-        CancellationToken cancellationToken = default)
-    {
-        var asset = await dbContext.MediaAssets.AsNoTracking().SingleOrDefaultAsync(
-            item => item.Id == mediaId,
-            cancellationToken);
-        var accessError = CheckOwner(asset, ownerUserId);
-        if (accessError is not null)
-        {
-            return ApplicationResult<MediaReadUrlResponse>.Failure(accessError);
-        }
-
-        return poster
-            ? await CreatePosterReadUrlAsync(mediaId, cancellationToken)
-            : await CreateReadUrlAsync(mediaId, cancellationToken);
     }
 
     public async Task<ApplicationResult> ValidatePostMediaAsync(
@@ -217,9 +142,7 @@ public sealed class MediaService(
     {
         foreach (var mediaId in mediaIds)
         {
-            var asset = await dbContext.MediaAssets.AsNoTracking().SingleOrDefaultAsync(
-                item => item.Id == mediaId,
-                cancellationToken);
+            var asset = await repository.FindAssetAsync(mediaId, cancellationToken);
             if (asset is null || asset.Status != MediaStatus.READY || asset.DeletedAtUtc is not null)
             {
                 return ApplicationResult.Failure(new ApplicationError(
@@ -241,9 +164,7 @@ public sealed class MediaService(
         Guid mediaId,
         CancellationToken cancellationToken = default)
     {
-        var asset = await dbContext.MediaAssets.AsNoTracking().SingleOrDefaultAsync(
-            item => item.Id == mediaId,
-            cancellationToken);
+        var asset = await repository.FindAssetAsync(mediaId, cancellationToken);
         if (asset is null || asset.Status != MediaStatus.READY || asset.DeletedAtUtc is not null ||
             asset.MediaType != MediaType.VIDEO || string.IsNullOrWhiteSpace(asset.ProcessedObjectKey) ||
             string.IsNullOrWhiteSpace(asset.PosterObjectKey) || asset.DurationMs is null ||
@@ -276,9 +197,7 @@ public sealed class MediaService(
         Guid mediaId,
         CancellationToken cancellationToken = default)
     {
-        var asset = await dbContext.MediaAssets.AsNoTracking().SingleOrDefaultAsync(
-            item => item.Id == mediaId,
-            cancellationToken);
+        var asset = await repository.FindAssetAsync(mediaId, cancellationToken);
         if (asset is null || asset.Status != MediaStatus.READY || asset.DeletedAtUtc is not null)
         {
             return ApplicationResult.Failure(new ApplicationError(
@@ -315,30 +234,26 @@ public sealed class MediaService(
             : ApplicationResult.Success();
     }
 
-    public async Task<ApplicationResult> ValidateProfileImageAsync(
+    public async Task ValidateProfileImageAsync(
         Guid ownerUserId,
         Guid mediaId,
         CancellationToken cancellationToken = default)
     {
-        var asset = await dbContext.MediaAssets.AsNoTracking().SingleOrDefaultAsync(
-            item => item.Id == mediaId,
-            cancellationToken);
+        var asset = await repository.FindAssetAsync(mediaId, cancellationToken);
         if (asset is null || asset.Status != MediaStatus.READY || asset.DeletedAtUtc is not null)
         {
-            return ApplicationResult.Failure(new ApplicationError(
-                "invalid_media", "The profile image must be ready.", ApplicationErrorType.VALIDATION));
+            throw new BusinessException(ErrorCode.PROFILE_IMAGE_NOT_READY);
         }
 
         if (asset.OwnerUserId != ownerUserId)
         {
-            return ApplicationResult.Failure(new ApplicationError(
-                "media_not_owned", "Only the media owner can use this profile image.", ApplicationErrorType.FORBIDDEN));
+            throw new BusinessException(ErrorCode.PROFILE_IMAGE_NOT_OWNED);
         }
 
-        return asset.MediaType == MediaType.IMAGE
-            ? ApplicationResult.Success()
-            : ApplicationResult.Failure(new ApplicationError(
-                "invalid_profile_media_type", "Profile media must be an image.", ApplicationErrorType.VALIDATION));
+        if (asset.MediaType != MediaType.IMAGE)
+        {
+            throw new BusinessException(ErrorCode.INVALID_PROFILE_MEDIA_TYPE);
+        }
     }
 
     public async Task<ApplicationResult> ValidateGroupCoverImageAsync(
@@ -346,9 +261,7 @@ public sealed class MediaService(
         Guid mediaId,
         CancellationToken cancellationToken = default)
     {
-        var asset = await dbContext.MediaAssets.AsNoTracking().SingleOrDefaultAsync(
-            item => item.Id == mediaId,
-            cancellationToken);
+        var asset = await repository.FindAssetAsync(mediaId, cancellationToken);
         if (asset is null || asset.Status != MediaStatus.READY || asset.DeletedAtUtc is not null)
         {
             return ApplicationResult.Failure(new ApplicationError(
@@ -374,9 +287,7 @@ public sealed class MediaService(
         Guid mediaId,
         CancellationToken cancellationToken = default)
     {
-        var asset = await dbContext.MediaAssets.AsNoTracking().SingleOrDefaultAsync(
-            item => item.Id == mediaId,
-            cancellationToken);
+        var asset = await repository.FindAssetAsync(mediaId, cancellationToken);
         if (asset is null || asset.Status != MediaStatus.READY || asset.DeletedAtUtc is not null)
         {
             return ApplicationResult.Failure(new ApplicationError(
@@ -400,9 +311,9 @@ public sealed class MediaService(
         Guid mediaId,
         CancellationToken cancellationToken = default)
     {
-        var asset = await dbContext.MediaAssets.SingleOrDefaultAsync(
-            item => item.Id == mediaId,
-            cancellationToken);
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        await repository.LockAssetAsync(mediaId, cancellationToken);
+        var asset = await repository.FindAssetForUpdateAsync(mediaId, cancellationToken);
         var accessError = CheckOwner(asset, ownerUserId);
         if (accessError is not null)
         {
@@ -420,27 +331,16 @@ public sealed class MediaService(
                 "invalid_media_status", "Only ready media can be deleted.", ApplicationErrorType.CONFLICT));
         }
 
-        var isReferencedByPost = await dbContext.PostMedia.AsNoTracking()
-            .AnyAsync(reference => reference.MediaId == mediaId, cancellationToken);
-        var isReferencedByActiveProfile = await dbContext.UserProfiles.AsNoTracking()
-            .AnyAsync(profile =>
-                profile.AvatarMediaId == mediaId || profile.CoverMediaId == mediaId,
-                cancellationToken);
-        var isReferencedByActiveGroup = await dbContext.Groups.AsNoTracking()
-            .AnyAsync(group => group.CoverMediaId == mediaId && group.DeletedAtUtc == null, cancellationToken);
-        var isReferencedByActivePage = await dbContext.Pages.AsNoTracking()
-            .AnyAsync(page => (page.AvatarMediaId == mediaId || page.CoverMediaId == mediaId) && page.DeletedAtUtc == null,
-                cancellationToken);
-        var isReferencedByMessage = await dbContext.MessageAttachments.AsNoTracking()
-            .AnyAsync(reference => reference.MediaId == mediaId, cancellationToken);
-        var isReferencedByConversationPhoto = await dbContext.Conversations.AsNoTracking()
-            .AnyAsync(conversation => conversation.PhotoMediaId == mediaId, cancellationToken);
-        var isReferencedByStory = await dbContext.Stories.AsNoTracking()
-            .AnyAsync(story => story.MediaId == mediaId && story.DeletedAtUtc == null, cancellationToken);
-        var isReferencedByEvent = await dbContext.Events.AsNoTracking()
-            .AnyAsync(item => item.CoverMediaId == mediaId && item.DeletedAtUtc == null, cancellationToken);
-        var isReferencedByAlbum = await dbContext.AlbumMedia.AsNoTracking()
-            .AnyAsync(reference => reference.MediaId == mediaId, cancellationToken);
+        var isReferencedByPost = await repository.HasPostAttachmentAsync(mediaId, cancellationToken);
+        var isReferencedByActiveProfile = await repository.HasProfileMediaReferenceAsync(mediaId, cancellationToken);
+        var isReferencedByActiveGroup = await repository.HasActiveGroupReferenceAsync(mediaId, cancellationToken);
+        var isReferencedByActivePage = await repository.HasActivePageReferenceAsync(mediaId, cancellationToken);
+        var isReferencedByMessage = await repository.HasMessageAttachmentAsync(mediaId, cancellationToken);
+        var isReferencedByConversationPhoto = await repository.HasConversationPhotoReferenceAsync(mediaId, cancellationToken);
+        var isReferencedByStory = await repository.HasActiveStoryReferenceAsync(mediaId, cancellationToken);
+        var isReferencedByEvent = await repository.HasActiveEventReferenceAsync(mediaId, cancellationToken);
+        var isReferencedByAlbum = await repository.HasAlbumReferenceAsync(mediaId, cancellationToken);
+        var isReferencedByAd = await repository.HasAdMediaReferenceAsync(mediaId, cancellationToken);
         if (isReferencedByPost ||
             isReferencedByActiveProfile ||
             isReferencedByActiveGroup ||
@@ -449,7 +349,8 @@ public sealed class MediaService(
             isReferencedByConversationPhoto ||
             isReferencedByStory ||
             isReferencedByEvent ||
-            isReferencedByAlbum)
+            isReferencedByAlbum ||
+            isReferencedByAd)
         {
             return ApplicationResult.Failure(new ApplicationError(
                 "media_is_referenced", "Attached media cannot be deleted.", ApplicationErrorType.CONFLICT));
@@ -457,40 +358,28 @@ public sealed class MediaService(
 
         var now = timeProvider.GetUtcNow();
         asset.Delete(now);
-        dbContext.ObjectDeletions.Add(new ObjectDeletion(Guid.NewGuid(), asset.Id, asset.ObjectKey, now));
+        repository.AddObjectDeletion(new ObjectDeletion(Guid.NewGuid(), asset.Id, asset.ObjectKey, now));
         if (!string.IsNullOrWhiteSpace(asset.ProcessedObjectKey))
         {
-            dbContext.ObjectDeletions.Add(new ObjectDeletion(Guid.NewGuid(), asset.Id, asset.ProcessedObjectKey, now));
+            repository.AddObjectDeletion(new ObjectDeletion(Guid.NewGuid(), asset.Id, asset.ProcessedObjectKey, now));
         }
 
         if (!string.IsNullOrWhiteSpace(asset.PosterObjectKey))
         {
-            dbContext.ObjectDeletions.Add(new ObjectDeletion(Guid.NewGuid(), asset.Id, asset.PosterObjectKey, now));
+            repository.AddObjectDeletion(new ObjectDeletion(Guid.NewGuid(), asset.Id, asset.PosterObjectKey, now));
         }
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return ApplicationResult.Success();
-    }
-
-    private static ApplicationError? CheckOwner(MediaAsset? asset, Guid ownerUserId)
-    {
-        if (asset is null)
-        {
-            return NotFound();
-        }
-
-        return asset.OwnerUserId == ownerUserId
-            ? null
-            : new ApplicationError("media_forbidden", "Only the media owner may access this metadata.",
-                ApplicationErrorType.FORBIDDEN);
     }
 
     private async Task SaveFailedAsync(MediaAsset asset, CancellationToken cancellationToken)
     {
-        dbContext.ObjectDeletions.Add(new ObjectDeletion(Guid.NewGuid(),
+        repository.AddObjectDeletion(new ObjectDeletion(Guid.NewGuid(),
             asset.Id,
             asset.ObjectKey,
             timeProvider.GetUtcNow()));
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
     }
 
     private static string? DetectContentType(ReadOnlySpan<byte> bytes)
@@ -507,19 +396,6 @@ public sealed class MediaService(
             return "video/webm";
         return null;
     }
-
-    private static MediaResponse ToResponse(MediaAsset asset) => new(
-        asset.Id, asset.OwnerUserId,
-        asset.MediaType.ToString().ToLowerInvariant(),
-        asset.Status.ToApiName(), asset.OriginalFileName, asset.ContentType,
-        asset.DeclaredSizeBytes, asset.ActualSizeBytes, asset.CreatedAtUtc,
-        asset.UploadExpiresAtUtc, asset.UploadedAtUtc, asset.DeletedAtUtc,
-        asset.DurationMs, asset.Width, asset.Height,
-        asset.MediaType == MediaType.VIDEO && asset.Status == MediaStatus.READY,
-        asset.ProcessedAtUtc);
-
-    private static ApplicationError NotFound() =>
-        new("media_not_found", "The media asset was not found.", ApplicationErrorType.NOT_FOUND);
 
     private static ApplicationResult<T> Failure<T>(string code, string message) =>
         ApplicationResult<T>.Failure(new ApplicationError(code, message, ApplicationErrorType.VALIDATION));
