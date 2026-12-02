@@ -14,8 +14,8 @@ public sealed class SavedPostsController(SavedPostsService savedPostsService) : 
     [HttpGet("saved")]
     public async Task<IResult> GetSavedPostsAsync(
         CancellationToken cancellationToken,
-        [FromQuery] string? cursor = null,
-        [FromQuery] int limit = SavedPostsService.DefaultPageSize)
+        string? cursor = null,
+        int limit = SavedPostsService.DefaultPageSize)
     {
         var actorUserId = User.GetUserId();
 
@@ -25,7 +25,7 @@ public sealed class SavedPostsController(SavedPostsService savedPostsService) : 
 
     [HttpPost("{postId:guid}/save")]
     public async Task<IResult> SavePostAsync(
-        [FromRoute] Guid postId,
+        Guid postId,
         CancellationToken cancellationToken)
     {
         var actorUserId = User.GetUserId();
@@ -36,7 +36,7 @@ public sealed class SavedPostsController(SavedPostsService savedPostsService) : 
 
     [HttpDelete("{postId:guid}/save")]
     public async Task<IResult> RemoveSavedPostAsync(
-        [FromRoute] Guid postId,
+        Guid postId,
         CancellationToken cancellationToken)
     {
         var actorUserId = User.GetUserId();

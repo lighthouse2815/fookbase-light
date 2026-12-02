@@ -30,7 +30,7 @@ public sealed class PostResponseLoader(PostsRepository repository, UserProfileRe
             ? new HashSet<Guid>()
             : await repository.LoadSavedPostIdsAsync(postIds, viewerUserId.Value, cancellationToken);
         var attachments = await repository.LoadAttachmentsAsync(postIds, cancellationToken);
-        var mentionRows = await (await repository.QueryPostMentionsAsync(postIds))
+        var mentionRows = await repository.QueryPostMentions(postIds)
             .Select(mention => new ContentMentionRow(
                 mention.PostId,
                 mention.MentionedUserId,
@@ -45,7 +45,7 @@ public sealed class PostResponseLoader(PostsRepository repository, UserProfileRe
         var pageIds = posts.Where(post => post.ContainerType == PostContainerType.PAGE).Select(post => post.ContainerId).Distinct().ToArray();
         var pages = pageIds.Length == 0
             ? new Dictionary<Guid, PagePostIdentity>()
-            : await (await repository.QueryPagesAsync(pageIds))
+            : await repository.QueryPages(pageIds)
                 .Select(page => new PagePostIdentity(page.Id, page.Username, page.Name, page.AvatarMediaId))
                 .ToDictionaryAsync(page => page.Id, cancellationToken);
         var authorUserIds = posts.Where(post => post.ContainerType != PostContainerType.PAGE)
@@ -69,7 +69,7 @@ public sealed class PostResponseLoader(PostsRepository repository, UserProfileRe
                     string.IsNullOrWhiteSpace(displayName)
                         ? (string.IsNullOrWhiteSpace(username) ? "Người dùng" : username)
                         : displayName,
-                    UserProfileRoutes.AvatarUrl(post.AuthorUserId, author?.AvatarMediaId))
+                    UserProfileRoutes.AvatarUrl(post.AuthorUserId))
                 : new PostDisplayIdentityResponse(
                     "page",
                     page.Id,

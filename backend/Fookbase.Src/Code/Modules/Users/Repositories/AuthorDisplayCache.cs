@@ -69,12 +69,11 @@ internal sealed class AuthorDisplayCache(
                 user.Id,
                 user.UserName,
                 HasProfile = user.Profile != null,
-                DisplayName = user.Profile == null ? null : user.Profile.DisplayName,
-                AvatarMediaId = user.Profile == null ? null : user.Profile.AvatarMediaId
+                DisplayName = user.Profile == null ? null : user.Profile.DisplayName
             })
             .ToDictionaryAsync(row => row.Id, row => new AuthorDisplayIdentity(
                 row.Id, row.UserName is null ? null : PublicProfileHandle.From(row.UserName),
-                row.HasProfile, row.DisplayName, row.AvatarMediaId), cancellationToken);
+                row.HasProfile, row.DisplayName), cancellationToken);
 }
 
-internal sealed record AuthorDisplayIdentity(Guid UserId, string? Username, bool HasProfile, string? DisplayName, Guid? AvatarMediaId);
+internal sealed record AuthorDisplayIdentity(Guid UserId, string? Username, bool HasProfile, string? DisplayName);

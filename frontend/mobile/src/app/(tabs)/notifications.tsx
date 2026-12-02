@@ -26,7 +26,26 @@ export default function Notifications() {
   const query = useInfiniteQuery({ queryKey: ['notifications', session?.user.id], initialPageParam: undefined as string | undefined, queryFn: ({ pageParam }) => notificationsApi.getPage(pageParam), getNextPageParam: p => p.nextCursor ?? undefined });
   const read = useMutation({ mutationFn: (id?: string) => id ? notificationsApi.markRead(id) : notificationsApi.markAllRead(), onSuccess: () => cache.invalidateQueries() });
   return <Screen><AppHeader title="Thông báo" /><Button secondary title="Đánh dấu tất cả đã đọc" disabled={read.isPending} onPress={() => read.mutate(undefined)} />{query.isPending && <Loading />}
-    {query.data?.pages.flatMap(p => p.items).map(n => <Card key={n.id} style={notificationStyles.card}><View style={notificationStyles.row}><Avatar label={n.actorDisplayName ?? 'Fookbase'} size={44} /><View style={{ flex: 1, gap: 3 }}><Label numberOfLines={3}>{!n.isRead ? '● ' : ''}{n.actorDisplayName ?? 'Fookbase'} {labels[n.type] ?? 'có cập nhật mới cho bạn'}</Label><Label muted style={{ fontSize: 12 }}>{new Date(n.createdAtUtc).toLocaleString('vi-VN')}</Label></View></View>{notificationPath(n) ? <Button compact secondary title="Xem nội dung" onPress={() => { read.mutate(n.id); router.push(notificationPath(n)!); }} /> : <Label muted>Nội dung này hiện có trên website Fookbase Light.</Label>}{!n.isRead && <Button compact secondary title="Đánh dấu đã đọc" onPress={() => read.mutate(n.id)} disabled={read.isPending} />}</Card>)}
+    {query.data?.pages.flatMap(page => page.items).map(notification => {
+      const path = notificationPath(notification);
+      const { announcement } = notification;
+      return <Card key={notification.id} style={notificationStyles.card}>
+        <View style={notificationStyles.row}>
+          <Avatar label={notification.actorDisplayName ?? 'Fookbase'} size={44} />
+          <View style={{ flex: 1, gap: 3 }}>
+            <Label numberOfLines={3} style={announcement ? { fontWeight: '600' } : undefined}>
+              {!notification.isRead ? '● ' : ''}
+              {announcement?.title ?? `${notification.actorDisplayName ?? 'Fookbase'} ${labels[notification.type] ?? 'có cập nhật mới cho bạn'}`}
+            </Label>
+            {announcement && <Label>{announcement.body}</Label>}
+            <Label muted style={{ fontSize: 12 }}>{new Date(notification.createdAtUtc).toLocaleString('vi-VN')}</Label>
+          </View>
+        </View>
+        {path && <Button compact secondary title="Xem nội dung" onPress={() => { read.mutate(notification.id); router.push(path); }} />}
+        {!path && !announcement && <Label muted>Nội dung này hiện có trên website Fookbase Light.</Label>}
+        {!notification.isRead && <Button compact secondary title="Đánh dấu đã đọc" onPress={() => read.mutate(notification.id)} disabled={read.isPending} />}
+      </Card>;
+    })}
     {query.error && <ErrorNotice error={query.error} retry={() => void query.refetch()} />}{read.error && <ErrorNotice error={read.error} />}{query.hasNextPage && <Button title="Xem thêm" onPress={() => void query.fetchNextPage()} disabled={query.isFetchingNextPage} />}
   </Screen>;
 }

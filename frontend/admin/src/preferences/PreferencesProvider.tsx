@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { adminAuditMessages } from '../features/admin-audit/messages'
+import { announcementMessages } from '../features/announcements/messages'
 import { PreferencesContext } from './context'
 import type { AdminLanguage, AdminTheme, PreferencesContextValue } from './context'
 
@@ -9,6 +10,7 @@ const messages = {
   en: {
     workspace: 'WORKSPACE', administration: 'Administration', workspaceDescription: 'Your community, at a glance.',
     ...adminAuditMessages.en,
+    ...announcementMessages.en,
     security: 'Security', securityDescription: 'Manage your administrator password, two-factor authentication and signed-in devices.',
     loadingSecurity: 'Loading your security settings…', unableLoadSecurity: 'Some security settings could not be loaded.',
     securityActionFailed: 'Unable to apply the security change.',
@@ -101,6 +103,7 @@ const messages = {
   vi: {
     workspace: 'KHÔNG GIAN LÀM VIỆC', administration: 'Quản trị', workspaceDescription: 'Toàn cảnh cộng đồng của bạn.',
     ...adminAuditMessages.vi,
+    ...announcementMessages.vi,
     security: 'Bảo mật', securityDescription: 'Quản lý mật khẩu, xác thực hai bước và các thiết bị đăng nhập tài khoản quản trị của bạn.',
     loadingSecurity: 'Đang tải cài đặt bảo mật…', unableLoadSecurity: 'Một số cài đặt bảo mật chưa tải được.',
     securityActionFailed: 'Không thể cập nhật cài đặt bảo mật.',

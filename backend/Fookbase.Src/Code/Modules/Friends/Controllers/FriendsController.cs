@@ -17,7 +17,7 @@ public sealed class FriendsController(
 {
     [HttpPost("requests/{userId:guid}")]
     public async Task<IResult> SendRequestAsync(
-        [FromRoute] Guid userId,
+        Guid userId,
         CancellationToken cancellationToken)
     {
         var actorUserId = User.GetUserId();
@@ -30,7 +30,7 @@ public sealed class FriendsController(
 
     [HttpPost("requests/{requestId:guid}/accept")]
     public async Task<IResult> AcceptRequestAsync(
-        [FromRoute] Guid requestId,
+        Guid requestId,
         CancellationToken cancellationToken)
     {
         var actorUserId = User.GetUserId();
@@ -41,35 +41,35 @@ public sealed class FriendsController(
 
     [HttpPost("requests/{requestId:guid}/decline")]
     public Task<IResult> DeclineRequestAsync(
-        [FromRoute] Guid requestId,
+        Guid requestId,
         CancellationToken cancellationToken) =>
         ExecuteCommandAsync(
             actorUserId => service.DeclineRequestAsync(actorUserId, requestId, cancellationToken));
 
     [HttpDelete("requests/{requestId:guid}")]
     public Task<IResult> CancelRequestAsync(
-        [FromRoute] Guid requestId,
+        Guid requestId,
         CancellationToken cancellationToken) =>
         ExecuteCommandAsync(
             actorUserId => service.CancelRequestAsync(actorUserId, requestId, cancellationToken));
 
     [HttpDelete("{userId:guid}")]
     public Task<IResult> UnfriendAsync(
-        [FromRoute] Guid userId,
+        Guid userId,
         CancellationToken cancellationToken) =>
         ExecuteCommandAsync(
             actorUserId => service.UnfriendAsync(actorUserId, userId, cancellationToken));
 
     [HttpPost("blocks/{userId:guid}")]
     public Task<IResult> BlockAsync(
-        [FromRoute] Guid userId,
+        Guid userId,
         CancellationToken cancellationToken) =>
         ExecuteCommandAsync(
             actorUserId => service.BlockAsync(actorUserId, userId, cancellationToken));
 
     [HttpDelete("blocks/{userId:guid}")]
     public Task<IResult> UnblockAsync(
-        [FromRoute] Guid userId,
+        Guid userId,
         CancellationToken cancellationToken) =>
         ExecuteCommandAsync(
             actorUserId => service.UnblockAsync(actorUserId, userId, cancellationToken));
@@ -131,14 +131,14 @@ public sealed class FriendsController(
 
     [HttpPost("notifications/{notificationId:guid}/read")]
     public Task<IResult> MarkNotificationReadAsync(
-        [FromRoute] Guid notificationId,
+        Guid notificationId,
         CancellationToken cancellationToken) =>
         ExecuteCommandAsync(
             actorUserId => service.MarkNotificationReadAsync(actorUserId, notificationId, cancellationToken));
 
     [HttpGet("status/{userId:guid}")]
     public async Task<IResult> GetStatusAsync(
-        [FromRoute] Guid userId,
+        Guid userId,
         CancellationToken cancellationToken)
     {
         var actorUserId = User.GetUserId();
@@ -149,7 +149,7 @@ public sealed class FriendsController(
 
     [HttpGet("mutual/{userId:guid}")]
     public async Task<IResult> GetMutualFriendsAsync(
-        [FromRoute] Guid userId,
+        Guid userId,
         [FromQuery] FriendPageRequest request,
         CancellationToken cancellationToken)
     {

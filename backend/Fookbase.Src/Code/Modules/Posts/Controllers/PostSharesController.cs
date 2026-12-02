@@ -14,8 +14,8 @@ public sealed class PostSharesController(PostSharesService postSharesService) : 
 {
     [HttpPost("{postId:guid}/shares")]
     public async Task<IResult> SharePostAsync(
-        [FromRoute] Guid postId,
-        [FromBody] CreatePostShareRequest request,
+        Guid postId,
+        CreatePostShareRequest request,
         CancellationToken cancellationToken)
     {
         var actorUserId = User.GetUserId();

@@ -5,7 +5,7 @@ import type { BirthdayFriend } from '../../api/users'
 import { Mascot } from 'page-mascot'
 
 function BirthdayList({ title, items }: { title: string; items: BirthdayFriend[] }) {
-  return <section className="rounded-xl border border-border bg-surface p-4"><h2 className="text-lg font-semibold text-text">{title}</h2>{items.length === 0 ? <p className="mt-3 text-sm text-text-muted">Không có sinh nhật nào.</p> : <div className="mt-3 divide-y divide-border">{items.map((item) => <Link key={item.userId} to={`/profile/${item.userId}`} className="flex items-center justify-between gap-3 py-3 no-underline"><span className="font-medium text-text">{item.displayName}</span><span className="text-sm text-text-muted">{item.day}/{item.month}</span></Link>)}</div>}</section>
+  return <section className="rounded-xl border border-border bg-surface p-4"><h2 className="text-lg font-semibold text-text">{title}</h2>{items.length === 0 ? <p className="mt-3 text-sm text-text-muted">Không có sinh nhật nào.</p> : <div className="mt-3 divide-y divide-border">{items.map((item) => <Link key={item.userId} to={`/profile/${item.userId}`} className="flex items-center justify-between gap-3 py-3 no-underline"><span className="font-medium text-text">{item.displayName}</span><span className="text-sm text-text-muted">{item.birthday.day}/{item.birthday.month}</span></Link>)}</div>}</section>
 }
 
 export default function BirthdaysPage() {

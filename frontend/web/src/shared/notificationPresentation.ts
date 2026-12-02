@@ -18,9 +18,11 @@ export const notificationMessages: Record<AppNotificationType, string> = {
   EventUpdated: 'Sự kiện bạn quan tâm vừa được cập nhật.',
   EventCancelled: 'Sự kiện đã bị hủy.',
   AccountWarning: 'Tài khoản của bạn đã nhận một cảnh báo.',
+  SystemAnnouncement: 'Thông báo hệ thống',
 }
 
 const anonymousNotificationMessages: Record<AppNotificationType, string> = {
+  SystemAnnouncement: notificationMessages.SystemAnnouncement,
   FriendRequestReceived: 'Bạn có một lời mời kết bạn mới.',
   FriendRequestAccepted: 'Lời mời kết bạn của bạn đã được chấp nhận.',
   UserFollowed: 'Bạn có người theo dõi mới.',
@@ -62,6 +64,7 @@ const systemNotificationTypes = new Set<AppNotificationType>([
   'EventUpdated',
   'EventCancelled',
   'AccountWarning',
+  'SystemAnnouncement',
 ])
 
 const emptyGuid = '00000000-0000-0000-0000-000000000000'
@@ -159,9 +162,9 @@ export function getNotificationPresentation(notification: AppNotification): Noti
   const actor = !systemType && getEntityId(notification.actorUserId)
     ? actorNames.find((name) => name?.trim() && !/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(name.trim()))?.trim() ?? null
     : null
-  const message = knownType
+  const message = notification.announcement?.title ?? (knownType
     ? actor ? notificationMessages[notification.type] : anonymousNotificationMessages[notification.type]
-    : 'Bạn có một thông báo mới.'
+    : 'Bạn có một thông báo mới.')
   const destination = getNotificationDestination(notification)
 
   return {
@@ -172,6 +175,7 @@ export function getNotificationPresentation(notification: AppNotification): Noti
     destination,
     isSystem: systemType || actor === null,
     icon: getNotificationIcon(notification.type),
-    canToast: knownType && (systemType || actor !== null) && destination !== '/notifications',
+    canToast: knownType && (systemType || actor !== null) &&
+      (destination !== '/notifications' || notification.type === 'SystemAnnouncement'),
   }
 }

@@ -14,15 +14,15 @@ public sealed class FeedController(FeedService service) : ControllerBase
     [HttpGet]
     public Task<IActionResult> GetHomeFeedAsync(
         CancellationToken cancellationToken,
-        [FromQuery] string? cursor = null,
-        [FromQuery] int limit = FeedService.DefaultPageSize) =>
+        string? cursor = null,
+        int limit = FeedService.DefaultPageSize) =>
         GetFeedAsync(false, cursor, limit, cancellationToken);
 
     [HttpGet("following")]
     public Task<IActionResult> GetFollowingFeedAsync(
         CancellationToken cancellationToken,
-        [FromQuery] string? cursor = null,
-        [FromQuery] int limit = FeedService.DefaultPageSize) =>
+        string? cursor = null,
+        int limit = FeedService.DefaultPageSize) =>
         GetFeedAsync(true, cursor, limit, cancellationToken);
 
     private async Task<IActionResult> GetFeedAsync(

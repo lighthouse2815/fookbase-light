@@ -12,9 +12,9 @@ namespace Fookbase.Api.Modules.Admin.Mappers;
 internal static partial class AdminMapper
 {
     internal static AdminUserResponse ToUserResponse(
-        User user, IReadOnlyList<string> roles, Guid? avatarMediaId, UserModerationState? state = null) =>
+        User user, IReadOnlyList<string> roles, UserModerationState? state = null) =>
         MapUser(user, user.Email!, user.UserName!, roles, state?.WarningCount ?? 0, state?.SuspendedUntilUtc,
-            state?.DisabledAtUtc, UserProfileRoutes.AvatarUrl(user.Id, avatarMediaId));
+            state?.DisabledAtUtc, UserProfileRoutes.AvatarUrl(user.Id));
 
     private static partial AdminUserResponse MapUser(
         User user, string email, string username, IReadOnlyList<string> roles, int warningCount,

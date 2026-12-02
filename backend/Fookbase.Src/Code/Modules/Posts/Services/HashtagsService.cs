@@ -34,7 +34,7 @@ public sealed class HashtagsService(
         var startMidnight = new DateTimeOffset(start.UtcDateTime.Date, TimeSpan.Zero);
         var firstFullDay = start == startMidnight ? startMidnight : startMidnight.AddDays(1);
         var endOfFullDays = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
-        var recentPosts = await repository.QueryRecentHashtagPostsAsync(start, now);
+        var recentPosts = repository.QueryRecentHashtagPosts(start, now);
         var partialDays = recentPosts.Where(post => post.CreatedAtUtc < firstFullDay || post.CreatedAtUtc >= endOfFullDays);
 
         return await repository.LoadTopHashtagsAsync(postAccess.VisibleNonEventPosts(partialDays, null),
@@ -81,7 +81,7 @@ public sealed class HashtagsService(
         var scanCursor = cursor;
         while (visible.Count <= limit)
         {
-            var query = await repository.QueryPostsByHashtagAsync(tag);
+            var query = repository.QueryPostsByHashtag(tag);
             if (scanCursor is not null)
             {
                 query = query.Where(post => post.CreatedAtUtc < scanCursor.CreatedAtUtc ||
@@ -145,7 +145,7 @@ public sealed class HashtagsService(
     internal async Task SynchronizeAsync(Post post, CancellationToken cancellationToken)
     {
         var existing = await repository.LoadPostHashtagsForUpdateAsync(post.Id, cancellationToken);
-        await repository.RemovePostHashtagsAsync(existing);
+        repository.RemovePostHashtags(existing);
 
         var parsed = ParseHashtags(post.Content);
         if (parsed.Count == 0)
@@ -168,7 +168,7 @@ public sealed class HashtagsService(
 
         foreach (var hashtagId in hashtags.Values.Select(hashtag => hashtag.Id).Distinct())
         {
-            await repository.AddPostHashtagAsync(new PostHashtag(post.Id, hashtagId));
+            repository.AddPostHashtag(new PostHashtag(post.Id, hashtagId));
         }
     }
 

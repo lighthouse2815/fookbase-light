@@ -435,7 +435,7 @@ public sealed class FeedService(
                 var displayName = PublicProfileHandle.From(profile?.DisplayName ?? string.Empty);
                 displayAuthor = new("user", post.AuthorUserId, username,
                     string.IsNullOrWhiteSpace(displayName) ? (string.IsNullOrWhiteSpace(username) ? "Người dùng" : username) : displayName,
-                    UserProfileRoutes.AvatarUrl(post.AuthorUserId, profile?.AvatarMediaId));
+                    UserProfileRoutes.AvatarUrl(post.AuthorUserId));
                 if (post.ContainerType == PostContainerType.GROUP)
                 {
                     var group = groups.GetValueOrDefault(post.ContainerId);
@@ -479,7 +479,7 @@ public sealed class FeedService(
                     string.IsNullOrWhiteSpace(actorDisplayName)
                         ? (string.IsNullOrWhiteSpace(actorUsername) ? "Người dùng" : actorUsername)
                         : actorDisplayName,
-                    UserProfileRoutes.AvatarUrl(share.SharingUserId, actorProfile?.AvatarMediaId));
+                    UserProfileRoutes.AvatarUrl(share.SharingUserId));
                 switch (share.DestinationType)
                 {
                     case PostShareDestinationType.PROFILE:
@@ -521,7 +521,7 @@ public sealed class FeedService(
                                 : profile?.Username is { Length: > 0 } originalUsername
                                     ? originalUsername
                                     : "Người dùng",
-                            UserProfileRoutes.AvatarUrl(post.AuthorUserId, profile?.AvatarMediaId)),
+                            UserProfileRoutes.AvatarUrl(post.AuthorUserId)),
                     summary);
                 itemId = share.Id;
                 content = share.Caption ?? string.Empty;

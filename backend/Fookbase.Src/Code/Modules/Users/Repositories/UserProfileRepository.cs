@@ -1,16 +1,20 @@
 using Fookbase.Api.Modules.Friends.Domain.Enums;
+using Fookbase.Api.Modules.Friends.Repositories;
+using Fookbase.Api.Modules.Users.Common;
 using Fookbase.Api.Modules.Users.Domain.Enums;
 using Fookbase.Api.Modules.Users.Entities;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
-using Volo.Abp.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Users.Repositories;
 
 public sealed class UserProfileRepository(
-    IDbContextProvider<FookbaseDbContext> dbContextProvider
+    FookbaseDbContextProvider dbContextProvider,
+    FriendsRepository friendsRepository
 ) : EfCoreRepository<FookbaseDbContext, UserProfile>(dbContextProvider)
 {
+    private readonly FookbaseDbContext dbContext = dbContextProvider.Context;
+
     internal async Task<Dictionary<Guid, AuthorDisplayIdentity>> LoadAuthorIdentitiesAsync(
         Guid[] userIds, CancellationToken cancellationToken)
     {
@@ -20,7 +24,6 @@ public sealed class UserProfileRepository(
         }
 
         var ids = userIds.Distinct().ToArray();
-        var dbContext = await GetDbContextAsync();
         if (dbContext.Database.CurrentTransaction is null &&
             ServiceProvider.GetService<AuthorDisplayCache>() is { } cache)
         {
@@ -41,7 +44,7 @@ public sealed class UserProfileRepository(
         Guid? viewerUserId,
         CancellationToken cancellationToken
     ) =>
-        await (await ProjectProfilesAsync(viewerUserId))
+        await ProjectProfiles(viewerUserId)
             .SingleOrDefaultAsync(profile => profile.UserId == userId, cancellationToken);
 
     internal async Task<(IReadOnlyList<UserProfileProjection> Items, int Total)> SearchProfilesAsync(
@@ -51,7 +54,7 @@ public sealed class UserProfileRepository(
         Guid? viewerUserId,
         CancellationToken cancellationToken
     ){
-        var profiles = await ProjectProfilesAsync(viewerUserId);
+        var profiles = ProjectProfiles(viewerUserId);
         if (!string.IsNullOrWhiteSpace(normalizedQuery))
         {
             profiles = profiles.Where(profile => profile.DisplayName.ToLower().Contains(normalizedQuery));
@@ -67,43 +70,34 @@ public sealed class UserProfileRepository(
         return (items, total);
     }
 
-    internal async Task<Guid?> GetAvatarMediaIdAsync(
+    internal Task<ProfileMedia?> GetProfileMediaAsync(
         Guid userId,
-        CancellationToken cancellationToken
-    ) =>
-        await (await GetDbSetAsync()).AsNoTracking()
-            .Where(profile => profile.UserId == userId)
-            .Select(profile => profile.AvatarMediaId)
-            .SingleOrDefaultAsync(cancellationToken);
-
-    internal async Task<Guid?> GetCoverMediaIdAsync(
-        Guid userId,
-        CancellationToken cancellationToken
-    ) =>
-        await (await GetDbSetAsync()).AsNoTracking()
-            .Where(profile => profile.UserId == userId)
-            .Select(profile => profile.CoverMediaId)
+        CancellationToken cancellationToken) =>
+        dbContext.Users.AsNoTracking()
+            .Where(user => user.Id == userId)
+            .Select(user => new ProfileMedia(
+                user.Profile == null ? null : user.Profile.AvatarMediaId,
+                user.Profile == null ? null : user.Profile.CoverMediaId,
+                user.Profile == null ? Gender.PREFER_NOT_TO_SAY : user.Profile.Gender))
             .SingleOrDefaultAsync(cancellationToken);
 
     internal async Task<IReadOnlyList<BirthdayCandidate>> GetBirthdayCandidatesAsync(
         Guid actorUserId,
-        CancellationToken cancellationToken
-    ){
-        var dbContext = await GetDbContextAsync();
-        var friendUserIds = dbContext.Friendships.AsNoTracking()
-            .Where(friendship => friendship.User1Id == actorUserId || friendship.User2Id == actorUserId)
-            .Select(friendship => friendship.User1Id == actorUserId ? friendship.User2Id : friendship.User1Id);
+        CancellationToken cancellationToken)
+    {
+        var friendUserIds = friendsRepository.QueryFriendIds(actorUserId);
 
-        return await (from profile in dbContext.UserProfiles.AsNoTracking()
-                      join user in dbContext.Users.AsNoTracking() on profile.UserId equals user.Id
-                      where friendUserIds.Contains(profile.UserId) && user.IsActive && profile.DateOfBirth.HasValue &&
-                            user.PrivacySettings != null &&
-                            user.PrivacySettings.BirthdayVisibility != BirthdayVisibility.ONLY_ME &&
-                            !dbContext.BlockedUsers.AsNoTracking().Any(block =>
-                                (block.BlockerUserId == actorUserId && block.BlockedAccountId == profile.UserId) ||
-                                (block.BlockerUserId == profile.UserId && block.BlockedAccountId == actorUserId))
-                      select new BirthdayCandidate(profile.UserId, user.UserName, profile.DisplayName,
-                          profile.AvatarMediaId, profile.DateOfBirth!.Value)).ToListAsync(cancellationToken);
+        return await dbContext.UserProfiles.AsNoTracking()
+            .Where(profile => friendUserIds.Contains(profile.UserId))
+            .Where(profile => profile.User.IsActive)
+            .Where(profile => profile.User.PrivacySettings!.BirthdayVisibility == BirthdayVisibility.FRIENDS ||
+                              profile.User.PrivacySettings!.BirthdayVisibility == BirthdayVisibility.PUBLIC)
+            .Select(profile => new BirthdayCandidate(
+                profile.UserId,
+                profile.DisplayName,
+                UserProfileRoutes.AvatarUrl(profile.UserId),
+                profile.DateOfBirth))
+            .ToListAsync(cancellationToken);
     }
 
     internal Task SaveProfileChangesAsync(
@@ -115,7 +109,6 @@ public sealed class UserProfileRepository(
         Func<Task> operation,
         CancellationToken cancellationToken
     ){
-        var dbContext = await GetDbContextAsync();
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         try
         {
@@ -129,10 +122,9 @@ public sealed class UserProfileRepository(
         }
     }
 
-    private async Task<IQueryable<UserProfileProjection>> ProjectProfilesAsync(
+    private IQueryable<UserProfileProjection> ProjectProfiles(
         Guid? viewerUserId
     ){
-        var dbContext = await GetDbContextAsync();
         var blockedUsers = dbContext.BlockedUsers.AsNoTracking();
         var viewerBlockedUserIds = blockedUsers
             .Where(block => block.BlockerUserId == viewerUserId || block.BlockedAccountId == viewerUserId)
@@ -154,8 +146,6 @@ public sealed class UserProfileRepository(
             Username = profile.User.UserName,
             DisplayName = profile.DisplayName,
             Bio = profile.Bio,
-            AvatarMediaId = profile.AvatarMediaId,
-            CoverMediaId = profile.CoverMediaId,
             DateOfBirth = profile.DateOfBirth,
             BirthdayVisibility = profile.User.PrivacySettings == null
                 ? BirthdayVisibility.ONLY_ME
@@ -192,9 +182,7 @@ public sealed class UserProfileRepository(
         public string? Username { get; init; }
         public string DisplayName { get; init; } = null!;
         public string? Bio { get; init; }
-        public Guid? AvatarMediaId { get; init; }
-        public Guid? CoverMediaId { get; init; }
-        public DateOnly? DateOfBirth { get; init; }
+        public DateOnly DateOfBirth { get; init; }
         public BirthdayVisibility BirthdayVisibility { get; init; }
         public string? CurrentCity { get; init; }
         public string? Hometown { get; init; }
@@ -209,10 +197,11 @@ public sealed class UserProfileRepository(
         public string? FriendshipState { get; init; }
     }
 
+    internal sealed record ProfileMedia(Guid? AvatarMediaId, Guid? CoverMediaId, Gender Gender);
+
     internal sealed record BirthdayCandidate(
         Guid UserId,
-        string? Username,
         string DisplayName,
-        Guid? AvatarMediaId,
+        string? AvatarUrl,
         DateOnly DateOfBirth);
 }

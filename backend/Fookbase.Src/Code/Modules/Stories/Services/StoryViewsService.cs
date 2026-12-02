@@ -81,7 +81,7 @@ public sealed class StoryViewsService(
                 ApplicationErrorType.FORBIDDEN));
         }
 
-        var query = await repository.QueryStoryViewsAsync(storyId);
+        var query = repository.QueryStoryViews(storyId);
         if (cursor is not null)
         {
             query = query.Where(view =>

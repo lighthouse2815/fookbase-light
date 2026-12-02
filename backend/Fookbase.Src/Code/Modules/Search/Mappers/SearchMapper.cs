@@ -30,7 +30,8 @@ internal static partial class SearchMapper
     [MapProperty(nameof(PostResponse.Id), nameof(SearchPostResponse.PostId))]
     [MapProperty(nameof(PostResponse.Content), nameof(SearchPostResponse.Snippet), Use = nameof(Snippet))]
     [MapProperty(nameof(PostResponse.ContainerType), nameof(SearchPostResponse.ContainerType), Use = nameof(DefaultContainerType))]
-    internal static partial SearchPostResponse ToPostResponse(PostResponse post, Guid containerId);
+    [MapPropertyFromSource(nameof(SearchPostResponse.Post))]
+    internal static partial SearchPostResponse ToPostResponse(PostResponse post, Guid containerId, string? groupName);
 
     [MapProperty(nameof(SearchRepository.EventRow.Id), nameof(SearchEventResponse.EventId))]
     [MapProperty(nameof(SearchRepository.EventRow.Going), nameof(SearchEventResponse.GoingCount))]
@@ -51,7 +52,7 @@ internal static partial class SearchMapper
     internal static partial SearchHashtagResponse ToHashtagResponse(HashtagSearchResult hashtag);
 
     private static string? PersonAvatarUrl(SearchRepository.PersonRow person) =>
-        UserProfileRoutes.AvatarUrl(person.UserId, person.AvatarMediaId);
+        UserProfileRoutes.AvatarUrl(person.UserId);
 
     private static string? GroupCoverUrl(SearchRepository.GroupRow group) =>
         group.CoverMediaId is null ? null : $"/api/groups/{group.GroupId}/cover";

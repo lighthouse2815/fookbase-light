@@ -21,7 +21,7 @@ public sealed class MessagesController(
         StartDirectCoreAsync(userId, cancellationToken);
 
     [HttpPost("conversations/direct")]
-    public Task<IActionResult> StartDirectAsync([FromBody] CreateDirectConversationRequest request, CancellationToken cancellationToken) =>
+    public Task<IActionResult> StartDirectAsync(CreateDirectConversationRequest request, CancellationToken cancellationToken) =>
         StartDirectCoreAsync(request.UserId, cancellationToken);
 
     private async Task<IActionResult> StartDirectCoreAsync(Guid userId, CancellationToken cancellationToken)
@@ -32,7 +32,7 @@ public sealed class MessagesController(
     }
 
     [HttpPost("conversations/group")]
-    public async Task<IActionResult> CreateGroupAsync([FromBody] CreateGroupConversationRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> CreateGroupAsync(CreateGroupConversationRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
         var result = await conversations.CreateGroupConversationAsync(actorUserId, request, cancellationToken);
@@ -56,7 +56,7 @@ public sealed class MessagesController(
     }
 
     [HttpPatch("conversations/{conversationId:guid}")]
-    public async Task<IActionResult> UpdateConversationAsync(Guid conversationId, [FromBody] UpdateConversationRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> UpdateConversationAsync(Guid conversationId, UpdateConversationRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
         var result = await conversations.UpdateConversationAsync(actorUserId, conversationId, request, cancellationToken);
@@ -72,7 +72,7 @@ public sealed class MessagesController(
     }
 
     [HttpPost("conversations/{conversationId:guid}/messages")]
-    public async Task<IActionResult> SendMessageAsync(Guid conversationId, [FromBody] SendMessageRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> SendMessageAsync(Guid conversationId, SendMessageRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
         var result = await messages.SendMessageAsync(actorUserId, conversationId, request, cancellationToken);
@@ -88,7 +88,7 @@ public sealed class MessagesController(
     }
 
     [HttpPost("conversations/{conversationId:guid}/read")]
-    public async Task<IActionResult> MarkConversationReadAsync(Guid conversationId, [FromBody] MarkConversationReadRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> MarkConversationReadAsync(Guid conversationId, MarkConversationReadRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
         var result = await messages.MarkConversationReadAsync(actorUserId, conversationId, request, cancellationToken);
@@ -96,7 +96,7 @@ public sealed class MessagesController(
     }
 
     [HttpPost("conversations/{conversationId:guid}/participants")]
-    public async Task<IActionResult> AddParticipantsAsync(Guid conversationId, [FromBody] AddConversationParticipantsRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> AddParticipantsAsync(Guid conversationId, AddConversationParticipantsRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
         var result = await conversations.AddParticipantsAsync(actorUserId, conversationId, request, cancellationToken);
@@ -112,7 +112,7 @@ public sealed class MessagesController(
     }
 
     [HttpPatch("conversations/{conversationId:guid}/participants/{userId:guid}/role")]
-    public async Task<IActionResult> ChangeParticipantRoleAsync(Guid conversationId, Guid userId, [FromBody] ChangeConversationParticipantRoleRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> ChangeParticipantRoleAsync(Guid conversationId, Guid userId, ChangeConversationParticipantRoleRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
         var result = await conversations.ChangeParticipantRoleAsync(actorUserId, conversationId, userId, request, cancellationToken);
@@ -128,7 +128,7 @@ public sealed class MessagesController(
     }
 
     [HttpPost("conversations/{conversationId:guid}/transfer-ownership")]
-    public async Task<IActionResult> TransferOwnershipAsync(Guid conversationId, [FromBody] TransferConversationOwnershipRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> TransferOwnershipAsync(Guid conversationId, TransferConversationOwnershipRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
         var result = await conversations.TransferOwnershipAsync(actorUserId, conversationId, request, cancellationToken);
@@ -136,7 +136,7 @@ public sealed class MessagesController(
     }
 
     [HttpPost("{messageId:guid}/reactions")]
-    public async Task<IActionResult> SetReactionAsync(Guid messageId, [FromBody] SetMessageReactionRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> SetReactionAsync(Guid messageId, SetMessageReactionRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
         var result = await reactions.SetReactionAsync(actorUserId, messageId, request, cancellationToken);
@@ -152,7 +152,7 @@ public sealed class MessagesController(
     }
 
     [HttpPatch("{messageId:guid}")]
-    public async Task<IActionResult> EditMessageAsync(Guid messageId, [FromBody] EditMessageRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> EditMessageAsync(Guid messageId, EditMessageRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
         var result = await messages.EditMessageAsync(actorUserId, messageId, request, cancellationToken);

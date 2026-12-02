@@ -14,10 +14,12 @@ namespace Fookbase.Api.Modules.Notifications.Services;
 
 public sealed class NotificationService(
     NotificationsRepository repository,
+    SystemAnnouncementsRepository announcementsRepository,
     NotificationVisibilityService visibility,
     FookbaseUnitOfWork unitOfWork,
     IHubContext<NotificationsHub> hubContext,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    ILogger<NotificationService> logger)
 {
     public const int DefaultPageSize = 20;
     public const int MaximumPageSize = 100;
@@ -140,14 +142,42 @@ public sealed class NotificationService(
             }
 
             var response = (await ToResponsesAsync([notification], cancellationToken))[0];
-            await hubContext.Clients.User(notification.RecipientUserId.ToString())
-                .SendAsync("NotificationReceived", response, cancellationToken);
+            await SendRealtimeAsync(response, cancellationToken);
         }
         catch (Exception)
         {
             // Realtime delivery is best effort. Persisted notifications remain the source of truth.
         }
     }
+
+    internal async Task PublishAnnouncementAsync(SystemAnnouncement announcement)
+    {
+        // Inbox delivery is already committed. Limit the time spent notifying live connections.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var content = new NotificationAnnouncementResponse(announcement.Title, announcement.Body);
+        try
+        {
+            await Parallel.ForEachAsync(announcementsRepository.QueryRecipients(announcement.Id),
+                new ParallelOptions { MaxDegreeOfParallelism = 16, CancellationToken = timeout.Token },
+                async (notification, cancellationToken) =>
+                {
+                    var response = NotificationsMapper.ToNotificationResponse(notification, null, null, null, null, null);
+                    await SendRealtimeAsync(response with { Announcement = content }, cancellationToken);
+                });
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        {
+            logger.LogWarning("Realtime delivery timed out for announcement {AnnouncementId}", announcement.Id);
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "Realtime delivery failed for announcement {AnnouncementId}", announcement.Id);
+        }
+    }
+
+    private Task SendRealtimeAsync(NotificationResponse response, CancellationToken cancellationToken) =>
+        hubContext.Clients.User(response.RecipientUserId.ToString())
+            .SendAsync("NotificationReceived", response, cancellationToken);
 
     internal IQueryable<Notification> FriendRequestNotifications(Guid recipientUserId) =>
         repository.QueryFriendRequestNotifications(recipientUserId);
@@ -156,6 +186,14 @@ public sealed class NotificationService(
         IReadOnlyList<Notification> notifications,
         CancellationToken cancellationToken)
     {
+        var announcementIds = notifications
+            .Where(notification => notification.Type == NotificationType.SYSTEM_ANNOUNCEMENT && notification.EntityId is not null)
+            .Select(notification => notification.EntityId!.Value)
+            .Distinct()
+            .ToArray();
+        var announcements = announcementIds.Length == 0
+            ? new Dictionary<Guid, SystemAnnouncement>()
+            : await announcementsRepository.LoadAsync(announcementIds, cancellationToken);
         var commentIds = notifications
             .Where(notification => notification.EntityType == NotificationEntityType.COMMENT && notification.EntityId is not null)
             .Select(notification => notification.EntityId!.Value)
@@ -212,7 +250,7 @@ public sealed class NotificationService(
                     profile.UserId,
                     PublicProfileHandle.From(profile.User.UserName),
                     profile.DisplayName,
-                    UserProfileRoutes.AvatarUrl(profile.UserId, profile.AvatarMediaId)))
+                    UserProfileRoutes.AvatarUrl(profile.UserId)))
                 .ToDictionaryAsync(profile => profile.UserId, cancellationToken);
 
         return notifications.Select(notification =>
@@ -235,8 +273,12 @@ public sealed class NotificationService(
                 }
                 : null;
             if (parentEntityId == Guid.Empty) parentEntityId = null;
-            return NotificationsMapper.ToNotificationResponse(
+            var response = NotificationsMapper.ToNotificationResponse(
                 notification, profile?.Username, profile?.DisplayName, parentEntityId, profile?.AvatarUrl, pageTarget?.Username);
+            return notification.Type == NotificationType.SYSTEM_ANNOUNCEMENT &&
+                notification.EntityId is Guid announcementId && announcements.TryGetValue(announcementId, out var announcement)
+                ? response with { Announcement = new(announcement.Title, announcement.Body) }
+                : response;
         }).ToList();
     }
 

@@ -24,7 +24,7 @@ public sealed class AdsController(AdBannerService service, AdProposalService pro
         Results.Ok(await proposals.ListMineAsync(User.GetUserId(), page, cancellationToken));
 
     [HttpPost("proposals")]
-    public async Task<IResult> SubmitProposalAsync([FromBody] CreateAdProposalRequest request, CancellationToken cancellationToken)
+    public async Task<IResult> SubmitProposalAsync(CreateAdProposalRequest request, CancellationToken cancellationToken)
     {
         var result = await proposals.SubmitAsync(User.GetUserId(), request, cancellationToken);
         return result.Succeeded
@@ -33,7 +33,7 @@ public sealed class AdsController(AdBannerService service, AdProposalService pro
     }
 
     [HttpPut("proposals/{id:guid}")]
-    public async Task<IResult> UpdateProposalAsync(Guid id, [FromBody] CreateAdProposalRequest request,
+    public async Task<IResult> UpdateProposalAsync(Guid id, CreateAdProposalRequest request,
         CancellationToken cancellationToken)
     {
         var result = await proposals.UpdateAsync(id, User.GetUserId(), request, cancellationToken);

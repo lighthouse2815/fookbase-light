@@ -189,7 +189,7 @@ public sealed class StoriesService(
         }
 
         var now = timeProvider.GetUtcNow();
-        var query = await repository.QueryArchivedStoriesAsync(actorUserId, now);
+        var query = repository.QueryArchivedStories(actorUserId, now);
         if (cursor is not null)
         {
             query = query.Where(story =>
@@ -306,12 +306,12 @@ public sealed class StoriesService(
             return [];
         }
 
-        return await (await repository.QueryUserProfilesAsync(userIds))
+        return await repository.QueryUserProfiles(userIds)
             .Select(profile => new ProfileRow(
                 profile.UserId,
                 PublicProfileHandle.From(profile.User.UserName),
                 profile.DisplayName,
-                UserProfileRoutes.AvatarUrl(profile.UserId, profile.AvatarMediaId)))
+                UserProfileRoutes.AvatarUrl(profile.UserId)))
             .ToDictionaryAsync(profile => profile.UserId, cancellationToken);
     }
 

@@ -14,8 +14,8 @@ public sealed class ReportsController(ReportsService reportsService) : Controlle
 {
     [HttpPost("users/{userId:guid}")]
     public async Task<IResult> ReportUserAsync(
-        [FromRoute] Guid userId,
-        [FromBody] CreateReportRequest request,
+        Guid userId,
+        CreateReportRequest request,
         CancellationToken cancellationToken)
     {
         var actorUserId = User.GetUserId();
@@ -27,8 +27,8 @@ public sealed class ReportsController(ReportsService reportsService) : Controlle
 
     [HttpPost("posts/{postId:guid}")]
     public async Task<IResult> ReportPostAsync(
-        [FromRoute] Guid postId,
-        [FromBody] CreateReportRequest request,
+        Guid postId,
+        CreateReportRequest request,
         CancellationToken cancellationToken)
     {
         var actorUserId = User.GetUserId();

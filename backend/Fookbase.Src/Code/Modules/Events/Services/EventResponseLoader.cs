@@ -45,13 +45,13 @@ public sealed class EventResponseLoader(EventsRepository repository, EventAccess
                 x?.AvatarMediaId is null ? null : $"/api/pages/{item.HostId}/avatar");
         }
         var u = await repository.QueryUserHost(item)
-            .Select(profile => new { profile.DisplayName, Username = profile.User.UserName, profile.AvatarMediaId })
+            .Select(profile => new { profile.DisplayName, Username = profile.User.UserName })
             .SingleOrDefaultAsync(ct);
         return EventsMapper.ToHostResponse(
             item,
             "user",
             u?.DisplayName ?? "User",
             u is null ? null : PublicProfileHandle.From(u.Username),
-            UserProfileRoutes.AvatarUrl(item.HostId, u?.AvatarMediaId));
+            UserProfileRoutes.AvatarUrl(item.HostId));
     }
 }

@@ -17,7 +17,7 @@ public sealed class RegistrationController(
     [AllowAnonymous]
     [EnableRateLimiting("auth-sensitive")]
     public async Task<IResult> StartRegistrationAsync(
-        [FromBody] RegistrationStartRequest request,
+        RegistrationStartRequest request,
         CancellationToken cancellationToken)
     {
         var result = await registrationChallengeService.StartAsync(request, cancellationToken);
@@ -28,7 +28,7 @@ public sealed class RegistrationController(
     [AllowAnonymous]
     [EnableRateLimiting("auth-sensitive")]
     public async Task<IResult> ResendRegistrationAsync(
-        [FromBody] RegistrationResendRequest request,
+        RegistrationResendRequest request,
         CancellationToken cancellationToken)
     {
         var result = await registrationChallengeService.ResendAsync(request, cancellationToken);
@@ -39,7 +39,7 @@ public sealed class RegistrationController(
     [AllowAnonymous]
     [EnableRateLimiting("auth-sensitive")]
     public async Task<IResult> VerifyRegistrationAsync(
-        [FromBody] RegistrationVerifyRequest request,
+        RegistrationVerifyRequest request,
         CancellationToken cancellationToken)
     {
         var result = await registrationChallengeService.VerifyAsync(

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Fookbase.Api.Modules.Notifications.DTOs.Responses;
 
 public sealed record NotificationResponse(
@@ -14,4 +16,8 @@ public sealed record NotificationResponse(
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset? ReadAtUtc,
     string? ActorAvatarUrl = null,
-    string? PageUsername = null);
+    string? PageUsername = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NotificationAnnouncementResponse? Announcement { get; init; }
+}

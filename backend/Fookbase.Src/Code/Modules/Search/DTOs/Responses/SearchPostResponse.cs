@@ -12,4 +12,6 @@ public sealed record SearchPostResponse(
     IReadOnlyDictionary<string, int> ReactionCounts,
     string ContainerType,
     Guid ContainerId,
-    DateTimeOffset CreatedAtUtc);
+    DateTimeOffset CreatedAtUtc,
+    PostResponse Post,
+    string? GroupName);

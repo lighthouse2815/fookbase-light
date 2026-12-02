@@ -29,7 +29,7 @@ public sealed class SessionsController(
     [AdminAudit]
     [Authorize]
     public async Task<IResult> RevokeSessionAsync(
-        [FromRoute] Guid sessionId,
+        Guid sessionId,
         CancellationToken cancellationToken)
     {
         var userId = User.GetUserId();

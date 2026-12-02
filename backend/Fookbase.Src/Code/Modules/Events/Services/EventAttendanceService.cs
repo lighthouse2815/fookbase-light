@@ -143,7 +143,7 @@ public sealed class EventAttendanceService(
             x.Participant,
             PublicProfileHandle.From(x.Username),
             x.DisplayName,
-            UserProfileRoutes.AvatarUrl(x.Participant.UserId, x.AvatarMediaId))).ToList();
+            UserProfileRoutes.AvatarUrl(x.Participant.UserId))).ToList();
         return ApplicationResult<EventCursorPageResponse<EventParticipantResponse>>.Success(new(
             items,
             rows.Count > limit ? new EventCursor(rows[limit - 1].Participant.RespondedAtUtc, rows[limit - 1].Participant.UserId).Encode() : null));

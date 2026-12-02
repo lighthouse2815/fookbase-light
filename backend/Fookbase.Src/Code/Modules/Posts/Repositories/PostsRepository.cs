@@ -8,20 +8,21 @@ using Fookbase.Api.Shared.Caching;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
-using Volo.Abp.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Posts.Repositories;
 
-public sealed class PostsRepository(IDbContextProvider<FookbaseDbContext> dbContextProvider)
+public sealed class PostsRepository(FookbaseDbContextProvider dbContextProvider)
     : EfCoreRepository<FookbaseDbContext, Post>(dbContextProvider)
 {
+    private readonly FookbaseDbContext dbContext = dbContextProvider.Context;
+
     internal Task<Post?> FindActivePostForUpdateAsync(Guid postId, CancellationToken cancellationToken) =>
         FindAsync(
             item => item.Id == postId && item.DeletedAtUtc == null,
             includeDetails: false, cancellationToken: cancellationToken);
 
     internal async Task<int> ClearOtherPinnedPostsAsync(Guid actorUserId, Guid postId, CancellationToken cancellationToken) =>
-        await (await GetDbSetAsync())
+        await dbContext.Posts
             .TagWith(CacheInvalidationInterceptor.Tag(CacheRegion.Posts))
             .Where(item => item.AuthorUserId == actorUserId &&
                 item.ContainerType == PostContainerType.PROFILE &&
@@ -31,20 +32,19 @@ public sealed class PostsRepository(IDbContextProvider<FookbaseDbContext> dbCont
                 cancellationToken);
 
     internal async Task<Post?> FindActivePostAsync(Guid postId, CancellationToken cancellationToken) =>
-        await (await GetDbSetAsync()).AsNoTracking().SingleOrDefaultAsync(
+        await dbContext.Posts.AsNoTracking().SingleOrDefaultAsync(
             item => item.Id == postId && item.DeletedAtUtc == null,
             cancellationToken);
 
     internal async Task<List<PostMedia>> LoadPostMediaForUpdateAsync(Guid postId, CancellationToken cancellationToken) =>
-        await (await GetDbContextAsync()).PostMedia.Where(x => x.PostId == postId).ToListAsync(cancellationToken);
+        await dbContext.PostMedia.Where(x => x.PostId == postId).ToListAsync(cancellationToken);
 
     internal async Task<bool> HasPostMediaAsync(Guid postId, Guid mediaId, CancellationToken cancellationToken) =>
-        await (await GetDbContextAsync()).PostMedia.AnyAsync(
+        await dbContext.PostMedia.AnyAsync(
             x => x.PostId == postId && x.MediaId == mediaId, cancellationToken);
 
     internal async Task<Dictionary<Guid, PostStatsSnapshot>> LoadStatsAsync(Guid[] postIds, CancellationToken cancellationToken)
     {
-        var dbContext = await GetDbContextAsync();
         if (dbContext.Database.CurrentTransaction is null &&
             ServiceProvider.GetService<PostStatsReadCache>() is { } cache)
         {
@@ -58,7 +58,7 @@ public sealed class PostsRepository(IDbContextProvider<FookbaseDbContext> dbCont
         Guid[] postIds,
         Guid viewerUserId,
         CancellationToken cancellationToken) =>
-        await (await GetDbContextAsync()).PostReactions.AsNoTracking()
+        await dbContext.PostReactions.AsNoTracking()
             .Where(reaction => postIds.Contains(reaction.PostId) && reaction.UserId == viewerUserId)
             .ToDictionaryAsync(
                 reaction => reaction.PostId,
@@ -69,40 +69,40 @@ public sealed class PostsRepository(IDbContextProvider<FookbaseDbContext> dbCont
         Guid[] postIds,
         Guid viewerUserId,
         CancellationToken cancellationToken) =>
-        await (await GetDbContextAsync()).PostSaves.AsNoTracking()
+        await dbContext.PostSaves.AsNoTracking()
             .Where(save => postIds.Contains(save.PostId) && save.UserId == viewerUserId)
             .Select(save => save.PostId)
             .ToHashSetAsync(cancellationToken);
 
     internal async Task<List<PostMedia>> LoadAttachmentsAsync(Guid[] postIds, CancellationToken cancellationToken) =>
-        await (await GetDbContextAsync()).PostMedia.AsNoTracking()
+        await dbContext.PostMedia.AsNoTracking()
             .Where(x => postIds.Contains(x.PostId)).OrderBy(x => x.SortOrder)
             .ToListAsync(cancellationToken);
 
-    internal async Task<IQueryable<PostMention>> QueryPostMentionsAsync(Guid[] postIds) =>
-        (await GetDbContextAsync()).PostMentions.AsNoTracking()
+    internal IQueryable<PostMention> QueryPostMentions(Guid[] postIds) =>
+        dbContext.PostMentions.AsNoTracking()
             .Where(mention => postIds.Contains(mention.PostId));
 
     internal async Task<Dictionary<Guid, string>> LoadMentionedProfilesAsync(
         Guid[] mentionedUserIds,
         CancellationToken cancellationToken) =>
-        await (await GetDbContextAsync()).UserProfiles.AsNoTracking()
+        await dbContext.UserProfiles.AsNoTracking()
             .Where(profile => mentionedUserIds.Contains(profile.UserId))
             .Select(profile => new { profile.UserId, profile.User.UserName })
             .ToDictionaryAsync(profile => profile.UserId, profile => PublicProfileHandle.From(profile.UserName), cancellationToken);
 
-    internal async Task<IQueryable<Page>> QueryPagesAsync(Guid[] pageIds) =>
-        (await GetDbContextAsync()).Pages.AsNoTracking().Where(page => pageIds.Contains(page.Id) && page.DeletedAtUtc == null);
+    internal IQueryable<Page> QueryPages(Guid[] pageIds) =>
+        dbContext.Pages.AsNoTracking().Where(page => pageIds.Contains(page.Id) && page.DeletedAtUtc == null);
 
-    internal async Task<IQueryable<UserProfile>> QueryAuthorProfilesAsync(Guid[] userIds) =>
-        (await GetDbContextAsync()).UserProfiles.AsNoTracking()
+    internal IQueryable<UserProfile> QueryAuthorProfiles(Guid[] userIds) =>
+        dbContext.UserProfiles.AsNoTracking()
             .Where(profile => userIds.Contains(profile.UserId));
 
-    internal async Task<IQueryable<Post>> QueryPostsAsync() =>
-        (await GetDbSetAsync()).AsNoTracking();
+    internal IQueryable<Post> QueryPosts() =>
+        dbContext.Posts.AsNoTracking();
 
     internal async Task<Event?> FindEventAsync(Guid eventId, CancellationToken cancellationToken) =>
-        await (await GetDbContextAsync()).Events.AsNoTracking()
+        await dbContext.Events.AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == eventId, cancellationToken);
 
     internal Task<bool> ActivePostExistsAsync(Guid postId, CancellationToken cancellationToken) =>

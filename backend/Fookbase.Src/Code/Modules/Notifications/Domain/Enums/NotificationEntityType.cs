@@ -12,5 +12,6 @@ public enum NotificationEntityType
     PAGE,
     PAGE_ROLE_INVITATION,
     USER_FOLLOW,
-    EVENT
+    EVENT,
+    SYSTEM_ANNOUNCEMENT
 }

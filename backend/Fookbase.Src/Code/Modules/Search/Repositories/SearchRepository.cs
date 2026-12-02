@@ -60,6 +60,11 @@ public sealed class SearchRepository(FookbaseDbContextProvider dbContextProvider
             .Concat(dbContext.UserProfiles.AsNoTracking().Where(x => userIds.Contains(x.UserId)).Select(x => new { Id = x.UserId, Name = x.DisplayName }))
             .ToDictionaryAsync(x => x.Id, x => x.Name, cancellationToken);
 
+    internal Task<Dictionary<Guid, string>> LoadGroupNamesAsync(Guid[] groupIds, CancellationToken cancellationToken) =>
+        dbContext.Groups.AsNoTracking()
+            .Where(group => groupIds.Contains(group.Id) && group.DeletedAtUtc == null)
+            .ToDictionaryAsync(group => group.Id, group => group.Name, cancellationToken);
+
     internal IQueryable<Post> QueryProfilePosts(PostViewerContext viewer) =>
         PostVisibility.ApplyDirectAccess(dbContext.Posts.AsNoTracking(), viewer)
             .Where(post => post.PostType == PostType.STANDARD);
@@ -95,7 +100,6 @@ public sealed class SearchRepository(FookbaseDbContextProvider dbContextProvider
                 profile.UserId,
                 Username = profile.User.UserName,
                 profile.DisplayName,
-                profile.AvatarMediaId,
                 profile.Bio,
                 FollowerCount = dbContext.UserFollows.AsNoTracking().Count(follow =>
                     follow.FollowingUserId == profile.UserId &&
@@ -155,7 +159,6 @@ public sealed class SearchRepository(FookbaseDbContextProvider dbContextProvider
                 item.UserId,
                 item.Username,
                 item.DisplayName,
-                item.AvatarMediaId,
                 item.Bio,
                 item.FollowerCount,
                 item.FollowingCount,
@@ -170,7 +173,6 @@ public sealed class SearchRepository(FookbaseDbContextProvider dbContextProvider
         Guid UserId,
         string? Username,
         string DisplayName,
-        Guid? AvatarMediaId,
         string? Bio,
         int FollowerCount,
         int FollowingCount,
@@ -324,8 +326,8 @@ public sealed class SearchRepository(FookbaseDbContextProvider dbContextProvider
         Guid Id, string Name, EventHostType HostType, Guid HostId, DateTimeOffset StartsAtUtc,
         EventLocationType LocationType, string? LocationName, Guid? CoverMediaId, int Going, int Interested);
 
-    internal async Task<IQueryable<Post>> QueryVisibleReelsAsync(PostViewerContext viewer) =>
-        PostVisibility.ApplyDirectAccess((await GetDbSetAsync()).AsNoTracking(), viewer)
+    internal IQueryable<Post> QueryVisibleReels(PostViewerContext viewer) =>
+        PostVisibility.ApplyDirectAccess(dbContext.Posts.AsNoTracking(), viewer)
             .Where(post => post.PostType == PostType.REEL &&
                            dbContext.PostMedia.Any(postMedia =>
                                postMedia.PostId == post.Id &&

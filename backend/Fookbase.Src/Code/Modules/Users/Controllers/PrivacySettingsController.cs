@@ -17,7 +17,7 @@ public sealed class PrivacySettingsController(UserPrivacySettingsService privacy
 
     [HttpPatch]
     public async Task<IResult> UpdateAsync(
-        [FromBody] UpdatePrivacySettingsRequest request,
+        UpdatePrivacySettingsRequest request,
         CancellationToken cancellationToken) =>
         Results.Ok(await privacySettingsService.UpdateAsync(User.GetUserId(), request, cancellationToken));
 }

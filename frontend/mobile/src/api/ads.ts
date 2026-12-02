@@ -29,7 +29,7 @@ interface AdProposalPage {
 
 export const adsApi = {
   banner: async (signal?: AbortSignal) =>
-    (await apiRequest<AdBanner | undefined>('/api/ads/sidebar', { signal })) ?? null,
+    (await apiRequest<AdBanner | null | undefined>('/api/ads/sidebar', { signal })) ?? null,
   proposals: (offset: number, signal?: AbortSignal) =>
     apiRequest<AdProposalPage>(`/api/ads/proposals?offset=${offset}`, { signal }),
   submit: (draft: AdProposalDraft) =>

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { Bell, CalendarDays, ChevronRight, ClipboardList, Flag, LayoutDashboard, LoaderCircle, LogOut, Megaphone, PanelsTopLeft, RefreshCw, ShieldCheck, Users, UsersRound, X } from 'lucide-react'
+import { Bell, BellRing, CalendarDays, ChevronRight, ClipboardList, Flag, LayoutDashboard, LoaderCircle, LogOut, Megaphone, PanelsTopLeft, RefreshCw, ShieldCheck, Users, UsersRound, X } from 'lucide-react'
 import { adminApi } from './api/admin'
 import type { AuthenticationResponse } from './api/auth'
 import type { AdminDashboard as DashboardData, AdminUser, ModerationReport, ReportStatus, ReportTargetType, UserModerationState } from './api/admin'
@@ -12,10 +12,11 @@ import { AccountAvatar } from './AccountAvatar'
 import UserDetailDialog from './UserDetailDialog'
 import SecurityPanel from './SecurityPanel'
 import AdminAuditLog from './features/admin-audit/AdminAuditLog'
+import AnnouncementsPanel from './features/announcements/AnnouncementsPanel'
 
 const DashboardOverview = lazy(() => import('./DashboardOverview'))
 
-type Tab = 'overview' | 'reports' | 'users' | 'pages' | 'groups' | 'ads' | 'security' | 'auditLog'
+type Tab = 'overview' | 'reports' | 'users' | 'pages' | 'groups' | 'ads' | 'announcements' | 'security' | 'auditLog'
 type ReportFilters = { status: ReportStatus | 'all'; target: ReportTargetType | 'all' }
 type ReportRequest = ReportFilters & { page?: number | string }
 type ReportList = { items: ModerationReport[]; total?: number; nextPage?: number | string }
@@ -233,6 +234,7 @@ export default function AdminDashboard({ username, onSignOut, onSessionChanged, 
     { value: 'pages' as const, label: t('pages'), icon: PanelsTopLeft },
     { value: 'groups' as const, label: t('groups'), icon: UsersRound },
     { value: 'ads' as const, label: t('ads'), icon: Megaphone },
+    { value: 'announcements' as const, label: t('announcements'), icon: BellRing },
     { value: 'security' as const, label: t('security'), icon: ShieldCheck },
     { value: 'auditLog' as const, label: t('auditLog'), icon: ClipboardList },
   ]
@@ -260,13 +262,14 @@ export default function AdminDashboard({ username, onSignOut, onSessionChanged, 
               <span className="page-heading-icon"><PageIcon size={23} aria-hidden="true" /></span>
               <div><h1>{t(tab)}</h1><p>{t(description)}</p></div>
             </div>
-            {tab !== 'ads' && tab !== 'security' && tab !== 'auditLog' && !communityKind && <div className="heading-actions">
+            {(tab === 'overview' || tab === 'reports' || tab === 'users') && <div className="heading-actions">
               <span className="date-chip"><CalendarDays size={14} aria-hidden="true" />{new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date())}</span>
               <button type="button" onClick={() => void refresh()} disabled={loading} className="refresh-button"><RefreshCw size={14} className={loading ? 'spin' : ''} />{t('refresh')}</button>
             </div>}
           </div>
           {error && <div role="alert" className="mb-5 flex items-center justify-between gap-4 rounded-xl border border-danger/30 bg-danger/10 p-4 text-sm text-danger"><span>{error}</span><button type="button" aria-label={t('close')} onClick={() => setError(null)}><X size={16} /></button></div>}
           {tab === 'auditLog' ? <AdminAuditLog />
+            : tab === 'announcements' ? <AnnouncementsPanel />
             : tab === 'security' ? <SecurityPanel onSessionChanged={onSessionChanged} onSessionEnded={onSessionEnded} />
             : tab === 'ads' ? <AdProposalsPanel /> : communityKind ? <CommunityPanel key={communityKind} kind={communityKind} /> : loading && !dashboard ? <div className="workspace-state" role="status"><LoaderCircle size={28} className="spin" />{t('loadingDashboard')}</div> : !dashboard ? <div className="workspace-state"><ShieldCheck size={30} /><p>{t('unableLoad')}</p><button className="refresh-button" type="button" onClick={() => void refresh()}>{t('retry')}</button></div> : <>
           {tab === 'overview' && <Suspense fallback={<div className="workspace-state" role="status">{t('loadingDashboard')}</div>}><DashboardOverview data={dashboard} onOpenReports={showPendingReports} refreshedAt={currentTime} /></Suspense>}

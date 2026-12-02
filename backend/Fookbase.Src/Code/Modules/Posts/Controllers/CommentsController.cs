@@ -14,8 +14,8 @@ public sealed class CommentsController(PostsUseCase useCase) : ControllerBase
     [HttpPost("{postId:guid}/comments")]
     [Authorize]
     public async Task<IResult> CreateCommentAsync(
-        [FromRoute] Guid postId,
-        [FromBody] CreateCommentRequest request,
+        Guid postId,
+        CreateCommentRequest request,
         CancellationToken cancellationToken)
     {
         var actorUserId = User.GetUserId();
@@ -30,8 +30,8 @@ public sealed class CommentsController(PostsUseCase useCase) : ControllerBase
     [HttpPut("comments/{commentId:guid}")]
     [Authorize]
     public async Task<IResult> UpdateCommentAsync(
-        [FromRoute] Guid commentId,
-        [FromBody] UpdateCommentRequest request,
+        Guid commentId,
+        UpdateCommentRequest request,
         CancellationToken cancellationToken)
     {
         var actorUserId = User.GetUserId();
@@ -44,7 +44,7 @@ public sealed class CommentsController(PostsUseCase useCase) : ControllerBase
     [HttpDelete("comments/{commentId:guid}")]
     [Authorize]
     public async Task<IResult> DeleteCommentAsync(
-        [FromRoute] Guid commentId,
+        Guid commentId,
         CancellationToken cancellationToken)
     {
         var result = await useCase.DeleteCommentAsync(User.GetUserId(), commentId, cancellationToken);
@@ -54,10 +54,10 @@ public sealed class CommentsController(PostsUseCase useCase) : ControllerBase
     [HttpGet("{postId:guid}/comments")]
     [AllowAnonymous]
     public async Task<IResult> GetCommentsAsync(
-        [FromRoute] Guid postId,
+        Guid postId,
         CancellationToken cancellationToken,
-        [FromQuery] int offset = 0,
-        [FromQuery] int limit = 20)
+        int offset = 0,
+        int limit = 20)
     {
         var viewerUserId = User.Identity?.IsAuthenticated == true ? User.GetUserId() : (Guid?)null;
 
@@ -69,8 +69,8 @@ public sealed class CommentsController(PostsUseCase useCase) : ControllerBase
     [HttpPut("comments/{commentId:guid}/reaction")]
     [Authorize]
     public async Task<IResult> SetCommentReactionAsync(
-        [FromRoute] Guid commentId,
-        [FromBody] SetReactionRequest request,
+        Guid commentId,
+        SetReactionRequest request,
         CancellationToken cancellationToken)
     {
         var actorUserId = User.GetUserId();
@@ -83,7 +83,7 @@ public sealed class CommentsController(PostsUseCase useCase) : ControllerBase
     [HttpDelete("comments/{commentId:guid}/reaction")]
     [Authorize]
     public async Task<IResult> RemoveCommentReactionAsync(
-        [FromRoute] Guid commentId,
+        Guid commentId,
         CancellationToken cancellationToken)
     {
         var actorUserId = User.GetUserId();

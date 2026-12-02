@@ -7,6 +7,7 @@ using Fookbase.Api.Modules.Groups.Entities;
 using Fookbase.Api.Modules.Identity.Entities;
 using Fookbase.Api.Modules.Media.Entities;
 using Fookbase.Api.Modules.Messages.Entities;
+using Fookbase.Api.Modules.Notifications.Domain.Enums;
 using Fookbase.Api.Modules.Notifications.Entities;
 using Fookbase.Api.Modules.Pages.Entities;
 using Fookbase.Api.Modules.Photos.Entities;
@@ -104,6 +105,9 @@ public sealed class FookbaseDbContext(DbContextOptions<FookbaseDbContext> option
     public DbSet<MessageNotification> MessageNotifications => Set<MessageNotification>();
 
     public DbSet<Notification> Notifications => Set<Notification>();
+
+    public DbSet<SystemAnnouncement> SystemAnnouncements => Set<SystemAnnouncement>();
+
     public DbSet<PushDevice> PushDevices => Set<PushDevice>();
     public DbSet<PushDeliveryReceipt> PushDeliveryReceipts => Set<PushDeliveryReceipt>();
 
@@ -157,6 +161,9 @@ public sealed class FookbaseDbContext(DbContextOptions<FookbaseDbContext> option
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+
+        builder.Entity<Notification>().HasIndex(notification => notification.EntityId)
+            .HasFilter($"\"EntityType\" = {(int)NotificationEntityType.SYSTEM_ANNOUNCEMENT}");
 
         builder.Entity<User>(entity =>
         {

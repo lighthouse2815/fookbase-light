@@ -2,6 +2,11 @@ import { apiBaseUrl, apiRequest, getAccessToken } from './client'
 
 export const maximumDisplayNameLength = 20
 
+interface Birthday {
+  month: number
+  day: number
+}
+
 export interface UserProfile {
   userId: string
   username: string
@@ -17,7 +22,7 @@ export interface UserProfile {
   isFollowing: boolean | null
   isFollowedBy: boolean | null
   friendshipState: string | null
-  birthday?: { month: number; day: number } | null
+  birthday?: Birthday | null
   birthdayVisibility?: 'onlyme' | 'friends' | 'public' | null
   hometown?: string | null
   workplace?: string | null
@@ -27,12 +32,9 @@ export interface UserProfile {
 
 export interface BirthdayFriend {
   userId: string
-  username: string
   displayName: string
   avatarUrl: string | null
-  month: number
-  day: number
-  friendshipState: string
+  birthday: Birthday
 }
 
 export interface CursorPageResponse<T> {

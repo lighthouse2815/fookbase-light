@@ -24,7 +24,7 @@ public sealed class PagesController(
     [HttpPost]
     [Authorize]
     public async Task<IActionResult> CreateAsync(
-        [FromBody] CreatePageRequest request,
+        CreatePageRequest request,
         CancellationToken cancellationToken) => await ExecuteValueAsync(User,
         actorUserId => service.CreateAsync(actorUserId, request, cancellationToken), value => Created($"/api/pages/{value.Id}", value));
 
@@ -32,7 +32,7 @@ public sealed class PagesController(
     [OutputCache(PolicyName = RedisOutputCachePolicies.PublicPages)]
     [AllowAnonymous]
     public async Task<IActionResult> GetAsync(
-        [FromRoute] string idOrUsername,
+        string idOrUsername,
         CancellationToken cancellationToken)
     {
         var result = await service.GetAsync(idOrUsername, ViewerId(User), cancellationToken);
@@ -42,65 +42,65 @@ public sealed class PagesController(
     [HttpPatch("{pageId:guid}")]
     [Authorize]
     public async Task<IActionResult> UpdateAsync(
-        [FromRoute] Guid pageId,
-        [FromBody] UpdatePageRequest request,
+        Guid pageId,
+        UpdatePageRequest request,
         CancellationToken cancellationToken) => await ExecuteValueAsync(User,
         actorUserId => service.UpdateAsync(actorUserId, pageId, request, cancellationToken), Ok);
 
     [HttpPatch("{pageId:guid}/media")]
     [Authorize]
     public async Task<IActionResult> SetMediaAsync(
-        [FromRoute] Guid pageId,
-        [FromBody] SetPageMediaRequest request,
+        Guid pageId,
+        SetPageMediaRequest request,
         CancellationToken cancellationToken) => await ExecuteValueAsync(User,
         actorUserId => service.SetMediaAsync(actorUserId, pageId, request, cancellationToken), Ok);
 
     [HttpDelete("{pageId:guid}")]
     [Authorize]
     public async Task<IActionResult> DeleteAsync(
-        [FromRoute] Guid pageId,
+        Guid pageId,
         CancellationToken cancellationToken) => await ExecuteAsync(User, actorUserId => service.DeleteAsync(actorUserId, pageId, cancellationToken));
 
     [HttpPost("{pageId:guid}/publish")]
     [Authorize]
     public async Task<IActionResult> PublishAsync(
-        [FromRoute] Guid pageId,
+        Guid pageId,
         CancellationToken cancellationToken) => await ExecuteValueAsync(User,
         actorUserId => service.PublishAsync(actorUserId, pageId, cancellationToken), Ok);
 
     [HttpPost("{pageId:guid}/unpublish")]
     [Authorize]
     public async Task<IActionResult> UnpublishAsync(
-        [FromRoute] Guid pageId,
+        Guid pageId,
         CancellationToken cancellationToken) => await ExecuteValueAsync(User,
         actorUserId => service.UnpublishAsync(actorUserId, pageId, cancellationToken), Ok);
 
     [HttpPost("{pageId:guid}/follow")]
     [Authorize]
     public async Task<IActionResult> FollowAsync(
-        [FromRoute] Guid pageId,
+        Guid pageId,
         CancellationToken cancellationToken) => await ExecuteAsync(User, actorUserId => service.FollowAsync(actorUserId, pageId, cancellationToken));
 
     [HttpDelete("{pageId:guid}/follow")]
     [Authorize]
     public async Task<IActionResult> UnfollowAsync(
-        [FromRoute] Guid pageId,
+        Guid pageId,
         CancellationToken cancellationToken) => await ExecuteAsync(User, actorUserId => service.UnfollowAsync(actorUserId, pageId, cancellationToken));
 
     [HttpGet("mine")]
     [Authorize]
     public async Task<IActionResult> GetMineAsync(
         CancellationToken cancellationToken,
-        [FromQuery] string? cursor = null,
-        [FromQuery] int limit = PagePagination.DefaultPageSize) => await ExecuteValueAsync(User,
+        string? cursor = null,
+        int limit = PagePagination.DefaultPageSize) => await ExecuteValueAsync(User,
         actorUserId => service.GetMineAsync(actorUserId, cursor, limit, cancellationToken), Ok);
 
     [HttpGet("following")]
     [Authorize]
     public async Task<IActionResult> GetFollowingAsync(
         CancellationToken cancellationToken,
-        [FromQuery] string? cursor = null,
-        [FromQuery] int limit = PagePagination.DefaultPageSize) => await ExecuteValueAsync(User,
+        string? cursor = null,
+        int limit = PagePagination.DefaultPageSize) => await ExecuteValueAsync(User,
         actorUserId => service.GetFollowingAsync(actorUserId, cursor, limit, cancellationToken), Ok);
 
     [HttpGet("discover")]
@@ -108,9 +108,9 @@ public sealed class PagesController(
     [AllowAnonymous]
     public async Task<IActionResult> DiscoverAsync(
         CancellationToken cancellationToken,
-        [FromQuery] string? query = null,
-        [FromQuery] string? cursor = null,
-        [FromQuery] int limit = PagePagination.DefaultPageSize)
+        string? query = null,
+        string? cursor = null,
+        int limit = PagePagination.DefaultPageSize)
     {
         var result = await service.DiscoverAsync(query, cursor, limit, ViewerId(User), cancellationToken);
         return result.Succeeded ? Ok(result.Value) : Failure(result.Error!);
@@ -119,17 +119,17 @@ public sealed class PagesController(
     [HttpGet("{pageId:guid}/members")]
     [Authorize]
     public async Task<IActionResult> GetMembersAsync(
-        [FromRoute] Guid pageId,
+        Guid pageId,
         CancellationToken cancellationToken,
-        [FromQuery] string? cursor = null,
-        [FromQuery] int limit = PagePagination.DefaultPageSize) => await ExecuteValueAsync(User,
+        string? cursor = null,
+        int limit = PagePagination.DefaultPageSize) => await ExecuteValueAsync(User,
         actorUserId => membership.GetMembersAsync(actorUserId, pageId, cursor, limit, cancellationToken), Ok);
 
     [HttpPost("{pageId:guid}/invitations")]
     [Authorize]
     public async Task<IActionResult> InviteAsync(
-        [FromRoute] Guid pageId,
-        [FromBody] CreatePageRoleInvitationRequest request,
+        Guid pageId,
+        CreatePageRoleInvitationRequest request,
         CancellationToken cancellationToken) => await ExecuteValueAsync(User,
         actorUserId => membership.InviteAsync(actorUserId, pageId, request, cancellationToken),
         value => Created($"/api/pages/{pageId}/invitations/{value.Id}", value));
@@ -138,46 +138,46 @@ public sealed class PagesController(
     [Authorize]
     public async Task<IActionResult> GetMyInvitationsAsync(
         CancellationToken cancellationToken,
-        [FromQuery] string? cursor = null,
-        [FromQuery] int limit = PagePagination.DefaultPageSize) => await ExecuteValueAsync(User,
+        string? cursor = null,
+        int limit = PagePagination.DefaultPageSize) => await ExecuteValueAsync(User,
         actorUserId => membership.GetMyInvitationsAsync(actorUserId, cursor, limit, cancellationToken), Ok);
 
     [HttpPost("invitations/{inviteId:guid}/accept")]
     [Authorize]
     public async Task<IActionResult> AcceptInvitationAsync(
-        [FromRoute] Guid inviteId,
+        Guid inviteId,
         CancellationToken cancellationToken) => await ExecuteValueAsync(User,
         actorUserId => membership.AcceptInvitationAsync(actorUserId, inviteId, cancellationToken), Ok);
 
     [HttpPost("invitations/{inviteId:guid}/decline")]
     [Authorize]
     public async Task<IActionResult> DeclineInvitationAsync(
-        [FromRoute] Guid inviteId,
+        Guid inviteId,
         CancellationToken cancellationToken) => await ExecuteValueAsync(User,
         actorUserId => membership.DeclineInvitationAsync(actorUserId, inviteId, cancellationToken), Ok);
 
     [HttpPatch("{pageId:guid}/members/{userId:guid}/role")]
     [Authorize]
     public async Task<IActionResult> ChangeRoleAsync(
-        [FromRoute] Guid pageId,
-        [FromRoute] Guid userId,
-        [FromBody] ChangePageMemberRoleRequest request,
+        Guid pageId,
+        Guid userId,
+        ChangePageMemberRoleRequest request,
         CancellationToken cancellationToken) => await ExecuteValueAsync(User,
         actorUserId => membership.ChangeMemberRoleAsync(actorUserId, pageId, userId, request, cancellationToken), Ok);
 
     [HttpDelete("{pageId:guid}/members/{userId:guid}")]
     [Authorize]
     public async Task<IActionResult> RemoveMemberAsync(
-        [FromRoute] Guid pageId,
-        [FromRoute] Guid userId,
+        Guid pageId,
+        Guid userId,
         CancellationToken cancellationToken) => await ExecuteAsync(User,
         actorUserId => membership.RemoveMemberAsync(actorUserId, pageId, userId, cancellationToken));
 
     [HttpPost("{pageId:guid}/transfer-ownership")]
     [Authorize]
     public async Task<IActionResult> TransferOwnershipAsync(
-        [FromRoute] Guid pageId,
-        [FromBody] TransferPageOwnershipRequest request,
+        Guid pageId,
+        TransferPageOwnershipRequest request,
         CancellationToken cancellationToken) => await ExecuteAsync(User,
         actorUserId => membership.TransferOwnershipAsync(actorUserId, pageId, request, cancellationToken));
 
@@ -185,10 +185,10 @@ public sealed class PagesController(
     [OutputCache(PolicyName = RedisOutputCachePolicies.PublicPosts)]
     [AllowAnonymous]
     public async Task<IActionResult> GetPostsAsync(
-        [FromRoute] Guid pageId,
+        Guid pageId,
         CancellationToken cancellationToken,
-        [FromQuery] string? cursor = null,
-        [FromQuery] int limit = PagePagination.DefaultPageSize)
+        string? cursor = null,
+        int limit = PagePagination.DefaultPageSize)
     {
         var result = await service.GetPostsAsync(pageId, ViewerId(User), cursor, limit, cancellationToken);
         return result.Succeeded ? Ok(result.Value) : Failure(result.Error!);
@@ -197,8 +197,8 @@ public sealed class PagesController(
     [HttpPost("{pageId:guid}/posts")]
     [Authorize]
     public async Task<IActionResult> CreatePostAsync(
-        [FromRoute] Guid pageId,
-        [FromBody] CreatePostRequest request,
+        Guid pageId,
+        CreatePostRequest request,
         CancellationToken cancellationToken) => await ExecuteValueAsync(User,
         actorUserId => service.CreatePostAsync(actorUserId, pageId, request, cancellationToken),
         value => Created($"/api/posts/{value.Id}", value));
@@ -206,16 +206,16 @@ public sealed class PagesController(
     [HttpGet("{pageId:guid}/avatar")]
     [AllowAnonymous]
     public async Task<IActionResult> GetAvatarAsync(
-        [FromRoute] Guid pageId,
+        Guid pageId,
         CancellationToken cancellationToken,
-        [FromQuery] bool redirect = true) => await GetMediaAsync(pageId, PageMediaSlot.AVATAR, redirect, cancellationToken);
+        bool redirect = true) => await GetMediaAsync(pageId, PageMediaSlot.AVATAR, redirect, cancellationToken);
 
     [HttpGet("{pageId:guid}/cover")]
     [AllowAnonymous]
     public async Task<IActionResult> GetCoverAsync(
-        [FromRoute] Guid pageId,
+        Guid pageId,
         CancellationToken cancellationToken,
-        [FromQuery] bool redirect = true) => await GetMediaAsync(pageId, PageMediaSlot.COVER, redirect, cancellationToken);
+        bool redirect = true) => await GetMediaAsync(pageId, PageMediaSlot.COVER, redirect, cancellationToken);
 
     private async Task<IActionResult> GetMediaAsync(Guid pageId, PageMediaSlot slot, bool redirect, CancellationToken cancellationToken)
     {

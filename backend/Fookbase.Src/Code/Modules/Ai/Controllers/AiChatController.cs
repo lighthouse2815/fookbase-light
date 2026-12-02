@@ -16,7 +16,7 @@ public sealed class AiChatController(AiChatService service) : ControllerBase
 {
     [HttpPost("chat")]
     public async Task<IActionResult> ChatAsync(
-        [FromBody] AiChatRequest request,
+        AiChatRequest request,
         CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(User.FindFirstValue(JwtRegisteredClaimNames.Sub), out _))

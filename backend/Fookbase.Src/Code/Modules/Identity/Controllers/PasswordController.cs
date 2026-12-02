@@ -20,7 +20,7 @@ public sealed class PasswordController(
     [AllowAnonymous]
     [EnableRateLimiting("auth-password-recovery")]
     public async Task<IResult> RequestPasswordResetAsync(
-        [FromBody] ForgotPasswordRequest request,
+        ForgotPasswordRequest request,
         CancellationToken cancellationToken)
     {
         await accountSecurityService.RequestPasswordResetAsync(request, cancellationToken);
@@ -32,7 +32,7 @@ public sealed class PasswordController(
     [AllowAnonymous]
     [EnableRateLimiting("auth-password-recovery")]
     public async Task<IResult> ResetPasswordAsync(
-        [FromBody] ResetPasswordRequest request,
+        ResetPasswordRequest request,
         CancellationToken cancellationToken)
     {
         var webTransport = string.Equals(
@@ -61,7 +61,7 @@ public sealed class PasswordController(
     [AdminAudit]
     [Authorize]
     public async Task<IResult> ChangePasswordAsync(
-        [FromBody] ChangePasswordRequest request,
+        ChangePasswordRequest request,
         CancellationToken cancellationToken)
     {
         var userId = User.GetUserId();

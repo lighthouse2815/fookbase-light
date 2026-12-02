@@ -27,7 +27,7 @@ public sealed class StoriesController(
 
     [HttpPost]
     public async Task<IResult> CreateAsync(
-        [FromBody] CreateStoryRequest request,
+        CreateStoryRequest request,
         CancellationToken cancellationToken)
     {
         if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
@@ -41,8 +41,8 @@ public sealed class StoriesController(
     [HttpGet("archive")]
     public async Task<IResult> GetArchiveAsync(
         CancellationToken cancellationToken,
-        [FromQuery] string? cursor = null,
-        [FromQuery] int limit = StoriesService.DefaultPageSize)
+        string? cursor = null,
+        int limit = StoriesService.DefaultPageSize)
     {
         if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
         var result = await service.GetArchiveAsync(actorUserId, cursor, limit, cancellationToken);
@@ -51,7 +51,7 @@ public sealed class StoriesController(
 
     [HttpGet("{storyId:guid}")]
     public async Task<IResult> GetAsync(
-        [FromRoute] Guid storyId,
+        Guid storyId,
         CancellationToken cancellationToken)
     {
         if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
@@ -61,7 +61,7 @@ public sealed class StoriesController(
 
     [HttpDelete("{storyId:guid}")]
     public async Task<IResult> DeleteAsync(
-        [FromRoute] Guid storyId,
+        Guid storyId,
         CancellationToken cancellationToken)
     {
         if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
@@ -71,7 +71,7 @@ public sealed class StoriesController(
 
     [HttpPost("{storyId:guid}/view")]
     public async Task<IResult> RecordViewAsync(
-        [FromRoute] Guid storyId,
+        Guid storyId,
         CancellationToken cancellationToken)
     {
         if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
@@ -81,10 +81,10 @@ public sealed class StoriesController(
 
     [HttpGet("{storyId:guid}/viewers")]
     public async Task<IResult> GetViewersAsync(
-        [FromRoute] Guid storyId,
+        Guid storyId,
         CancellationToken cancellationToken,
-        [FromQuery] string? cursor = null,
-        [FromQuery] int limit = StoriesService.DefaultPageSize)
+        string? cursor = null,
+        int limit = StoriesService.DefaultPageSize)
     {
         if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
         var result = await viewsService.GetViewersAsync(actorUserId, storyId, cursor, limit, cancellationToken);
@@ -93,8 +93,8 @@ public sealed class StoriesController(
 
     [HttpPost("{storyId:guid}/reaction")]
     public async Task<IResult> SetReactionAsync(
-        [FromRoute] Guid storyId,
-        [FromBody] SetStoryReactionRequest request,
+        Guid storyId,
+        SetStoryReactionRequest request,
         CancellationToken cancellationToken)
     {
         if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
@@ -104,7 +104,7 @@ public sealed class StoriesController(
 
     [HttpDelete("{storyId:guid}/reaction")]
     public async Task<IResult> RemoveReactionAsync(
-        [FromRoute] Guid storyId,
+        Guid storyId,
         CancellationToken cancellationToken)
     {
         if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
@@ -114,8 +114,8 @@ public sealed class StoriesController(
 
     [HttpPost("{storyId:guid}/reply")]
     public async Task<IResult> ReplyAsync(
-        [FromRoute] Guid storyId,
-        [FromBody] CreateStoryReplyRequest request,
+        Guid storyId,
+        CreateStoryReplyRequest request,
         CancellationToken cancellationToken)
     {
         if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
@@ -127,13 +127,13 @@ public sealed class StoriesController(
 
     [HttpGet("{storyId:guid}/media/access")]
     public Task<IResult> GetVideoMediaAccessAsync(
-        [FromRoute] Guid storyId,
+        Guid storyId,
         CancellationToken cancellationToken) =>
         GetMediaAccessAsync(storyId, false, cancellationToken);
 
     [HttpGet("{storyId:guid}/media/poster/access")]
     public Task<IResult> GetPosterMediaAccessAsync(
-        [FromRoute] Guid storyId,
+        Guid storyId,
         CancellationToken cancellationToken) =>
         GetMediaAccessAsync(storyId, true, cancellationToken);
 

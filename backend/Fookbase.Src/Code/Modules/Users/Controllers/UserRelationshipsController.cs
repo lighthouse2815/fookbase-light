@@ -14,7 +14,7 @@ public sealed class UserRelationshipsController(FriendsService friendsService) :
 {
     [HttpPost("{userId:guid}/follow")]
     public async Task<IResult> FollowAsync(
-        [FromRoute] Guid userId,
+        Guid userId,
         CancellationToken cancellationToken)
     {
         var result = await friendsService.FollowAsync(User.GetUserId(), userId, cancellationToken);
@@ -23,7 +23,7 @@ public sealed class UserRelationshipsController(FriendsService friendsService) :
 
     [HttpDelete("{userId:guid}/follow")]
     public async Task<IResult> UnfollowAsync(
-        [FromRoute] Guid userId,
+        Guid userId,
         CancellationToken cancellationToken)
     {
         var result = await friendsService.UnfollowAsync(User.GetUserId(), userId, cancellationToken);
@@ -32,7 +32,7 @@ public sealed class UserRelationshipsController(FriendsService friendsService) :
 
     [HttpGet("{userId:guid}/followers")]
     public async Task<IResult> GetFollowersAsync(
-        [FromRoute] Guid userId,
+        Guid userId,
         [FromQuery] FollowPageRequest request,
         CancellationToken cancellationToken)
     {
@@ -42,7 +42,7 @@ public sealed class UserRelationshipsController(FriendsService friendsService) :
 
     [HttpGet("{userId:guid}/following")]
     public async Task<IResult> GetFollowingAsync(
-        [FromRoute] Guid userId,
+        Guid userId,
         [FromQuery] FollowPageRequest request,
         CancellationToken cancellationToken)
     {
@@ -52,7 +52,7 @@ public sealed class UserRelationshipsController(FriendsService friendsService) :
 
     [HttpGet("{userId:guid}/friends")]
     public async Task<IResult> GetFriendsAsync(
-        [FromRoute] Guid userId,
+        Guid userId,
         [FromQuery] FriendPageRequest request,
         CancellationToken cancellationToken)
     {

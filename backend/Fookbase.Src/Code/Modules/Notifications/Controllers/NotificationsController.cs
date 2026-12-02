@@ -68,7 +68,7 @@ public sealed class NotificationsController(
     [HttpPost("push-tokens/zola")]
     [HttpPost("push-tokens/mobile")]
     public async Task<IActionResult> RegisterPushTokenAsync(
-        [FromBody] PushTokenRequest request,
+        PushTokenRequest request,
         CancellationToken cancellationToken)
     {
         if (!TryGetUserId(User, out var userId))
@@ -83,7 +83,7 @@ public sealed class NotificationsController(
     [HttpDelete("push-tokens/zola")]
     [HttpDelete("push-tokens/mobile")]
     public async Task<IActionResult> UnregisterPushTokenAsync(
-        [FromBody] PushTokenRequest request,
+        PushTokenRequest request,
         CancellationToken cancellationToken)
     {
         if (!TryGetUserId(User, out var userId))

@@ -194,7 +194,7 @@ public sealed class FeedRepository(FookbaseDbContextProvider dbContextProvider)
     internal async Task<List<ShareRow>> LoadShareWindowAsync(
         IQueryable<PostShare> window, int limit, CancellationToken cancellationToken)
     {
-        var posts = (await GetDbSetAsync()).AsNoTracking();
+        var posts = dbContext.Posts.AsNoTracking();
         return await (
             from share in window
             join post in posts on share.OriginalPostId equals post.Id

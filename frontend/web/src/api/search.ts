@@ -42,6 +42,8 @@ export interface SearchPost extends Pick<Post, 'authorUserId' | 'mediaIds' | 'co
   snippet: string
   containerId: string
   createdAtUtc: string
+  post?: Post
+  groupName?: string | null
 }
 
 export interface SearchReel {

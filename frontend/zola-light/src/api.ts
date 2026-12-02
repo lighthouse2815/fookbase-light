@@ -123,7 +123,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   }
   if (response.status === 204) return undefined as T
   const body = await response.json()
-  return path.startsWith('/api/auth/') ? body.data as T : body as T
+  return (body?.success === true && typeof body.requestId === 'string' && 'data' in body ? body.data : body) as T
 }
 
 export const authApi = {

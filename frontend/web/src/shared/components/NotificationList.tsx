@@ -44,7 +44,16 @@ export default function NotificationList({ filter, onOpen, scrollable = false }:
             const time = formatPostTimestamp(notification.createdAtUtc)
             return <li key={notification.id}><Link data-notification-id={notification.id} to={presentation.destination} onClick={() => { markNotificationRead(notification.id); onOpen?.() }} className={`notification-focus relative flex cursor-pointer items-start gap-3 rounded-xl px-2 py-2.5 no-underline transition-colors hover:bg-surface-2 ${notification.isRead ? '' : 'bg-primary/10'} ${recentNotificationIds.has(notification.id) ? 'notification-enter' : ''}`}>
               <NotificationAvatar notification={notification} />
-              <span className="min-w-0 flex-1"><span className="block text-sm leading-5 text-text [overflow-wrap:anywhere]">{presentation.actor ? <><strong className="font-semibold">{presentation.actor}</strong> {presentation.message}</> : presentation.text}</span><time dateTime={notification.createdAtUtc} title={time.absolute} className={`mt-1 block text-xs font-medium ${notification.isRead ? 'text-text-muted' : 'text-primary'}`}>{time.compact}</time><span className="sr-only">{notification.isRead ? 'Đã đọc' : 'Chưa đọc'}</span></span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm leading-5 text-text [overflow-wrap:anywhere]">
+                  {notification.announcement ? <strong className="font-semibold">{presentation.text}</strong>
+                    : presentation.actor ? <><strong className="font-semibold">{presentation.actor}</strong> {presentation.message}</>
+                      : presentation.text}
+                </span>
+                {notification.announcement && <span className="mt-1 block whitespace-pre-wrap text-sm text-text-muted [overflow-wrap:anywhere]">{notification.announcement.body}</span>}
+                <time dateTime={notification.createdAtUtc} title={time.absolute} className={`mt-1 block text-xs font-medium ${notification.isRead ? 'text-text-muted' : 'text-primary'}`}>{time.compact}</time>
+                <span className="sr-only">{notification.isRead ? 'Đã đọc' : 'Chưa đọc'}</span>
+              </span>
               {!notification.isRead && <span aria-hidden="true" className="my-auto h-2.5 w-2.5 shrink-0 rounded-full bg-primary" />}
             </Link></li>
           })}

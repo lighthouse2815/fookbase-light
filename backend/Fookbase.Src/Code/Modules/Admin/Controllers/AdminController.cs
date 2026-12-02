@@ -30,7 +30,7 @@ public sealed class AdminController(
 
     [HttpGet("hashtags")]
     [OutputCache(PolicyName = RedisOutputCachePolicies.AdminTopHashtags)]
-    public async Task<IResult> GetTopHashtagsAsync(CancellationToken cancellationToken, [FromQuery] int days = 7)
+    public async Task<IResult> GetTopHashtagsAsync(CancellationToken cancellationToken, int days = 7)
     {
         if (days is not (7 or 30))
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["days"] = ["Use 7 or 30 days."] });
@@ -50,8 +50,8 @@ public sealed class AdminController(
     [HttpPatch("users/{userId:guid}/status")]
     [AdminAudit]
     public async Task<IResult> UpdateUserStatusAsync(
-        [FromRoute] Guid userId,
-        [FromBody] UpdateUserStatusRequest request,
+        Guid userId,
+        UpdateUserStatusRequest request,
         CancellationToken cancellationToken)
     {
         var result = await administrationService.UpdateUserStatusAsync(
@@ -77,8 +77,8 @@ public sealed class AdminController(
     [HttpPatch("reports/{reportId:guid}/status")]
     [AdminAudit]
     public async Task<IResult> UpdateReportStatusAsync(
-        [FromRoute] Guid reportId,
-        [FromBody] UpdateReportStatusRequest request,
+        Guid reportId,
+        UpdateReportStatusRequest request,
         CancellationToken cancellationToken)
     {
         var result = await reportsService.UpdateReportStatusAsync(reportId, request.Status, cancellationToken);
@@ -86,7 +86,7 @@ public sealed class AdminController(
     }
 
     [HttpGet("reports/{reportId:guid}")]
-    public async Task<IResult> GetReportAsync([FromRoute] Guid reportId, CancellationToken cancellationToken)
+    public async Task<IResult> GetReportAsync(Guid reportId, CancellationToken cancellationToken)
     {
         var result = await moderationService.GetReportAsync(reportId, cancellationToken);
         return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
@@ -95,8 +95,8 @@ public sealed class AdminController(
     [HttpPost("reports/{reportId:guid}/dismiss")]
     [AdminAudit]
     public async Task<IResult> DismissReportAsync(
-        [FromRoute] Guid reportId,
-        [FromBody] DismissReportRequest request,
+        Guid reportId,
+        DismissReportRequest request,
         CancellationToken cancellationToken)
     {
         var result = await moderationService.DismissReportAsync(
@@ -107,8 +107,8 @@ public sealed class AdminController(
     [HttpPost("reports/{reportId:guid}/remove-content")]
     [AdminAudit]
     public async Task<IResult> RemoveReportedContentAsync(
-        [FromRoute] Guid reportId,
-        [FromBody] ModerationReasonRequest request,
+        Guid reportId,
+        ModerationReasonRequest request,
         CancellationToken cancellationToken)
     {
         var result = await moderationService.RemoveReportedContentAsync(
@@ -119,8 +119,8 @@ public sealed class AdminController(
     [HttpPost("reports/{reportId:guid}/warn-user")]
     [AdminAudit]
     public async Task<IResult> WarnReportedUserAsync(
-        [FromRoute] Guid reportId,
-        [FromBody] ModerationReasonRequest request,
+        Guid reportId,
+        ModerationReasonRequest request,
         CancellationToken cancellationToken)
     {
         var result = await moderationService.WarnReportedUserAsync(
@@ -141,8 +141,8 @@ public sealed class AdminController(
     [HttpPost("reports/{reportId:guid}/suspend-user")]
     [AdminAudit]
     public async Task<IResult> SuspendReportedUserAsync(
-        [FromRoute] Guid reportId,
-        [FromBody] SuspendUserRequest request,
+        Guid reportId,
+        SuspendUserRequest request,
         CancellationToken cancellationToken)
     {
         var moderatorUserId = User.GetUserId();
@@ -155,7 +155,7 @@ public sealed class AdminController(
     }
 
     [HttpGet("users/{userId:guid}/moderation-state")]
-    public async Task<IResult> GetModerationStateAsync([FromRoute] Guid userId, CancellationToken cancellationToken)
+    public async Task<IResult> GetModerationStateAsync(Guid userId, CancellationToken cancellationToken)
     {
         var result = await moderationService.GetStateAsync(userId, cancellationToken);
         return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
@@ -163,7 +163,7 @@ public sealed class AdminController(
 
     [HttpGet("users/{userId:guid}/moderation-history")]
     public async Task<IResult> GetModerationHistoryAsync(
-        [FromRoute] Guid userId,
+        Guid userId,
         [FromQuery] ModerationHistoryRequest request,
         CancellationToken cancellationToken)
     {
@@ -174,8 +174,8 @@ public sealed class AdminController(
     [HttpPost("users/{userId:guid}/warn")]
     [AdminAudit]
     public async Task<IResult> WarnUserAsync(
-        [FromRoute] Guid userId,
-        [FromBody] ModerationReasonRequest request,
+        Guid userId,
+        ModerationReasonRequest request,
         CancellationToken cancellationToken)
     {
         var result = await moderationService.WarnUserAsync(
@@ -186,8 +186,8 @@ public sealed class AdminController(
     [HttpPost("users/{userId:guid}/suspend")]
     [AdminAudit]
     public async Task<IResult> SuspendUserAsync(
-        [FromRoute] Guid userId,
-        [FromBody] SuspendUserRequest request,
+        Guid userId,
+        SuspendUserRequest request,
         CancellationToken cancellationToken)
     {
         var result = await moderationService.SuspendUserAsync(User.GetUserId(), userId,
@@ -198,8 +198,8 @@ public sealed class AdminController(
     [HttpPost("users/{userId:guid}/unsuspend")]
     [AdminAudit]
     public async Task<IResult> UnsuspendUserAsync(
-        [FromRoute] Guid userId,
-        [FromBody] ModerationReasonRequest request,
+        Guid userId,
+        ModerationReasonRequest request,
         CancellationToken cancellationToken)
     {
         var result = await moderationService.UnsuspendUserAsync(
@@ -210,8 +210,8 @@ public sealed class AdminController(
     [HttpPost("users/{userId:guid}/disable")]
     [AdminAudit]
     public async Task<IResult> DisableUserAsync(
-        [FromRoute] Guid userId,
-        [FromBody] ModerationReasonRequest request,
+        Guid userId,
+        ModerationReasonRequest request,
         CancellationToken cancellationToken)
     {
         var result = await moderationService.DisableUserAsync(
@@ -222,8 +222,8 @@ public sealed class AdminController(
     [HttpPost("users/{userId:guid}/enable")]
     [AdminAudit]
     public async Task<IResult> EnableUserAsync(
-        [FromRoute] Guid userId,
-        [FromBody] ModerationReasonRequest request,
+        Guid userId,
+        ModerationReasonRequest request,
         CancellationToken cancellationToken)
     {
         var result = await moderationService.EnableUserAsync(
@@ -233,7 +233,7 @@ public sealed class AdminController(
 
     [HttpDelete("posts/{postId:guid}")]
     [AdminAudit]
-    public async Task<IResult> DeletePostAsync([FromRoute] Guid postId, CancellationToken cancellationToken)
+    public async Task<IResult> DeletePostAsync(Guid postId, CancellationToken cancellationToken)
     {
         var result = await useCase.DeletePostAsync(postId, cancellationToken);
         return result.Succeeded ? Results.NoContent() : result.Error!.ToHttpResult();

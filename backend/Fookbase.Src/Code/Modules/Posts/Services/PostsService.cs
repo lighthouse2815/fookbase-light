@@ -264,7 +264,7 @@ public sealed class PostsService(
         }
 
         var normalizedQuery = query?.Trim().ToLowerInvariant();
-        var posts = await postAccess.VisiblePostsAsync(viewer);
+        var posts = postAccess.VisiblePosts(viewer);
         if (!string.IsNullOrWhiteSpace(normalizedQuery))
         {
             posts = posts.Where(post => post.Content.ToLower().Contains(normalizedQuery));
@@ -406,7 +406,7 @@ public sealed class PostsService(
             return result.ToApplicationResult();
         }
 
-        var post = await (await repository.QueryPostsAsync()).SingleAsync(post => post.Id == result.Value!.Id, cancellationToken);
+        var post = await repository.QueryPosts().SingleAsync(post => post.Id == result.Value!.Id, cancellationToken);
         return ApplicationResult<PostResponse>.Success(
             (await postResponses.LoadResponsesAsync([post], actorUserId, cancellationToken))[0]);
     }
@@ -545,7 +545,7 @@ public sealed class PostsService(
         int limit,
         CancellationToken cancellationToken = default)
     {
-        var query = await postAccess.VisiblePostsAsync(viewer);
+        var query = postAccess.VisiblePosts(viewer);
         var total = await query.CountAsync(cancellationToken);
         var posts = await query
             .OrderByDescending(post => post.CreatedAtUtc)
@@ -565,7 +565,7 @@ public sealed class PostsService(
         int limit,
         CancellationToken cancellationToken = default)
     {
-        var query = (await postAccess.VisiblePostsAsync(viewer))
+        var query = postAccess.VisiblePosts(viewer)
             .Where(post => post.ContainerType == PostContainerType.PROFILE && post.AuthorUserId == authorUserId);
         var total = await query.CountAsync(cancellationToken);
         var posts = await query

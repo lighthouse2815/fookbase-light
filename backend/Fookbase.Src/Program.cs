@@ -341,6 +341,8 @@ builder.Services.AddHttpClient("expo-push", client =>
     client.Timeout = TimeSpan.FromSeconds(10);
 });
 builder.Services.AddScoped<NotificationService>();
+builder.Services.AddScoped<SystemAnnouncementsRepository>();
+builder.Services.AddScoped<SystemAnnouncementsService>();
 builder.Services.AddScoped<NotificationVisibilityService>();
 builder.Services.AddScoped<PushNotificationService>();
 builder.Services.AddHostedService<PushReceiptWorker>();
@@ -647,8 +649,11 @@ builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
         if (ApiResponse.AppliesTo(context.HttpContext))
         {
             var details = invalidBody ? null : new ValidationProblemDetails(context.ModelState).Errors.ToDictionary();
+            var message = details is { Count: > 0 } && context.HttpContext.Request.Path.StartsWithSegments("/api/ai")
+                ? string.Join(" ", details.Values.SelectMany(errors => errors).Distinct())
+                : error.Message;
             return new BadRequestObjectResult(ApiResponse.Failure(
-                error.Code, error.Message, context.HttpContext, details));
+                error.Code, message, context.HttpContext, details));
         }
 
         ProblemDetails problem = invalidBody
@@ -657,13 +662,6 @@ builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
         problem.Status = StatusCodes.Status400BadRequest;
         problem.Title = invalidBody ? "Bad request" : "Validation";
         problem.Detail = error.Message;
-        if (context.HttpContext.Request.Path.StartsWithSegments("/api/ai"))
-        {
-            problem.Title = invalidBody ? "Yêu cầu không hợp lệ" : "Dữ liệu không hợp lệ";
-            problem.Detail = problem is ValidationProblemDetails validationProblem
-                ? string.Join(" ", validationProblem.Errors.Values.SelectMany(errors => errors).Distinct())
-                : "Nội dung yêu cầu không hợp lệ.";
-        }
         problem.Extensions["code"] = error.Code;
         problem.Extensions["requestId"] = RequestCorrelation.GetId(context.HttpContext);
         return new BadRequestObjectResult(problem)
@@ -737,6 +735,7 @@ if (allowedOrigins.Length > 0)
 }
 app.UseAuthentication();
 app.UseMiddleware<RequestLoggingMiddleware>();
+app.UseMiddleware<ApiResponseMiddleware>();
 app.UseRateLimiter();
 app.UseMiddleware<AccountModerationMiddleware>();
 app.UseAuthorization();

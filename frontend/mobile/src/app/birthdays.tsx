@@ -7,7 +7,8 @@ import { Avatar, Card, ErrorNotice, Icon, Label, Loading, Screen, useTheme } fro
 
 function BirthdayRow({ person, today }: { person: BirthdayFriend; today?: boolean }) {
   const theme = useTheme()
-  const date = new Intl.DateTimeFormat('vi-VN', { day: 'numeric', month: 'long' }).format(new Date(2000, person.month - 1, person.day))
+  const { month, day } = person.birthday
+  const date = new Intl.DateTimeFormat('vi-VN', { day: 'numeric', month: 'long' }).format(new Date(2000, month - 1, day))
   return <Pressable accessibilityRole="button" accessibilityLabel={`Xem trang cá nhân ${person.displayName}`} onPress={() => router.push(`/profile/${person.userId}`)} style={({ pressed }) => ({ opacity: pressed ? 0.72 : 1 })}>
     <Card style={birthdayStyles.row}>
       <Avatar label={person.displayName} uri={person.avatarUrl ? resolveProfileImageUrl(person.avatarUrl) : null} size={48} />

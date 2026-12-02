@@ -149,7 +149,7 @@ public sealed class PostReactionsService(
             return PostsServiceResult<PagedResponse<PostReactionResponse>>.Failure(PostsServiceError.POST_NOT_FOUND);
         }
 
-        var query = await repository.QueryVisiblePostReactionsAsync(postId, viewer);
+        var query = repository.QueryVisiblePostReactions(postId, viewer);
         if (reactionType is not null)
         {
             query = query.Where(reaction => reaction.Type == reactionType.Value);
@@ -166,16 +166,16 @@ public sealed class PostReactionsService(
         var userIds = reactions.Select(reaction => reaction.UserId).ToArray();
         var profiles = userIds.Length == 0
             ? new Dictionary<Guid, UserReactionProfile>()
-            : await (await postsRepository.QueryAuthorProfilesAsync(userIds))
+            : await postsRepository.QueryAuthorProfiles(userIds)
                 .Select(profile => new UserReactionProfile(
                     profile.UserId,
                     profile.DisplayName,
-                    UserProfileRoutes.AvatarUrl(profile.UserId, profile.AvatarMediaId)))
+                    UserProfileRoutes.AvatarUrl(profile.UserId)))
                 .ToDictionaryAsync(profile => profile.UserId, cancellationToken);
         var usernames = userIds.Length == 0
             ? new Dictionary<Guid, string>()
             : await repository.LoadUsernamesAsync(userIds, cancellationToken);
-        var pendingRequestRows = await (await repository.QueryPendingRequestRowsAsync(viewer, userIds))
+        var pendingRequestRows = await repository.QueryPendingRequestRows(viewer, userIds)
             .Select(request => new { request.Id, request.SenderUserId, request.ReceiverUserId })
             .ToListAsync(cancellationToken);
         var pendingRequests = pendingRequestRows.ToDictionary(

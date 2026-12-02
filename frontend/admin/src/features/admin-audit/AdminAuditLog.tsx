@@ -21,6 +21,7 @@ const operationLabels: Record<string, string> = {
   'AdminAds.ApproveProposal': 'auditApproveAd',
   'AdminAds.RejectProposal': 'auditRejectAd',
   'AdminAds.PublishProposal': 'auditPublishAd',
+  'AdminAnnouncements.Publish': 'announcementAuditPublish',
   'Password.ChangePassword': 'changePassword',
   'TwoFactor.SetupTwoFactor': 'setUpTwoFactor',
   'TwoFactor.EnableTwoFactor': 'enableTwoFactor',
@@ -35,6 +36,7 @@ const targetLabels: Record<string, string> = {
   page: 'page', group: 'group', session: 'auditTargetSession',
   adProposal: 'auditTargetAdProposal', adBanner: 'auditTargetBanner',
   system: 'auditTargetSystem',
+  announcement: 'announcementAuditTarget',
 }
 const outcomeLabels = { succeeded: 'auditSucceeded', failed: 'auditFailed', pending: 'auditPending' }
 const outcomeColors = { succeeded: 'bg-secondary/15 text-secondary', failed: 'bg-danger/15 text-danger', pending: 'bg-warning/15 text-warning' }

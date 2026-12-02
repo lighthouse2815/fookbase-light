@@ -22,7 +22,7 @@ public sealed class GoogleController(
 {
     [HttpGet("providers")]
     [AllowAnonymous]
-    public IResult GetExternalProviders([FromQuery] string? client = null) =>
+    public IResult GetExternalProviders(string? client = null) =>
         Results.Ok(ApiResponse.Success(new ExternalAuthenticationProvidersResponse(googleOptions.Enabled,
             googleOptions.Enabled && (client is null
                 ? googleOptions.IsMobileClientEnabled(IdentityModuleConstants.ExternalLogin.Clients.Mobile) ||
@@ -33,7 +33,7 @@ public sealed class GoogleController(
     [AllowAnonymous]
     [EnableRateLimiting("auth-login")]
     public IResult StartGoogle(
-        [FromQuery] string? client)
+        string? client)
     {
         if (!googleOptions.Enabled)
         {
@@ -56,7 +56,7 @@ public sealed class GoogleController(
     [HttpGet("google/callback")]
     [AllowAnonymous]
     public async Task<IResult> CompleteGoogleCallbackAsync(
-        [FromQuery] string? client,
+        string? client,
         CancellationToken cancellationToken)
     {
         if (!googleOptions.Enabled)
@@ -98,7 +98,7 @@ public sealed class GoogleController(
     [AllowAnonymous]
     [EnableRateLimiting("auth-login")]
     public async Task<IResult> ExchangeGoogleCompletionAsync(
-        [FromBody] GoogleCompletionRequest request,
+        GoogleCompletionRequest request,
         CancellationToken cancellationToken)
     {
         if (!googleOptions.Enabled)
@@ -125,7 +125,7 @@ public sealed class GoogleController(
     [AllowAnonymous]
     [EnableRateLimiting("auth-login")]
     public async Task<IResult> LinkGoogleAsync(
-        [FromBody] GoogleLinkRequest request,
+        GoogleLinkRequest request,
         CancellationToken cancellationToken)
     {
         if (!googleOptions.Enabled)

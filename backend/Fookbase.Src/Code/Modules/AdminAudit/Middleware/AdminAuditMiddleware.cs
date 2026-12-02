@@ -67,6 +67,7 @@ public sealed class AdminAuditMiddleware(
         if (IdFor("reportId") is { } reportId) return ("report", reportId);
         if (IdFor("postId") is { } postId) return ("post", postId);
         if (IdFor("sessionId") is { } sessionId) return ("session", sessionId);
+        if (IdFor("announcementId") is { } announcementId) return ("announcement", announcementId);
         if (controller == "AdminCommunities" && IdFor("targetId") is { } targetId)
             return (request.RouteValues["kind"]?.ToString()?.Equals("page", StringComparison.OrdinalIgnoreCase) == true ? "page" : "group", targetId);
         if (controller == "AdminAds")

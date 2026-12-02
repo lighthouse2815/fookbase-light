@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Users.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -12,11 +13,19 @@ public sealed class BirthdaysController(UserProfileService profileService) : Con
 {
     [HttpGet("today")]
     public async Task<IResult> GetTodaysBirthdaysAsync(CancellationToken cancellationToken) =>
-        Results.Ok(await profileService.GetTodaysBirthdaysAsync(User.GetUserId(), cancellationToken));
+        Results.Ok(
+            await profileService.GetTodaysBirthdaysAsync(
+                User.GetUserId(),
+                cancellationToken));
 
     [HttpGet("upcoming")]
     public async Task<IResult> GetUpcomingBirthdaysAsync(
-        [FromQuery] int? days,
-        CancellationToken cancellationToken) =>
-        Results.Ok(await profileService.GetUpcomingBirthdaysAsync(User.GetUserId(), days ?? 7, cancellationToken));
+        CancellationToken cancellationToken,
+        [Range(1, 30, ErrorMessage = "Số ngày xem sinh nhật sắp tới phải từ {1} đến {2}.")]
+        int days = 7) =>
+        Results.Ok(
+            await profileService.GetUpcomingBirthdaysAsync(
+                User.GetUserId(),
+                days,
+                cancellationToken));
 }

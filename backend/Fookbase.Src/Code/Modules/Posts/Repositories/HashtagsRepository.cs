@@ -6,16 +6,16 @@ using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Posts.Services;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
-using Volo.Abp.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Posts.Repositories;
 
-public sealed class HashtagsRepository(IDbContextProvider<FookbaseDbContext> dbContextProvider)
+public sealed class HashtagsRepository(FookbaseDbContextProvider dbContextProvider)
     : EfCoreRepository<FookbaseDbContext, Hashtag>(dbContextProvider)
 {
-    internal async Task<IQueryable<Post>> QueryRecentHashtagPostsAsync(DateTimeOffset start, DateTimeOffset end)
+    private readonly FookbaseDbContext dbContext = dbContextProvider.Context;
+
+    internal IQueryable<Post> QueryRecentHashtagPosts(DateTimeOffset start, DateTimeOffset end)
     {
-        var dbContext = await GetDbContextAsync();
         return dbContext.Posts.AsNoTracking().Where(post =>
             post.CreatedAtUtc >= start && post.CreatedAtUtc < end &&
             (post.PostType == PostType.STANDARD || post.PostType == PostType.REEL));
@@ -24,7 +24,6 @@ public sealed class HashtagsRepository(IDbContextProvider<FookbaseDbContext> dbC
     internal async Task<List<HashtagCountResponse>> LoadTopHashtagsAsync(
         IQueryable<Post> partialDayPosts, DateOnly firstFullDay, DateOnly endOfFullDays, CancellationToken cancellationToken)
     {
-        var dbContext = await GetDbContextAsync();
         var fullDays = dbContext.HashtagDailyStats.AsNoTracking()
             .Where(stats => stats.Day >= firstFullDay && stats.Day < endOfFullDays &&
                 (stats.ContainerType == PostContainerType.PROFILE ||
@@ -49,9 +48,8 @@ public sealed class HashtagsRepository(IDbContextProvider<FookbaseDbContext> dbC
             .ToListAsync(cancellationToken);
     }
 
-    internal async Task<IQueryable<Post>> QueryPostsByHashtagAsync(string tag)
+    internal IQueryable<Post> QueryPostsByHashtag(string tag)
     {
-        var dbContext = await GetDbContextAsync();
         return from postHashtag in dbContext.PostHashtags.AsNoTracking()
             join hashtag in dbContext.Hashtags.AsNoTracking() on postHashtag.HashtagId equals hashtag.Id
             join post in dbContext.Posts.AsNoTracking() on postHashtag.PostId equals post.Id
@@ -65,7 +63,7 @@ public sealed class HashtagsRepository(IDbContextProvider<FookbaseDbContext> dbC
         string normalized,
         int limit,
         CancellationToken cancellationToken) =>
-        await (await GetDbSetAsync()).AsNoTracking()
+        await dbContext.Hashtags.AsNoTracking()
             .Where(hashtag => EF.Functions.ILike(hashtag.NormalizedName, normalized + "%"))
             .OrderBy(hashtag => hashtag.NormalizedName)
             .Take(limit)
@@ -73,16 +71,16 @@ public sealed class HashtagsRepository(IDbContextProvider<FookbaseDbContext> dbC
             .ToListAsync(cancellationToken);
 
     internal async Task<Dictionary<string, Hashtag>> LoadHashtagsByNameAsync(string[] names, CancellationToken cancellationToken) =>
-        await (await GetDbSetAsync())
+        await dbContext.Hashtags
             .Where(hashtag => names.Contains(hashtag.NormalizedName))
             .ToDictionaryAsync(hashtag => hashtag.NormalizedName, cancellationToken);
 
-    internal async Task RemovePostHashtagsAsync(IEnumerable<PostHashtag> items) =>
-        (await GetDbContextAsync()).PostHashtags.RemoveRange(items);
+    internal void RemovePostHashtags(IEnumerable<PostHashtag> items) =>
+        dbContext.PostHashtags.RemoveRange(items);
 
-    internal async Task AddPostHashtagAsync(PostHashtag item) =>
-        (await GetDbContextAsync()).PostHashtags.Add(item);
+    internal void AddPostHashtag(PostHashtag item) =>
+        dbContext.PostHashtags.Add(item);
 
     internal async Task<List<PostHashtag>> LoadPostHashtagsForUpdateAsync(Guid postId, CancellationToken cancellationToken) =>
-        await (await GetDbContextAsync()).PostHashtags.Where(item => item.PostId == postId).ToListAsync(cancellationToken);
+        await dbContext.PostHashtags.Where(item => item.PostId == postId).ToListAsync(cancellationToken);
 }

@@ -1,13 +1,14 @@
 using Fookbase.Api.Modules.Stories.Entities;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
-using Volo.Abp.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Stories.Repositories;
 
-public sealed class StoryReactionsRepository(IDbContextProvider<FookbaseDbContext> dbContextProvider)
+public sealed class StoryReactionsRepository(FookbaseDbContextProvider dbContextProvider)
     : EfCoreRepository<FookbaseDbContext, StoryReaction>(dbContextProvider)
 {
+    private readonly FookbaseDbContext dbContext = dbContextProvider.Context;
+
     internal Task<StoryReaction?> FindForUpdateAsync(
         Guid storyId,
         Guid actorUserId,
@@ -21,12 +22,12 @@ public sealed class StoryReactionsRepository(IDbContextProvider<FookbaseDbContex
         Guid storyId,
         Guid[] viewerIds,
         CancellationToken cancellationToken) =>
-        await (await GetDbSetAsync()).AsNoTracking()
+        await dbContext.StoryReactions.AsNoTracking()
             .Where(reaction => reaction.StoryId == storyId && viewerIds.Contains(reaction.UserId))
             .ToDictionaryAsync(reaction => reaction.UserId, cancellationToken);
 
     internal async Task<Dictionary<Guid, int>> LoadReactionCountsAsync(Guid[] storyIds, CancellationToken cancellationToken) =>
-        await (await GetDbSetAsync()).AsNoTracking()
+        await dbContext.StoryReactions.AsNoTracking()
             .Where(reaction => storyIds.Contains(reaction.StoryId))
             .GroupBy(reaction => reaction.StoryId)
             .Select(group => new { StoryId = group.Key, Count = group.Count() })
@@ -36,7 +37,7 @@ public sealed class StoryReactionsRepository(IDbContextProvider<FookbaseDbContex
         Guid[] storyIds,
         Guid viewerUserId,
         CancellationToken cancellationToken) =>
-        await (await GetDbSetAsync()).AsNoTracking()
+        await dbContext.StoryReactions.AsNoTracking()
             .Where(reaction => storyIds.Contains(reaction.StoryId) && reaction.UserId == viewerUserId)
             .ToDictionaryAsync(reaction => reaction.StoryId, cancellationToken);
 }

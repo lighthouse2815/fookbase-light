@@ -30,7 +30,8 @@ function proposalAction(id: string, action: string, contentVersion?: string) {
 }
 
 export const adminAdsApi = {
-  getSidebar: (init?: RequestInit) => apiRequest<SidebarBanner | undefined>(`${basePath}/sidebar`, init),
+  getSidebar: async (init?: RequestInit) =>
+    (await apiRequest<SidebarBanner | null | undefined>(`${basePath}/sidebar`, init)) ?? null,
   list: (status: AdProposalStatus | '', offset: number, init?: RequestInit) => {
     const query = new URLSearchParams({ offset: String(offset) })
     if (status) query.set('status', status)

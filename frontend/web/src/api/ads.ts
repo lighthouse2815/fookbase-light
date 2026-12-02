@@ -32,7 +32,7 @@ export const sidebarAdQueryKey = ['ads', 'sidebar']
 
 export const adsApi = {
   getSidebar: async (init?: RequestInit) =>
-    (await apiRequest<AdBanner | undefined>('/api/ads/sidebar', init)) ?? null,
+    (await apiRequest<AdBanner | null | undefined>('/api/ads/sidebar', init)) ?? null,
   listMine: (offset: number, init?: RequestInit) =>
     apiRequest<AdProposalPage>(`/api/ads/proposals?offset=${offset}`, init),
   submitProposal: (draft: AdProposalDraft) =>

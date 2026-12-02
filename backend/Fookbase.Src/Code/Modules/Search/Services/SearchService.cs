@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using Fookbase.Api.Modules.Friends.Services;
 using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Modules.Posts.Domain.Enums;
 using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Posts.Repositories;
 using Fookbase.Api.Modules.Posts.Services;
@@ -246,9 +247,19 @@ public sealed class SearchService(
             .ToListAsync(cancellationToken);
         var visible = rows.Take(limit).Select(item => item.Post).ToList();
         var responses = await postResponses.LoadResponsesAsync(visible, context.Viewer.UserId, cancellationToken);
-        var postContainers = visible.ToDictionary(post => post.Id, post => post.ContainerId);
+        var groupIds = visible.Where(post => post.ContainerType == PostContainerType.GROUP)
+            .Select(post => post.ContainerId).Distinct().ToArray();
+        var groupNames = groupIds.Length == 0 ? [] : await repository.LoadGroupNamesAsync(groupIds, cancellationToken);
+        var postsById = visible.ToDictionary(post => post.Id);
         return new(
-            responses.Select(item => SearchMapper.ToPostResponse(item, postContainers[item.Id])).ToList(),
+            responses.Select(item =>
+            {
+                var post = postsById[item.Id];
+                var groupName = post.ContainerType == PostContainerType.GROUP
+                    ? groupNames.GetValueOrDefault(post.ContainerId)
+                    : null;
+                return SearchMapper.ToPostResponse(item, post.ContainerId, groupName);
+            }).ToList(),
             rows.Count > limit ? EncodeCursor(SearchType.POSTS, query, rows[limit - 1].Rank, rows[limit - 1].Post.Id,
                 ticks: rows[limit - 1].Post.CreatedAtUtc.UtcDateTime.Ticks) : null);
     }
@@ -281,7 +292,7 @@ public sealed class SearchService(
         int limit,
         CancellationToken cancellationToken)
     {
-        var reelCandidates = await repository.QueryVisibleReelsAsync(context.Viewer);
+        var reelCandidates = repository.QueryVisibleReels(context.Viewer);
         var exact = query;
         var prefix = query + "%";
         var contains = "%" + query + "%";
@@ -361,7 +372,7 @@ public sealed class SearchService(
                     reel.AuthorUserId,
                     username,
                     displayName,
-                    UserProfileRoutes.AvatarUrl(reel.AuthorUserId, profile?.AvatarMediaId)),
+                    UserProfileRoutes.AvatarUrl(reel.AuthorUserId)),
                 SearchMapper.ToReelMediaResponse(media),
                 stats?.CommentCount ?? 0,
                 stats?.ReactionsByType.Sum() ?? 0,

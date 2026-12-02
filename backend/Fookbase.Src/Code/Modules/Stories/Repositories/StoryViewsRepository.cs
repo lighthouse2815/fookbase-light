@@ -1,13 +1,14 @@
 using Fookbase.Api.Modules.Stories.Entities;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
-using Volo.Abp.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Stories.Repositories;
 
-public sealed class StoryViewsRepository(IDbContextProvider<FookbaseDbContext> dbContextProvider)
+public sealed class StoryViewsRepository(FookbaseDbContextProvider dbContextProvider)
     : EfCoreRepository<FookbaseDbContext, StoryView>(dbContextProvider)
 {
+    private readonly FookbaseDbContext dbContext = dbContextProvider.Context;
+
     internal Task<StoryView?> FindForUpdateAsync(
         Guid storyId,
         Guid viewerUserId,
@@ -17,15 +18,15 @@ public sealed class StoryViewsRepository(IDbContextProvider<FookbaseDbContext> d
             includeDetails: false,
             cancellationToken: cancellationToken);
 
-    internal async Task<IQueryable<StoryView>> QueryStoryViewsAsync(Guid storyId) =>
-        (await GetDbSetAsync()).AsNoTracking()
+    internal IQueryable<StoryView> QueryStoryViews(Guid storyId) =>
+        dbContext.StoryViews.AsNoTracking()
             .Where(view => view.StoryId == storyId);
 
     internal async Task<HashSet<Guid>> LoadViewedStoryIdsAsync(
         Guid viewerUserId,
         Guid[] storyIds,
         CancellationToken cancellationToken) =>
-        await (await GetDbSetAsync()).AsNoTracking()
+        await dbContext.StoryViews.AsNoTracking()
             .Where(view => view.ViewerUserId == viewerUserId && storyIds.Contains(view.StoryId))
             .Select(view => view.StoryId)
             .ToHashSetAsync(cancellationToken);
@@ -33,7 +34,7 @@ public sealed class StoryViewsRepository(IDbContextProvider<FookbaseDbContext> d
     internal async Task<Dictionary<Guid, int>> LoadViewerCountsAsync(
         Guid[] storyIds,
         CancellationToken cancellationToken) =>
-        await (await GetDbSetAsync()).AsNoTracking()
+        await dbContext.StoryViews.AsNoTracking()
             .Where(view => storyIds.Contains(view.StoryId))
             .GroupBy(view => view.StoryId)
             .Select(group => new { StoryId = group.Key, Count = group.Count() })

@@ -15,7 +15,7 @@ public sealed class PhotoAlbumsController(PhotosService service) : ControllerBas
     [HttpPost]
     [Authorize]
     public async Task<IActionResult> CreateAsync(
-        [FromBody] CreatePhotoAlbumRequest request,
+        CreatePhotoAlbumRequest request,
         CancellationToken cancellationToken)
     {
         var actorId = GetActorUserId();
@@ -28,7 +28,7 @@ public sealed class PhotoAlbumsController(PhotosService service) : ControllerBas
 
     [HttpGet("{albumId:guid}")]
     [AllowAnonymous]
-    public async Task<IActionResult> GetAsync([FromRoute] Guid albumId, CancellationToken cancellationToken)
+    public async Task<IActionResult> GetAsync(Guid albumId, CancellationToken cancellationToken)
     {
         var result = await service.GetAsync(albumId, GetActorUserId(), cancellationToken);
         return result.Succeeded ? Ok(result.Value) : Failure(result.Error!);
@@ -37,8 +37,8 @@ public sealed class PhotoAlbumsController(PhotosService service) : ControllerBas
     [HttpPatch("{albumId:guid}")]
     [Authorize]
     public async Task<IActionResult> UpdateAsync(
-        [FromRoute] Guid albumId,
-        [FromBody] UpdatePhotoAlbumRequest request,
+        Guid albumId,
+        UpdatePhotoAlbumRequest request,
         CancellationToken cancellationToken)
     {
         var actorId = GetActorUserId();
@@ -49,7 +49,7 @@ public sealed class PhotoAlbumsController(PhotosService service) : ControllerBas
 
     [HttpDelete("{albumId:guid}")]
     [Authorize]
-    public async Task<IActionResult> DeleteAsync([FromRoute] Guid albumId, CancellationToken cancellationToken)
+    public async Task<IActionResult> DeleteAsync(Guid albumId, CancellationToken cancellationToken)
     {
         var actorId = GetActorUserId();
         if (actorId is null) return Unauthorized();
@@ -60,8 +60,8 @@ public sealed class PhotoAlbumsController(PhotosService service) : ControllerBas
     [HttpPost("{albumId:guid}/media")]
     [Authorize]
     public async Task<IActionResult> AddMediaAsync(
-        [FromRoute] Guid albumId,
-        [FromBody] AddAlbumMediaRequest request,
+        Guid albumId,
+        AddAlbumMediaRequest request,
         CancellationToken cancellationToken)
     {
         var actorId = GetActorUserId();
@@ -75,10 +75,10 @@ public sealed class PhotoAlbumsController(PhotosService service) : ControllerBas
     [HttpGet("{albumId:guid}/media")]
     [AllowAnonymous]
     public async Task<IActionResult> GetMediaAsync(
-        [FromRoute] Guid albumId,
+        Guid albumId,
         CancellationToken cancellationToken,
-        [FromQuery] string? cursor = null,
-        [FromQuery] int limit = PhotosService.DefaultPageSize)
+        string? cursor = null,
+        int limit = PhotosService.DefaultPageSize)
     {
         var result = await service.GetMediaAsync(albumId, GetActorUserId(), cursor, limit, cancellationToken);
         return result.Succeeded ? Ok(result.Value) : Failure(result.Error!);
@@ -87,8 +87,8 @@ public sealed class PhotoAlbumsController(PhotosService service) : ControllerBas
     [HttpGet("{albumId:guid}/media/{mediaId:guid}")]
     [AllowAnonymous]
     public async Task<IActionResult> GetPhotoAsync(
-        [FromRoute] Guid albumId,
-        [FromRoute] Guid mediaId,
+        Guid albumId,
+        Guid mediaId,
         CancellationToken cancellationToken)
     {
         var result = await service.GetPhotoAsync(albumId, mediaId, GetActorUserId(), cancellationToken);
@@ -98,8 +98,8 @@ public sealed class PhotoAlbumsController(PhotosService service) : ControllerBas
     [HttpGet("{albumId:guid}/media/{mediaId:guid}/access")]
     [AllowAnonymous]
     public async Task<IActionResult> GetPhotoAccessAsync(
-        [FromRoute] Guid albumId,
-        [FromRoute] Guid mediaId,
+        Guid albumId,
+        Guid mediaId,
         CancellationToken cancellationToken)
     {
         var result = await service.GetPhotoAsync(albumId, mediaId, GetActorUserId(), cancellationToken);
@@ -109,9 +109,9 @@ public sealed class PhotoAlbumsController(PhotosService service) : ControllerBas
     [HttpPatch("{albumId:guid}/media/{mediaId:guid}")]
     [Authorize]
     public async Task<IActionResult> UpdateCaptionAsync(
-        [FromRoute] Guid albumId,
-        [FromRoute] Guid mediaId,
-        [FromBody] UpdateAlbumMediaRequest request,
+        Guid albumId,
+        Guid mediaId,
+        UpdateAlbumMediaRequest request,
         CancellationToken cancellationToken)
     {
         var actorId = GetActorUserId();
@@ -123,8 +123,8 @@ public sealed class PhotoAlbumsController(PhotosService service) : ControllerBas
     [HttpDelete("{albumId:guid}/media/{mediaId:guid}")]
     [Authorize]
     public async Task<IActionResult> RemoveMediaAsync(
-        [FromRoute] Guid albumId,
-        [FromRoute] Guid mediaId,
+        Guid albumId,
+        Guid mediaId,
         CancellationToken cancellationToken)
     {
         var actorId = GetActorUserId();
@@ -136,10 +136,10 @@ public sealed class PhotoAlbumsController(PhotosService service) : ControllerBas
     [HttpGet("/api/users/{userId:guid}/albums")]
     [AllowAnonymous]
     public async Task<IActionResult> GetUserAlbumsAsync(
-        [FromRoute] Guid userId,
+        Guid userId,
         CancellationToken cancellationToken,
-        [FromQuery] string? cursor = null,
-        [FromQuery] int limit = PhotosService.DefaultPageSize)
+        string? cursor = null,
+        int limit = PhotosService.DefaultPageSize)
     {
         var result = await service.GetUserAlbumsAsync(userId, GetActorUserId(), cursor, limit, cancellationToken);
         return result.Succeeded ? Ok(result.Value) : Failure(result.Error!);

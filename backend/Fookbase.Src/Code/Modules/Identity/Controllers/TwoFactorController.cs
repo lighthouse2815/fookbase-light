@@ -19,7 +19,7 @@ public sealed class TwoFactorController(
     [AllowAnonymous]
     [EnableRateLimiting("auth-login")]
     public async Task<IResult> VerifyTwoFactorAsync(
-        [FromBody] TwoFactorVerifyRequest request,
+        TwoFactorVerifyRequest request,
         CancellationToken cancellationToken)
     {
         var result = await authenticationService.VerifyTwoFactorAsync(
@@ -54,7 +54,7 @@ public sealed class TwoFactorController(
     [Authorize]
     [EnableRateLimiting("auth-sensitive")]
     public async Task<IResult> EnableTwoFactorAsync(
-        [FromBody] TwoFactorCodeRequest request,
+        TwoFactorCodeRequest request,
         CancellationToken cancellationToken)
     {
         var userId = User.GetUserId();
@@ -67,7 +67,7 @@ public sealed class TwoFactorController(
     [Authorize]
     [EnableRateLimiting("auth-sensitive")]
     public async Task<IResult> DisableTwoFactorAsync(
-        [FromBody] DisableTwoFactorRequest request,
+        DisableTwoFactorRequest request,
         CancellationToken cancellationToken)
     {
         var userId = User.GetUserId();

@@ -67,7 +67,7 @@ public sealed class MentionsService(
         {
             var existing = await repository.LoadCommentMentionsForUpdateAsync(sourceId, cancellationToken);
             previouslyMentioned = existing.Select(mention => mention.MentionedUserId).ToHashSet();
-            await repository.RemoveCommentMentionsAsync(existing);
+            repository.RemoveCommentMentions(existing);
         }
 
         var parsed = ParseMentions(content);
@@ -77,7 +77,7 @@ public sealed class MentionsService(
         }
 
         var requestedUsernames = parsed.Select(mention => mention.Username.ToLowerInvariant()).Distinct().ToArray();
-        var profiles = await (await repository.QueryMentionedProfilesAsync(requestedUsernames))
+        var profiles = await repository.QueryMentionedProfiles(requestedUsernames)
             .Select(user => new MentionedProfile(user.Id, user.UserName!))
             .ToListAsync(cancellationToken);
         var profileByUsername = profiles.ToDictionary(profile => profile.Username, StringComparer.OrdinalIgnoreCase);
@@ -115,7 +115,7 @@ public sealed class MentionsService(
         }
         else
         {
-            await repository.AddCommentMentionsAsync(resolved.Select(mention => new CommentMention(
+            repository.AddCommentMentions(resolved.Select(mention => new CommentMention(
                 sourceId, mention.UserId, mention.StartIndex, mention.Length)));
         }
 

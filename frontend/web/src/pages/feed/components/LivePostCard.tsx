@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { useQueryClient, type InfiniteData } from '@tanstack/react-query'
@@ -37,6 +37,8 @@ interface LivePostCardProps {
   onPostDeleted?: (postId: string) => void
   initialCommentId?: string
   allowProfilePin?: boolean
+  postDetailPath?: string
+  renderText?: (text: string) => ReactNode
 }
 
 function MoreIcon() {
@@ -253,6 +255,8 @@ export default function LivePostCard({
   onPostDeleted,
   initialCommentId,
   allowProfilePin = false,
+  postDetailPath,
+  renderText,
 }: LivePostCardProps) {
   const { t } = usePreferences()
   const { session } = useAuth()
@@ -548,6 +552,8 @@ export default function LivePostCard({
     showToast(updated.isPinned ? 'Đã ghim bài viết trên trang cá nhân.' : 'Đã bỏ ghim bài viết.', 'success')
   }, 'Không thể cập nhật trạng thái ghim bài viết.')
 
+  const timestamp = <time dateTime={post.createdAtUtc} title={postTimestamp.absolute} aria-label={`Đăng lúc ${postTimestamp.absolute}`} className={`min-w-0 truncate rounded-sm hover:text-text focus:outline-none focus:ring-1 focus:ring-primary ${postDetailPath ? '' : 'cursor-help'}`} tabIndex={postDetailPath ? undefined : 0}>{postTimestamp.compact}</time>
+
   return (
     <>
     <article ref={postCardRef} className="overflow-hidden rounded-2xl border border-border bg-surface shadow-sm">
@@ -557,12 +563,12 @@ export default function LivePostCard({
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex min-w-0 items-baseline gap-1 text-[15px] leading-5">
-            <Link to={authorDestination} className="max-w-[48%] shrink-0 truncate font-bold text-text no-underline hover:underline">{authorName}</Link>
+            <Link to={authorDestination} className="max-w-[48%] shrink-0 truncate font-bold text-text no-underline hover:underline">{renderText ? renderText(authorName) : authorName}</Link>
             {profileMediaUpdateStatus && <span className="min-w-0 truncate text-text-muted">{profileMediaUpdateStatus}</span>}
           </div>
           {group && <p className="truncate text-xs leading-4 text-text-muted">{t('inGroup')} <Link to={`/groups/${group.id}`} className="font-semibold text-primary no-underline hover:underline">{group.name}</Link></p>}
           <p className="flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-[12px] font-medium leading-4 text-text-muted">
-            <time dateTime={post.createdAtUtc} title={postTimestamp.absolute} aria-label={`Đăng lúc ${postTimestamp.absolute}`} className="min-w-0 cursor-help truncate rounded-sm hover:text-text focus:outline-none focus:ring-1 focus:ring-primary" tabIndex={0}>{postTimestamp.compact}</time>
+            {postDetailPath ? <Link to={postDetailPath} className="min-w-0 truncate rounded-sm text-inherit hover:text-text hover:underline focus-visible:outline-2 focus-visible:outline-primary">{timestamp}</Link> : timestamp}
             <span aria-hidden="true" className="text-text-light">·</span>
             <span className="inline-flex shrink-0 items-center text-text-muted"><PrivacyIcon privacy={post.privacy} /></span>
             {post.isPinned && post.containerType === 'profile' && <><span aria-hidden="true" className="text-text-light">·</span><span className="inline-flex shrink-0 items-center gap-1 text-primary"><PinIcon />Đã ghim</span></>}
@@ -581,10 +587,10 @@ export default function LivePostCard({
 
       {post.content && !profileMediaUpdateStatus && (textBackgroundClass
         ? <div className={`relative mx-3 mb-3 aspect-square overflow-hidden rounded-xl text-center ${textBackgroundClass}`}>
-          <div ref={textBackgroundContentRef} className={`grid h-full place-items-center px-7 py-12 ${isTextBackgroundExpanded ? 'overflow-y-auto pb-20' : 'overflow-hidden'}`}><TextWithReferences content={post.content} mentions={post.mentions} className={`whitespace-pre-wrap text-2xl font-bold leading-tight text-white sm:text-3xl ${!isTextBackgroundExpanded ? 'line-clamp-7' : ''}`} /></div>
+          <div ref={textBackgroundContentRef} className={`grid h-full place-items-center px-7 py-12 ${isTextBackgroundExpanded ? 'overflow-y-auto pb-20' : 'overflow-hidden'}`}><TextWithReferences content={post.content} mentions={post.mentions} renderText={renderText} className={`whitespace-pre-wrap text-2xl font-bold leading-tight text-white sm:text-3xl ${!isTextBackgroundExpanded ? 'line-clamp-7' : ''}`} /></div>
           {hasTextBackgroundOverflow && <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/45 to-transparent px-4 pb-4 pt-10"><button type="button" onClick={() => setIsTextBackgroundExpanded((current) => !current)} className="rounded-full border border-white/35 bg-black/45 px-4 py-2 text-sm font-bold text-white shadow-lg backdrop-blur-sm hover:bg-black/60">{isTextBackgroundExpanded ? 'Thu gọn' : 'Xem thêm'}</button></div>}
         </div>
-        : <div className="px-4 pb-3 pt-1"><TextWithReferences content={post.content} mentions={post.mentions} className="text-[15px] leading-[1.45] text-text whitespace-pre-wrap" /></div>)}
+        : <div className="px-4 pb-3 pt-1"><TextWithReferences content={post.content} mentions={post.mentions} renderText={renderText} className="text-[15px] leading-[1.45] text-text whitespace-pre-wrap" /></div>)}
       {post.mediaIds.length > 0 && (
         <div className={`grid overflow-hidden bg-surface-2 ${post.mediaIds.length > 1 ? 'grid-cols-2 gap-0.5' : 'grid-cols-1'}`}>
           {post.mediaIds.map(mediaId => {

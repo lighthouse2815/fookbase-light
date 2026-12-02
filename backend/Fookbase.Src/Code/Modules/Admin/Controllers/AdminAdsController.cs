@@ -27,7 +27,7 @@ public sealed class AdminAdsController(AdBannerService service, AdProposalServic
     [HttpPut("sidebar")]
     [AdminAudit]
     public async Task<IResult> UpdateSidebarAsync(
-        [FromBody] UpdateAdBannerRequest request,
+        UpdateAdBannerRequest request,
         CancellationToken cancellationToken)
     {
         var result = await service.UpdateSidebarAsync(User.GetUserId(), request, cancellationToken);
@@ -35,12 +35,12 @@ public sealed class AdminAdsController(AdBannerService service, AdProposalServic
     }
 
     [HttpGet("proposals")]
-    public async Task<IResult> GetProposalsAsync([FromQuery] AdProposalStatus? status,
+    public async Task<IResult> GetProposalsAsync(AdProposalStatus? status,
         [FromQuery] AdProposalPageRequest page, CancellationToken cancellationToken) =>
         Results.Ok(await proposals.ListForReviewAsync(status, page, cancellationToken));
 
     [HttpGet("proposals/{id:guid}/image")]
-    public async Task<IResult> GetProposalImageAsync(Guid id, [FromQuery] string? contentVersion,
+    public async Task<IResult> GetProposalImageAsync(Guid id, string? contentVersion,
         CancellationToken cancellationToken)
     {
         var result = await proposals.GetPreviewAsync(id, cancellationToken, contentVersion);
@@ -49,7 +49,7 @@ public sealed class AdminAdsController(AdBannerService service, AdProposalServic
 
     [HttpPost("proposals/{id:guid}/approve")]
     [AdminAudit]
-    public async Task<IResult> ApproveProposalAsync(Guid id, [FromQuery] string? contentVersion,
+    public async Task<IResult> ApproveProposalAsync(Guid id, string? contentVersion,
         CancellationToken cancellationToken)
     {
         var result = await proposals.ApproveAsync(id, User.GetUserId(), cancellationToken, contentVersion);
@@ -58,8 +58,8 @@ public sealed class AdminAdsController(AdBannerService service, AdProposalServic
 
     [HttpPost("proposals/{id:guid}/reject")]
     [AdminAudit]
-    public async Task<IResult> RejectProposalAsync(Guid id, [FromBody] RejectAdProposalRequest request,
-        [FromQuery] string? contentVersion, CancellationToken cancellationToken)
+    public async Task<IResult> RejectProposalAsync(Guid id, RejectAdProposalRequest request,
+        string? contentVersion, CancellationToken cancellationToken)
     {
         var result = await proposals.RejectAsync(id, User.GetUserId(), request, cancellationToken, contentVersion);
         return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
@@ -67,7 +67,7 @@ public sealed class AdminAdsController(AdBannerService service, AdProposalServic
 
     [HttpPut("proposals/{id:guid}/publish")]
     [AdminAudit]
-    public async Task<IResult> PublishProposalAsync(Guid id, [FromQuery] string? contentVersion,
+    public async Task<IResult> PublishProposalAsync(Guid id, string? contentVersion,
         CancellationToken cancellationToken)
     {
         var result = await proposals.PublishAsync(id, User.GetUserId(), cancellationToken, contentVersion);

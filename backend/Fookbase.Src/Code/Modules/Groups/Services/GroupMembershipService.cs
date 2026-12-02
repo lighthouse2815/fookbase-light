@@ -136,7 +136,7 @@ public sealed class GroupMembershipService(
                     profile.UserId,
                     PublicProfileHandle.From(profile.User.UserName),
                     profile.DisplayName,
-                    UserProfileRoutes.AvatarUrl(profile.UserId, profile.AvatarMediaId)))
+                    UserProfileRoutes.AvatarUrl(profile.UserId)))
                 .ToDictionaryAsync(profile => profile.UserId, cancellationToken);
         return ApplicationResult<GroupCursorPageResponse<GroupMemberResponse>>.Success(
             new GroupCursorPageResponse<GroupMemberResponse>(

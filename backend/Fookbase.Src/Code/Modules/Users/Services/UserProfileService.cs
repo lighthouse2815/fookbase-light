@@ -1,4 +1,3 @@
-using Fookbase.Api.Modules.Users.Common;
 using Fookbase.Api.Modules.Users.Domain.Enums;
 using Fookbase.Api.Modules.Users.DTOs.Requests;
 using Fookbase.Api.Modules.Users.DTOs.Responses;
@@ -192,24 +191,24 @@ public sealed class UserProfileService(
             cancellationToken);
     }
 
-    public Task<Guid?> GetAvatarMediaIdAsync(
+    internal Task<UserProfileRepository.ProfileMedia?> GetProfileMediaAsync(
         Guid userId,
-        CancellationToken cancellationToken = default) =>
-        userProfileRepository.GetAvatarMediaIdAsync(userId, cancellationToken);
-
-    public Task<Guid?> GetCoverMediaIdAsync(
-        Guid userId,
-        CancellationToken cancellationToken = default) =>
-        userProfileRepository.GetCoverMediaIdAsync(userId, cancellationToken);
+        CancellationToken cancellationToken) =>
+        userProfileRepository.GetProfileMediaAsync(userId, cancellationToken);
 
     public async Task<IReadOnlyList<BirthdayFriendResponse>> GetTodaysBirthdaysAsync(
         Guid actorUserId,
         CancellationToken cancellationToken = default)
     {
         var today = DateOnly.FromDateTime(DateTime.Today);
-        var candidates = await userProfileRepository.GetBirthdayCandidatesAsync(actorUserId, cancellationToken);
+
+        var candidates = await userProfileRepository.GetBirthdayCandidatesAsync(
+            actorUserId,
+            cancellationToken);
+
         return candidates.Where(candidate => EffectiveBirthday(candidate.DateOfBirth, today.Year) == today)
-            .OrderBy(candidate => candidate.DisplayName).Select(ToBirthdayResponse).ToList();
+            .OrderBy(candidate => candidate.DisplayName)
+            .Select(UsersMapper.ToBirthdayFriendResponse).ToList();
     }
 
     public async Task<IReadOnlyList<BirthdayFriendResponse>> GetUpcomingBirthdaysAsync(
@@ -217,24 +216,14 @@ public sealed class UserProfileService(
         int days,
         CancellationToken cancellationToken = default)
     {
-        if (days is < 1 or > 30)
-        {
-            throw new BusinessException(ErrorCode.INVALID_BIRTHDAY_DAYS);
-        }
-
         var today = DateOnly.FromDateTime(DateTime.Today);
         var end = today.AddDays(days);
         var candidates = await userProfileRepository.GetBirthdayCandidatesAsync(actorUserId, cancellationToken);
         return candidates.Select(candidate => new { Candidate = candidate, Next = NextBirthday(candidate.DateOfBirth, today) })
             .Where(item => item.Next > today && item.Next <= end).OrderBy(item => item.Next)
-            .ThenBy(item => item.Candidate.DisplayName).Select(item => ToBirthdayResponse(item.Candidate)).ToList();
+            .ThenBy(item => item.Candidate.DisplayName)
+            .Select(item => UsersMapper.ToBirthdayFriendResponse(item.Candidate)).ToList();
     }
-
-    private static BirthdayFriendResponse ToBirthdayResponse(UserProfileRepository.BirthdayCandidate candidate) =>
-        UsersMapper.ToBirthdayFriendResponse(
-            candidate,
-            PublicProfileHandle.From(candidate.Username),
-            UserProfileRoutes.AvatarUrl(candidate.UserId, candidate.AvatarMediaId));
 
     private static DateOnly NextBirthday(DateOnly birthDate, DateOnly today)
     {

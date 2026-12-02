@@ -41,9 +41,8 @@ public sealed class AdministrationService(
             .ThenBy(user => user.Id)
             .Skip(offset)
             .Take(limit)
-            .Select(user => new { User = user, user.Profile!.AvatarMediaId })
             .ToListAsync(cancellationToken);
-        var userIds = items.Select(item => item.User.Id).ToArray();
+        var userIds = items.Select(user => user.Id).ToArray();
         var moderationStates = userIds.Length == 0
             ? new Dictionary<Guid, Fookbase.Api.Modules.Admin.Entities.UserModerationState>()
             : await repository.LoadModerationStatesAsync(userIds, cancellationToken);
@@ -64,11 +63,10 @@ public sealed class AdministrationService(
                         .Order(StringComparer.OrdinalIgnoreCase)
                         .ToArray());
         var responses = items
-            .Select(item => AdminMapper.ToUserResponse(
-                item.User,
-                rolesByUserId.GetValueOrDefault(item.User.Id, []),
-                item.AvatarMediaId,
-                moderationStates.GetValueOrDefault(item.User.Id)))
+            .Select(user => AdminMapper.ToUserResponse(
+                user,
+                rolesByUserId.GetValueOrDefault(user.Id, []),
+                moderationStates.GetValueOrDefault(user.Id)))
             .ToArray();
 
         return ApplicationResult<PagedResponse<AdminUserResponse>>.Success(
@@ -120,14 +118,9 @@ public sealed class AdministrationService(
             }
         }
 
-        var avatarMediaId = await repository.QueryUsers()
-            .Where(item => item.Id == user.Id)
-            .Select(item => item.Profile!.AvatarMediaId)
-            .SingleOrDefaultAsync(cancellationToken);
         var response = AdminMapper.ToUserResponse(
             user,
-            (await userManager.GetRolesAsync(user)).Order(StringComparer.OrdinalIgnoreCase).ToArray(),
-            avatarMediaId);
+            (await userManager.GetRolesAsync(user)).Order(StringComparer.OrdinalIgnoreCase).ToArray());
         return ApplicationResult<AdminUserResponse>.Success(response);
     }
 

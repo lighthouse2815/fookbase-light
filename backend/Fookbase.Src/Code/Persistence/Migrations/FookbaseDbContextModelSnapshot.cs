@@ -1552,6 +1552,9 @@ namespace Fookbase.Api.Persistence.Migrations
 
                     b.HasIndex("ActorUserId");
 
+                    b.HasIndex("EntityId")
+                        .HasFilter("\"EntityType\" = 11");
+
                     b.HasIndex("LegacyFriendNotificationId")
                         .IsUnique();
 
@@ -1627,6 +1630,43 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.HasIndex("UserId", "DisabledAtUtc");
 
                     b.ToTable("PushDevices");
+                });
+
+            modelBuilder.Entity("Fookbase.Api.Modules.Notifications.Entities.SystemAnnouncement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("RecipientCount")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("SenderUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SenderUsername")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAtUtc", "Id")
+                        .IsDescending();
+
+                    b.ToTable("SystemAnnouncements");
                 });
 
             modelBuilder.Entity("Fookbase.Api.Modules.Pages.Entities.Page", b =>
@@ -2413,7 +2453,7 @@ namespace Fookbase.Api.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
-                    b.Property<DateOnly?>("DateOfBirth")
+                    b.Property<DateOnly>("DateOfBirth")
                         .HasColumnType("date");
 
                     b.Property<string>("DisplayName")

@@ -16,7 +16,7 @@ public sealed class PostsController(PostsUseCase useCase) : ControllerBase
     [HttpPost]
     [Authorize]
     public async Task<IResult> CreatePostAsync(
-        [FromBody] CreatePostRequest request,
+        CreatePostRequest request,
         CancellationToken cancellationToken)
     {
         var actorUserId = User.GetUserId();
@@ -31,8 +31,8 @@ public sealed class PostsController(PostsUseCase useCase) : ControllerBase
     [HttpPut("{postId:guid}")]
     [Authorize]
     public async Task<IResult> UpdatePostAsync(
-        [FromRoute] Guid postId,
-        [FromBody] UpdatePostRequest request,
+        Guid postId,
+        UpdatePostRequest request,
         CancellationToken cancellationToken)
     {
         var actorUserId = User.GetUserId();
@@ -45,7 +45,7 @@ public sealed class PostsController(PostsUseCase useCase) : ControllerBase
     [HttpDelete("{postId:guid}")]
     [Authorize]
     public async Task<IResult> DeletePostAsync(
-        [FromRoute] Guid postId,
+        Guid postId,
         CancellationToken cancellationToken)
     {
         var result = await useCase.DeletePostAsync(User.GetUserId(), postId, cancellationToken);
@@ -55,7 +55,7 @@ public sealed class PostsController(PostsUseCase useCase) : ControllerBase
     [HttpPut("{postId:guid}/pin")]
     [Authorize]
     public async Task<IResult> PinPostAsync(
-        [FromRoute] Guid postId,
+        Guid postId,
         CancellationToken cancellationToken)
     {
         var result = await useCase.SetPostPinnedAsync(User.GetUserId(), postId, true, cancellationToken);
@@ -65,7 +65,7 @@ public sealed class PostsController(PostsUseCase useCase) : ControllerBase
     [HttpDelete("{postId:guid}/pin")]
     [Authorize]
     public async Task<IResult> UnpinPostAsync(
-        [FromRoute] Guid postId,
+        Guid postId,
         CancellationToken cancellationToken)
     {
         var result = await useCase.SetPostPinnedAsync(User.GetUserId(), postId, false, cancellationToken);
@@ -76,7 +76,7 @@ public sealed class PostsController(PostsUseCase useCase) : ControllerBase
     [OutputCache(PolicyName = RedisOutputCachePolicies.PublicPosts)]
     [AllowAnonymous]
     public async Task<IResult> GetPostAsync(
-        [FromRoute] Guid postId,
+        Guid postId,
         CancellationToken cancellationToken)
     {
         var viewerUserId = User.Identity?.IsAuthenticated == true ? User.GetUserId() : (Guid?)null;
@@ -89,8 +89,8 @@ public sealed class PostsController(PostsUseCase useCase) : ControllerBase
     [Authorize]
     public async Task<IResult> GetFeedAsync(
         CancellationToken cancellationToken,
-        [FromQuery] int offset = 0,
-        [FromQuery] int limit = 20)
+        int offset = 0,
+        int limit = 20)
     {
         var actorUserId = User.GetUserId();
 
@@ -102,9 +102,9 @@ public sealed class PostsController(PostsUseCase useCase) : ControllerBase
     [Authorize]
     public async Task<IResult> SearchPostsAsync(
         CancellationToken cancellationToken,
-        [FromQuery] string? query = null,
-        [FromQuery] int offset = 0,
-        [FromQuery] int limit = 20)
+        string? query = null,
+        int offset = 0,
+        int limit = 20)
     {
         var actorUserId = User.GetUserId();
 
@@ -116,10 +116,10 @@ public sealed class PostsController(PostsUseCase useCase) : ControllerBase
     [OutputCache(PolicyName = RedisOutputCachePolicies.PublicPosts)]
     [AllowAnonymous]
     public async Task<IResult> GetUserPostsAsync(
-        [FromRoute] Guid authorUserId,
+        Guid authorUserId,
         CancellationToken cancellationToken,
-        [FromQuery] int offset = 0,
-        [FromQuery] int limit = 20)
+        int offset = 0,
+        int limit = 20)
     {
         var viewerUserId = User.Identity?.IsAuthenticated == true ? User.GetUserId() : (Guid?)null;
 
@@ -131,8 +131,8 @@ public sealed class PostsController(PostsUseCase useCase) : ControllerBase
     [HttpGet("{postId:guid}/media/{mediaId:guid}/access")]
     [Authorize]
     public async Task<IResult> GetMediaAccessAsync(
-        [FromRoute] Guid postId,
-        [FromRoute] Guid mediaId,
+        Guid postId,
+        Guid mediaId,
         CancellationToken cancellationToken)
     {
         var actorUserId = User.GetUserId();

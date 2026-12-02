@@ -2,15 +2,16 @@ using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Users.Common;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
-using Volo.Abp.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Posts.Repositories;
 
-public sealed class PostCommentsRepository(IDbContextProvider<FookbaseDbContext> dbContextProvider)
+public sealed class PostCommentsRepository(FookbaseDbContextProvider dbContextProvider)
     : EfCoreRepository<FookbaseDbContext, Comment>(dbContextProvider)
 {
+    private readonly FookbaseDbContext dbContext = dbContextProvider.Context;
+
     internal async Task<Comment?> FindActiveCommentAsync(Guid commentId, CancellationToken cancellationToken) =>
-        await (await GetDbSetAsync()).AsNoTracking().SingleOrDefaultAsync(
+        await dbContext.Comments.AsNoTracking().SingleOrDefaultAsync(
             item => item.Id == commentId && item.DeletedAtUtc == null,
             cancellationToken);
 
@@ -19,25 +20,25 @@ public sealed class PostCommentsRepository(IDbContextProvider<FookbaseDbContext>
             item => item.Id == commentId && item.DeletedAtUtc == null,
             includeDetails: false, cancellationToken: cancellationToken);
 
-    internal async Task<IQueryable<Comment>> QueryActivePostCommentsAsync(Guid postId) =>
-        (await GetDbSetAsync()).AsNoTracking()
+    internal IQueryable<Comment> QueryActivePostComments(Guid postId) =>
+        dbContext.Comments.AsNoTracking()
             .Where(comment => comment.PostId == postId && comment.DeletedAtUtc == null);
 
     internal async Task<Dictionary<Guid, string>> LoadFallbackCommentAuthorHandlesAsync(
         Guid[] missingAuthorIds,
         CancellationToken cancellationToken) =>
-        await (await GetDbContextAsync()).Users.AsNoTracking()
+        await dbContext.Users.AsNoTracking()
             .Where(user => missingAuthorIds.Contains(user.Id))
             .ToDictionaryAsync(
                 user => user.Id,
                 user => PublicProfileHandle.From(user.UserName ?? "Người dùng"),
                 cancellationToken);
 
-    internal async Task<IQueryable<CommentMention>> QueryCommentMentionsAsync(Guid[] commentIds) =>
-        (await GetDbContextAsync()).CommentMentions.AsNoTracking()
+    internal IQueryable<CommentMention> QueryCommentMentions(Guid[] commentIds) =>
+        dbContext.CommentMentions.AsNoTracking()
             .Where(mention => commentIds.Contains(mention.CommentId));
 
-    internal async Task<IQueryable<CommentReaction>> QueryReactionRowsAsync(Guid[] commentIds) =>
-        (await GetDbContextAsync()).CommentReactions.AsNoTracking()
+    internal IQueryable<CommentReaction> QueryReactionRows(Guid[] commentIds) =>
+        dbContext.CommentReactions.AsNoTracking()
             .Where(reaction => commentIds.Contains(reaction.CommentId));
 }

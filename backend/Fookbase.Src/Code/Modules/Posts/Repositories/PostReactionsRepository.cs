@@ -5,16 +5,16 @@ using Fookbase.Api.Modules.Posts.Services;
 using Fookbase.Api.Modules.Users.Common;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
-using Volo.Abp.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Posts.Repositories;
 
-public sealed class PostReactionsRepository(IDbContextProvider<FookbaseDbContext> dbContextProvider)
+public sealed class PostReactionsRepository(FookbaseDbContextProvider dbContextProvider)
     : EfCoreRepository<FookbaseDbContext, PostReaction>(dbContextProvider)
 {
-    internal async Task<IQueryable<PostReaction>> QueryVisiblePostReactionsAsync(Guid postId, PostViewerContext viewer)
+    private readonly FookbaseDbContext dbContext = dbContextProvider.Context;
+
+    internal IQueryable<PostReaction> QueryVisiblePostReactions(Guid postId, PostViewerContext viewer)
     {
-        var dbContext = await GetDbContextAsync();
         return dbContext.PostReactions.AsNoTracking().Where(reaction => reaction.PostId == postId)
             .Where(reaction => !dbContext.BlockedUsers.AsNoTracking().Any(block =>
                 (block.BlockerUserId == viewer.UserId && block.BlockedAccountId == reaction.UserId) ||
@@ -22,14 +22,14 @@ public sealed class PostReactionsRepository(IDbContextProvider<FookbaseDbContext
     }
 
     internal async Task<Dictionary<Guid, string>> LoadUsernamesAsync(Guid[] userIds, CancellationToken cancellationToken) =>
-        await (await GetDbContextAsync()).Users.AsNoTracking()
+        await dbContext.Users.AsNoTracking()
             .Where(user => userIds.Contains(user.Id))
             .ToDictionaryAsync(user => user.Id,
                 user => user.UserName is { } userName ? PublicProfileHandle.From(userName) : user.Id.ToString(),
                 cancellationToken);
 
-    internal async Task<IQueryable<FriendRequest>> QueryPendingRequestRowsAsync(PostViewerContext viewer, Guid[] userIds) =>
-        (await GetDbContextAsync()).FriendRequests.AsNoTracking()
+    internal IQueryable<FriendRequest> QueryPendingRequestRows(PostViewerContext viewer, Guid[] userIds) =>
+        dbContext.FriendRequests.AsNoTracking()
             .Where(request => request.Status == FriendRequestStatus.PENDING &&
                 ((request.SenderUserId == viewer.UserId && userIds.Contains(request.ReceiverUserId)) ||
                  (request.ReceiverUserId == viewer.UserId && userIds.Contains(request.SenderUserId))));

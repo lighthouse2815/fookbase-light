@@ -15,7 +15,7 @@ public sealed class MediaController(MediaService service, MediaReadService media
 {
     [HttpPost("uploads")]
     public async Task<IActionResult> CreateUploadAsync(
-        [FromBody] CreateUploadRequest request,
+        CreateUploadRequest request,
         CancellationToken cancellationToken)
     {
         if (!TryGetActorUserId(User, out var ownerUserId)) return Unauthorized();

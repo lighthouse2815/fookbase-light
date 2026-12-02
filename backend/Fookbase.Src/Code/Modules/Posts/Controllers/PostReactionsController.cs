@@ -14,11 +14,11 @@ public sealed class PostReactionsController(PostsUseCase useCase) : ControllerBa
 {
     [HttpGet("{postId:guid}/reactions")]
     public async Task<IResult> GetReactionsAsync(
-        [FromRoute] Guid postId,
+        Guid postId,
         CancellationToken cancellationToken,
-        [FromQuery] string? type = null,
-        [FromQuery] int offset = 0,
-        [FromQuery] int limit = 100)
+        string? type = null,
+        int offset = 0,
+        int limit = 100)
     {
         var actorUserId = User.GetUserId();
 
@@ -29,8 +29,8 @@ public sealed class PostReactionsController(PostsUseCase useCase) : ControllerBa
 
     [HttpPut("{postId:guid}/reaction")]
     public async Task<IResult> SetReactionAsync(
-        [FromRoute] Guid postId,
-        [FromBody] SetReactionRequest request,
+        Guid postId,
+        SetReactionRequest request,
         CancellationToken cancellationToken)
     {
         var actorUserId = User.GetUserId();
@@ -42,7 +42,7 @@ public sealed class PostReactionsController(PostsUseCase useCase) : ControllerBa
 
     [HttpDelete("{postId:guid}/reaction")]
     public async Task<IResult> RemoveReactionAsync(
-        [FromRoute] Guid postId,
+        Guid postId,
         CancellationToken cancellationToken)
     {
         var actorUserId = User.GetUserId();

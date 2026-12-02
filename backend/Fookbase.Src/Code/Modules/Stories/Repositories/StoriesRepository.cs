@@ -5,13 +5,14 @@ using Fookbase.Api.Modules.Stories.Entities;
 using Fookbase.Api.Modules.Users.Entities;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
-using Volo.Abp.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Stories.Repositories;
 
-public sealed class StoriesRepository(IDbContextProvider<FookbaseDbContext> dbContextProvider)
+public sealed class StoriesRepository(FookbaseDbContextProvider dbContextProvider)
     : EfCoreRepository<FookbaseDbContext, Story>(dbContextProvider)
 {
+    private readonly FookbaseDbContext dbContext = dbContextProvider.Context;
+
     internal async Task<List<Story>> LoadVisibleActiveStoriesAsync(
         DateTimeOffset now,
         Guid[] authorIds,
@@ -19,7 +20,7 @@ public sealed class StoriesRepository(IDbContextProvider<FookbaseDbContext> dbCo
         IReadOnlySet<Guid> blockedUserIds,
         IReadOnlySet<Guid> friendUserIds,
         CancellationToken cancellationToken) =>
-        await (await GetDbSetAsync()).AsNoTracking()
+        await dbContext.Stories.AsNoTracking()
             .Where(story =>
                 story.DeletedAtUtc == null &&
                 story.ExpiresAtUtc > now &&
@@ -33,32 +34,32 @@ public sealed class StoriesRepository(IDbContextProvider<FookbaseDbContext> dbCo
             .ToListAsync(cancellationToken);
 
     internal async Task<Story?> FindStoryAsync(Guid storyId, CancellationToken cancellationToken) =>
-        await (await GetDbSetAsync()).AsNoTracking().SingleOrDefaultAsync(
+        await dbContext.Stories.AsNoTracking().SingleOrDefaultAsync(
             item => item.Id == storyId,
             cancellationToken);
 
     internal async Task<Story?> FindActiveStoryAsync(Guid storyId, CancellationToken cancellationToken) =>
-        await (await GetDbSetAsync()).AsNoTracking().SingleOrDefaultAsync(
+        await dbContext.Stories.AsNoTracking().SingleOrDefaultAsync(
             item => item.Id == storyId && item.DeletedAtUtc == null,
             cancellationToken);
 
     internal Task<Story?> FindStoryForUpdateAsync(Guid storyId, CancellationToken cancellationToken) =>
         FindAsync(item => item.Id == storyId, includeDetails: false, cancellationToken: cancellationToken);
 
-    internal async Task<IQueryable<Story>> QueryArchivedStoriesAsync(Guid actorUserId, DateTimeOffset now) =>
-        (await GetDbSetAsync()).AsNoTracking()
+    internal IQueryable<Story> QueryArchivedStories(Guid actorUserId, DateTimeOffset now) =>
+        dbContext.Stories.AsNoTracking()
             .Where(story =>
                 story.AuthorUserId == actorUserId &&
                 story.DeletedAtUtc == null &&
                 story.ExpiresAtUtc <= now);
 
     internal async Task<Dictionary<Guid, MediaAsset>> LoadMediaAsync(Guid[] mediaIds, CancellationToken cancellationToken) =>
-        await (await GetDbContextAsync()).MediaAssets.AsNoTracking()
+        await dbContext.MediaAssets.AsNoTracking()
             .Where(asset => mediaIds.Contains(asset.Id) && asset.Status == MediaStatus.READY &&
                             asset.DeletedAtUtc == null)
             .ToDictionaryAsync(asset => asset.Id, cancellationToken);
 
-    internal async Task<IQueryable<UserProfile>> QueryUserProfilesAsync(IReadOnlyCollection<Guid> userIds) =>
-        (await GetDbContextAsync()).UserProfiles.AsNoTracking()
+    internal IQueryable<UserProfile> QueryUserProfiles(IReadOnlyCollection<Guid> userIds) =>
+        dbContext.UserProfiles.AsNoTracking()
             .Where(profile => userIds.Contains(profile.UserId));
 }

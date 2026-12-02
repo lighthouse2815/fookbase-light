@@ -16,7 +16,7 @@ public sealed class EmailVerificationController(
     [HttpPost("verify")]
     [AllowAnonymous]
     public async Task<IResult> VerifyEmailAsync(
-        [FromBody] VerifyEmailRequest request,
+        VerifyEmailRequest request,
         CancellationToken cancellationToken)
     {
         await accountSecurityService.VerifyEmailAsync(request, cancellationToken);

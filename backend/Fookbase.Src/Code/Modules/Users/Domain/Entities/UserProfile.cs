@@ -35,7 +35,7 @@ public sealed class UserProfile : Entity
     [DeleteBehavior(DeleteBehavior.Restrict)]
     public MediaAsset? CoverMedia { get; private set; }
 
-    public DateOnly? DateOfBirth { get; private set; }
+    public DateOnly DateOfBirth { get; private set; }
 
     [DefaultValue(Gender.PREFER_NOT_TO_SAY)]
     [DatabaseGenerated(DatabaseGeneratedOption.None)]

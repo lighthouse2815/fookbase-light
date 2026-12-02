@@ -138,13 +138,13 @@ public sealed class EventsRepository(FookbaseDbContextProvider dbContextProvider
             where p.EventId == id && !dbContext.BlockedUsers.Any(block =>
                 (block.BlockerUserId == actor && block.BlockedAccountId == p.UserId) ||
                 (block.BlockerUserId == p.UserId && block.BlockedAccountId == actor))
-            select new { p, Username = profile.User.UserName, profile.DisplayName, profile.AvatarMediaId };
+            select new { p, Username = profile.User.UserName, profile.DisplayName };
         if (after is not null)
             query = query.Where(x => x.p.RespondedAtUtc < after.Timestamp || x.p.RespondedAtUtc == after.Timestamp && x.p.UserId.CompareTo(after.Id) < 0);
         return query.OrderByDescending(x => x.p.RespondedAtUtc).ThenByDescending(x => x.p.UserId).Take(limit + 1)
-            .Select(x => new ParticipantRow(x.p, x.Username, x.DisplayName, x.AvatarMediaId))
+            .Select(x => new ParticipantRow(x.p, x.Username, x.DisplayName))
             .ToListAsync(ct);
     }
 
-    internal sealed record ParticipantRow(EventParticipant Participant, string? Username, string DisplayName, Guid? AvatarMediaId);
+    internal sealed record ParticipantRow(EventParticipant Participant, string? Username, string DisplayName);
 }

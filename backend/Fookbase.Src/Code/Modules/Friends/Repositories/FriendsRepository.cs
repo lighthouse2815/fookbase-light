@@ -255,7 +255,6 @@ public sealed class FriendsRepository(FookbaseDbContextProvider dbContextProvide
                 profile.UserId,
                 Username = user.UserName,
                 profile.DisplayName,
-                profile.AvatarMediaId,
                 follow.FollowedAtUtc
             };
         var total = await query.CountAsync(cancellationToken);
@@ -271,12 +270,12 @@ public sealed class FriendsRepository(FookbaseDbContextProvider dbContextProvide
             .OrderByDescending(item => item.FollowedAtUtc)
             .ThenByDescending(item => item.UserId)
             .Take(limit + 1)
-            .Select(item => new FollowRow(item.UserId, item.Username, item.DisplayName, item.AvatarMediaId, item.FollowedAtUtc))
+            .Select(item => new FollowRow(item.UserId, item.Username, item.DisplayName, item.FollowedAtUtc))
             .ToListAsync(cancellationToken);
         return (rows, total);
     }
 
-    internal sealed record FollowRow(Guid UserId, string? Username, string DisplayName, Guid? AvatarMediaId, DateTimeOffset FollowedAtUtc);
+    internal sealed record FollowRow(Guid UserId, string? Username, string DisplayName, DateTimeOffset FollowedAtUtc);
 
     internal Task<FollowTarget?> FindFollowTargetAsync(Guid targetUserId, CancellationToken cancellationToken) =>
         (from user in dbContext.Users.AsNoTracking()

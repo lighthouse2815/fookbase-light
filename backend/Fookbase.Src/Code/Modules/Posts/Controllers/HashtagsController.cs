@@ -16,10 +16,10 @@ public sealed class HashtagsController(HashtagsService hashtagsService) : Contro
     [OutputCache(PolicyName = RedisOutputCachePolicies.PublicPosts)]
     [AllowAnonymous]
     public async Task<IResult> GetHashtagPostsAsync(
-        [FromRoute] string tag,
+        string tag,
         CancellationToken cancellationToken,
-        [FromQuery] string? cursor = null,
-        [FromQuery] int limit = HashtagsService.DefaultPageSize)
+        string? cursor = null,
+        int limit = HashtagsService.DefaultPageSize)
     {
         var viewerUserId = User.Identity?.IsAuthenticated == true ? User.GetUserId() : (Guid?)null;
 

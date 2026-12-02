@@ -38,7 +38,7 @@ public sealed class AuthenticationController(
     [HttpPost("refresh")]
     [AllowAnonymous]
     public async Task<IResult> RefreshAsync(
-        [FromBody] RefreshRequest request,
+        RefreshRequest request,
         CancellationToken cancellationToken)
     {
         var token = AuthenticationCookie.ReadRefreshToken(Request, request.RefreshToken);
@@ -50,7 +50,7 @@ public sealed class AuthenticationController(
     [HttpPost("logout")]
     [Authorize]
     public async Task<IResult> LogoutAsync(
-        [FromBody] LogoutRequest request,
+        LogoutRequest request,
         CancellationToken cancellationToken)
     {
         var userId = User.GetUserId();

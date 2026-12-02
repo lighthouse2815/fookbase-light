@@ -87,7 +87,7 @@ public sealed class SavedPostsService(
         var scanCursor = cursor;
         while (visible.Count <= limit)
         {
-            var query = await repository.QuerySavedPostsAsync(actorUserId);
+            var query = repository.QuerySavedPosts(actorUserId);
             if (scanCursor is not null)
             {
                 query = query.Where(item => item.SavedAtUtc < scanCursor.SavedAtUtc ||

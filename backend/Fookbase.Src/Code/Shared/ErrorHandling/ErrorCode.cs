@@ -129,10 +129,6 @@ public sealed record ErrorCode(string Code, string Message, ApplicationErrorType
         nameof(PROFILE_BIRTH_DATE_IN_FUTURE),
         "Ngày sinh không được nằm trong tương lai.",
         ApplicationErrorType.VALIDATION);
-    public static readonly ErrorCode INVALID_BIRTHDAY_DAYS = new(
-        nameof(INVALID_BIRTHDAY_DAYS),
-        "Số ngày xem sinh nhật sắp tới phải từ 1 đến 30.",
-        ApplicationErrorType.VALIDATION);
     public static readonly ErrorCode INVALID_PRIVACY_SETTING = new(
         nameof(INVALID_PRIVACY_SETTING),
         "Cài đặt quyền riêng tư chứa giá trị không được hỗ trợ.",

@@ -304,7 +304,7 @@ public sealed class ReelsService(
                     reel.AuthorUserId,
                     username,
                     displayName,
-                    UserProfileRoutes.AvatarUrl(reel.AuthorUserId, profile?.AvatarMediaId)),
+                    UserProfileRoutes.AvatarUrl(reel.AuthorUserId)),
                 ReelsMapper.ToVideoResponse(
                     media,
                     "video/mp4",

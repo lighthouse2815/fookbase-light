@@ -18,6 +18,7 @@ export type AppNotificationType =
   | 'EventUpdated'
   | 'EventCancelled'
   | 'AccountWarning'
+  | 'SystemAnnouncement'
 
 export type AppNotificationEntityType =
   | 'FriendRequest'
@@ -31,6 +32,7 @@ export type AppNotificationEntityType =
   | 'Page'
   | 'PageRoleInvitation'
   | 'Event'
+  | 'SystemAnnouncement'
 
 export interface AppNotification {
   id: string
@@ -42,6 +44,7 @@ export interface AppNotification {
   entityType: AppNotificationEntityType | null
   entityId: string | null
   parentEntityId: string | null
+  announcement?: { title: string; body: string } | null
   isRead: boolean
   createdAtUtc: string
   readAtUtc: string | null

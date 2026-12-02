@@ -16,9 +16,9 @@ public sealed class PostAccessService(
     PagePostAccessService pagePostAccessService,
     EventAccessService eventPostAccessService)
 {
-    internal async Task<IQueryable<Post>> VisiblePostsAsync(PostViewerContext? viewer)
+    internal IQueryable<Post> VisiblePosts(PostViewerContext? viewer)
     {
-        var source = await repository.QueryPostsAsync();
+        var source = repository.QueryPosts();
         return VisibleNonEventPosts(source, viewer)
             .Concat(eventPostAccessService.ApplyDirectAccess(source, viewer))
             .Where(post => post.PostType == PostType.STANDARD);
@@ -36,7 +36,7 @@ public sealed class PostAccessService(
     {
         if (post.ContainerType == PostContainerType.EVENT)
         {
-            return await eventPostAccessService.ApplyDirectAccess(await repository.QueryPostsAsync(), viewer)
+            return await eventPostAccessService.ApplyDirectAccess(repository.QueryPosts(), viewer)
                 .AnyAsync(item => item.Id == post.Id, cancellationToken);
         }
 

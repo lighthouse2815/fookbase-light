@@ -23,12 +23,10 @@ internal static partial class UsersMapper
         return MapProfileResponse(
             profile,
             username: PublicProfileHandle.From(profile.Username),
-            avatarUrl: UserProfileRoutes.AvatarUrl(profile.UserId, profile.AvatarMediaId),
-            coverUrl: UserProfileRoutes.CoverUrl(profile.UserId, profile.CoverMediaId),
+            avatarUrl: UserProfileRoutes.AvatarUrl(profile.UserId),
+            coverUrl: UserProfileRoutes.CoverUrl(profile.UserId),
             dateOfBirth: isOwner ? profile.DateOfBirth : null,
-            birthday: canViewBirthday && profile.DateOfBirth is { } birthDate
-                ? new BirthdayResponse(birthDate.Month, birthDate.Day)
-                : null,
+            birthday: canViewBirthday ? ToBirthdayResponse(profile.DateOfBirth) : null,
             birthdayVisibility: isOwner ? profile.BirthdayVisibility.ToApiName().ToLowerInvariant() : null);
     }
 
@@ -41,13 +39,17 @@ internal static partial class UsersMapper
         BirthdayResponse? birthday,
         string? birthdayVisibility);
 
-    [MapProperty("DateOfBirth.Month", nameof(BirthdayFriendResponse.Month))]
-    [MapProperty("DateOfBirth.Day", nameof(BirthdayFriendResponse.Day))]
-    [MapperIgnoreTarget(nameof(BirthdayFriendResponse.FriendshipState))]
-    internal static partial BirthdayFriendResponse ToBirthdayFriendResponse(
+    internal static BirthdayFriendResponse ToBirthdayFriendResponse(UserProfileRepository.BirthdayCandidate candidate) =>
+        MapBirthdayFriendResponse(
+            candidate,
+            birthday: ToBirthdayResponse(candidate.DateOfBirth));
+
+    private static partial BirthdayFriendResponse MapBirthdayFriendResponse(
         UserProfileRepository.BirthdayCandidate candidate,
-        string username,
-        string? avatarUrl);
+        BirthdayResponse birthday);
+
+    private static BirthdayResponse ToBirthdayResponse(DateOnly birthDate) =>
+        new(birthDate.Month, birthDate.Day);
 
     internal static partial UserPrivacySettingsResponse ToPrivacySettingsResponse(UserPrivacySettings settings);
 }

@@ -9,6 +9,7 @@ namespace Fookbase.Api.Modules.Notifications.Mappers;
 [Mapper(RequiredMappingStrategy = RequiredMappingStrategy.Target)]
 internal static partial class NotificationsMapper
 {
+    [MapperIgnoreTarget(nameof(NotificationResponse.Announcement))]
     internal static partial NotificationResponse ToNotificationResponse(
         Notification notification, string? actorUsername, string? actorDisplayName, Guid? parentEntityId,
         string? actorAvatarUrl, string? pageUsername);

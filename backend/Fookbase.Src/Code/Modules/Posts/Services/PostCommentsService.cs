@@ -225,7 +225,7 @@ public sealed class PostCommentsService(
             return PostsServiceResult<PagedResponse<CommentResponse>>.Failure(PostsServiceError.POST_NOT_FOUND);
         }
 
-        var query = await repository.QueryActivePostCommentsAsync(postId);
+        var query = repository.QueryActivePostComments(postId);
         var total = await query.CountAsync(cancellationToken);
         var comments = await query
             .OrderBy(comment => comment.CreatedAtUtc)
@@ -252,25 +252,25 @@ public sealed class PostCommentsService(
         var authorIds = comments.Select(comment => comment.AuthorUserId).Distinct().ToArray();
         var authors = authorIds.Length == 0
             ? new Dictionary<Guid, CommentAuthorProfile>()
-            : await (await postsRepository.QueryAuthorProfilesAsync(authorIds))
+            : await postsRepository.QueryAuthorProfiles(authorIds)
                 .Select(profile => new CommentAuthorProfile(
                     profile.UserId,
                     PublicProfileHandle.From(profile.User.UserName),
                     profile.DisplayName,
-                    UserProfileRoutes.AvatarUrl(profile.UserId, profile.AvatarMediaId)))
+                    UserProfileRoutes.AvatarUrl(profile.UserId)))
                 .ToDictionaryAsync(profile => profile.UserId, cancellationToken);
         var missingAuthorIds = authorIds.Where(authorId => !authors.ContainsKey(authorId)).ToArray();
         var fallbackAuthorUsernames = missingAuthorIds.Length == 0
             ? new Dictionary<Guid, string>()
             : await repository.LoadFallbackCommentAuthorHandlesAsync(missingAuthorIds, cancellationToken);
-        var mentionRows = await (await repository.QueryCommentMentionsAsync(commentIds))
+        var mentionRows = await repository.QueryCommentMentions(commentIds)
             .Select(mention => new ContentMentionRow(mention.CommentId, mention.MentionedUserId, mention.StartIndex, mention.Length))
             .ToListAsync(cancellationToken);
         var mentionedUserIds = mentionRows.Select(mention => mention.UserId).Distinct().ToArray();
         var profiles = mentionedUserIds.Length == 0
             ? new Dictionary<Guid, string>()
             : await postsRepository.LoadMentionedProfilesAsync(mentionedUserIds, cancellationToken);
-        var reactionRows = await (await repository.QueryReactionRowsAsync(commentIds))
+        var reactionRows = await repository.QueryReactionRows(commentIds)
             .Select(reaction => new { reaction.CommentId, reaction.UserId, reaction.Type })
             .ToListAsync(cancellationToken);
         var reactionCounts = reactionRows

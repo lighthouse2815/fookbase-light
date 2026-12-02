@@ -20,5 +20,14 @@ export default function Notifications() {
 }
 
 function NotificationCard({ notification, onRead, disabled }: { notification: AppNotification; onRead: () => void; disabled: boolean }) {
-  return <Card><Label>{notification.isRead ? '' : '● '}{notification.actorDisplayName ?? 'Zola'} {labels[notification.type] ?? 'có cập nhật mới cho bạn'}</Label><Label muted>{new Date(notification.createdAtUtc).toLocaleString('vi-VN')}</Label>{!notification.isRead && <Button secondary title="Đánh dấu đã đọc" onPress={onRead} disabled={disabled} />}</Card>;
+  const { announcement } = notification;
+  return <Card>
+    <Label style={announcement ? { fontWeight: '600' } : undefined}>
+      {notification.isRead ? '' : '● '}
+      {announcement?.title ?? `${notification.actorDisplayName ?? 'Zola'} ${labels[notification.type] ?? 'có cập nhật mới cho bạn'}`}
+    </Label>
+    {announcement && <Label>{announcement.body}</Label>}
+    <Label muted>{new Date(notification.createdAtUtc).toLocaleString('vi-VN')}</Label>
+    {!notification.isRead && <Button secondary title="Đánh dấu đã đọc" onPress={onRead} disabled={disabled} />}
+  </Card>;
 }

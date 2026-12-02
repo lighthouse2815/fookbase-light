@@ -17,7 +17,7 @@ public sealed class ReelsController(ReelsService service) : ControllerBase
 {
     [HttpPost]
     public async Task<IResult> CreateAsync(
-        [FromBody] CreateReelRequest request,
+        CreateReelRequest request,
         CancellationToken cancellationToken)
     {
         if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
@@ -41,7 +41,7 @@ public sealed class ReelsController(ReelsService service) : ControllerBase
     [OutputCache(PolicyName = RedisOutputCachePolicies.PublicPosts)]
     [AllowAnonymous]
     public async Task<IResult> GetAsync(
-        [FromRoute] Guid reelId,
+        Guid reelId,
         CancellationToken cancellationToken)
     {
         if (!TryGetViewerUserId(User, out var viewerUserId)) return Results.Unauthorized();
@@ -51,20 +51,20 @@ public sealed class ReelsController(ReelsService service) : ControllerBase
 
     [HttpGet("{reelId:guid}/video/access")]
     public Task<IResult> GetVideoAccessAsync(
-        [FromRoute] Guid reelId,
+        Guid reelId,
         CancellationToken cancellationToken) =>
         GetMediaAccessAsync(reelId, false, cancellationToken);
 
     [HttpGet("{reelId:guid}/poster/access")]
     public Task<IResult> GetPosterAccessAsync(
-        [FromRoute] Guid reelId,
+        Guid reelId,
         CancellationToken cancellationToken) =>
         GetMediaAccessAsync(reelId, true, cancellationToken);
 
     [HttpPost("{reelId:guid}/views")]
     public async Task<IResult> RecordViewAsync(
-        [FromRoute] Guid reelId,
-        [FromBody] CreateReelViewRequest request,
+        Guid reelId,
+        CreateReelViewRequest request,
         CancellationToken cancellationToken)
     {
         if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();

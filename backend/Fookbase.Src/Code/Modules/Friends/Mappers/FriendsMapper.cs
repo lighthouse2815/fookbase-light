@@ -37,10 +37,10 @@ internal static partial class FriendsMapper
     private static partial FriendSuggestionProfileResponse MapSuggestionProfile(FriendSuggestionsRepository.SuggestionRow suggestion);
 
     private static string? FollowAvatarUrl(FriendsRepository.FollowRow follow) =>
-        UserProfileRoutes.AvatarUrl(follow.UserId, follow.AvatarMediaId);
+        UserProfileRoutes.AvatarUrl(follow.UserId);
 
     private static string? SuggestionAvatarUrl(FriendSuggestionsRepository.SuggestionRow suggestion) =>
-        UserProfileRoutes.AvatarUrl(suggestion.UserId, suggestion.AvatarMediaId);
+        UserProfileRoutes.AvatarUrl(suggestion.UserId);
 
     private static string ProfileHandle(string? username) => PublicProfileHandle.From(username);
 

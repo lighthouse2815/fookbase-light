@@ -24,9 +24,9 @@ public sealed class GoogleMobileController(
     [AllowAnonymous]
     [EnableRateLimiting("auth-login")]
     public IResult Start(
-        [FromQuery] string? challenge,
-        [FromQuery] string? state,
-        [FromQuery] string? client = null)
+        string? challenge,
+        string? state,
+        string? client = null)
     {
         var mobileClient = GetClient(client);
         if (!Enabled(options, mobileClient))
@@ -86,7 +86,7 @@ public sealed class GoogleMobileController(
     [AllowAnonymous]
     [EnableRateLimiting("auth-login")]
     public async Task<IResult> ExchangeAsync(
-        [FromBody] GoogleMobileCompletionRequest request,
+        GoogleMobileCompletionRequest request,
         CancellationToken cancellationToken)
     {
         var mobileClient = GetClient(request.Client);
@@ -113,7 +113,7 @@ public sealed class GoogleMobileController(
     [AllowAnonymous]
     [EnableRateLimiting("auth-login")]
     public async Task<IResult> LinkAsync(
-        [FromBody] GoogleMobileCompletionRequest request,
+        GoogleMobileCompletionRequest request,
         CancellationToken cancellationToken)
     {
         var mobileClient = GetClient(request.Client);
