@@ -4,7 +4,6 @@ using Fookbase.Api.Modules.Media.Entities;
 using Fookbase.Api.Modules.Pages.Entities;
 using Fookbase.Api.Modules.Posts.Domain.Enums;
 using Fookbase.Api.Modules.Posts.Entities;
-using Fookbase.Api.Modules.Users.Entities;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
 
@@ -62,9 +61,6 @@ public sealed class FeedRepository(FookbaseDbContextProvider dbContextProvider)
             .Where(share => candidatePostIds.Contains(share.OriginalPostId) && share.DeletedAtUtc == null && share.CreatedAtUtc <= asOfUtc)
             .GroupBy(share => share.OriginalPostId).Select(group => new PostCount(group.Key, group.Count()))
             .ToDictionaryAsync(row => row.PostId, row => row.Count, cancellationToken);
-
-    internal IQueryable<UserProfile> QueryProfiles(Guid[] authorIds) =>
-        dbContext.UserProfiles.AsNoTracking().Where(profile => authorIds.Contains(profile.UserId));
 
     internal IQueryable<Group> QueryGroups(Guid[] groupIds) =>
         dbContext.Groups.AsNoTracking()

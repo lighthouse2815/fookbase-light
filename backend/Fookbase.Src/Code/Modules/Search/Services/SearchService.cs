@@ -13,7 +13,7 @@ using Fookbase.Api.Modules.Posts.Repositories;
 using Fookbase.Api.Modules.Posts.Services;
 using Fookbase.Api.Modules.Search.Domain.Enums;
 using Fookbase.Api.Modules.Search.DTOs.Responses;
-using PublicProfileHandle = Fookbase.Api.Modules.Users.Common.PublicProfileHandle;
+using Fookbase.Api.Modules.Users.Repositories;
 using UserProfileRoutes = Fookbase.Api.Modules.Users.Common.UserProfileRoutes;
 using Microsoft.EntityFrameworkCore;
 
@@ -24,6 +24,7 @@ public sealed class SearchService(
     RelationshipQueryService relationshipQueries,
     PostResponseLoader postResponses,
     PostsRepository postsRepository,
+    UserProfileRepository authorProfiles,
     HashtagsService hashtagsService)
 {
     public const int DefaultPageSize = 20;
@@ -344,18 +345,14 @@ public sealed class SearchService(
         var reelIds = reels.Select(reel => reel.Id).ToArray();
         var authorIds = reels.Select(reel => reel.AuthorUserId).Distinct().ToArray();
         var mediaRows = await repository.LoadReelMediaAsync(reelIds, cancellationToken);
-        var profiles = await repository.QueryProfiles(authorIds)
-            .Select(profile => new ReelProfileRow(profile.UserId, profile.DisplayName,
-                profile.AvatarMediaId))
-            .ToDictionaryAsync(row => row.UserId, cancellationToken);
-        var users = await repository.LoadUsersAsync(authorIds, cancellationToken);
+        var authors = await authorProfiles.LoadAuthorIdentitiesAsync(authorIds, cancellationToken);
         var statsByPost = await postsRepository.LoadStatsAsync(reelIds, cancellationToken);
 
         return reels.Select(reel =>
         {
             var media = mediaRows[reel.Id];
-            var profile = profiles.GetValueOrDefault(reel.AuthorUserId);
-            var username = PublicProfileHandle.From(users.GetValueOrDefault(reel.AuthorUserId));
+            var profile = authors.GetValueOrDefault(reel.AuthorUserId);
+            var username = profile?.Username ?? string.Empty;
             var displayName = profile?.DisplayName ?? (string.IsNullOrWhiteSpace(username) ? "Người dùng" : username);
             var stats = statsByPost.GetValueOrDefault(reel.Id);
             return SearchMapper.ToReelResponse(
@@ -497,13 +494,4 @@ public sealed class SearchService(
         string? Name,
         int? Count,
         long? Ticks);
-
-
-
-
-
-    private sealed record ReelProfileRow(
-        Guid UserId,
-        string DisplayName,
-        Guid? AvatarMediaId);
 }

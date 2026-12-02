@@ -4,9 +4,11 @@ using Fookbase.Api.Modules.Admin.DTOs.Responses;
 using Fookbase.Api.Modules.Admin.Services;
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Posts.Services;
+using Fookbase.Api.Shared.Caching;
 using Fookbase.Api.Shared.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.OutputCaching;
 
 namespace Fookbase.Api.Modules.Admin.Controllers;
 
@@ -22,10 +24,12 @@ public sealed class AdminController(
     HashtagsService hashtagsService) : ControllerBase
 {
     [HttpGet("dashboard")]
+    [OutputCache(PolicyName = RedisOutputCachePolicies.AdminDashboard)]
     public async Task<AdminDashboardResponse> GetDashboardAsync(CancellationToken cancellationToken) =>
         await useCase.GetDashboardAsync(cancellationToken);
 
     [HttpGet("hashtags")]
+    [OutputCache(PolicyName = RedisOutputCachePolicies.AdminTopHashtags)]
     public async Task<IResult> GetTopHashtagsAsync(CancellationToken cancellationToken, [FromQuery] int days = 7)
     {
         if (days is not (7 or 30))

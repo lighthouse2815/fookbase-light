@@ -82,16 +82,6 @@ public sealed class SearchRepository(FookbaseDbContextProvider dbContextProvider
               page.Status == PageStatus.PUBLISHED
         select post;
 
-    internal IQueryable<UserProfile> QueryProfiles(Guid[] authorIds) =>
-        dbContext.UserProfiles.AsNoTracking()
-            .Where(profile => authorIds.Contains(profile.UserId));
-
-    internal Task<Dictionary<Guid, string?>> LoadUsersAsync(Guid[] authorIds, CancellationToken cancellationToken) =>
-        dbContext.Users.AsNoTracking()
-            .Where(user => authorIds.Contains(user.Id))
-            .Select(user => new { user.Id, user.UserName })
-            .ToDictionaryAsync(row => row.Id, row => row.UserName, cancellationToken);
-
     internal Task<List<PersonRow>> SearchPeopleAsync(
         PostViewerContext viewer, string query, int? afterRank, string? afterName, Guid? afterId, int limit, CancellationToken cancellationToken)
     {

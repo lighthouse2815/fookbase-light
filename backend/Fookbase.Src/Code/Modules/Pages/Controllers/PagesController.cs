@@ -7,8 +7,10 @@ using Fookbase.Api.Modules.Pages.Domain.Enums;
 using Fookbase.Api.Modules.Pages.Services;
 using Fookbase.Api.Modules.Posts.DTOs.Requests;
 using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Shared.Caching;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.OutputCaching;
 
 namespace Fookbase.Api.Modules.Pages.Controllers;
 
@@ -27,6 +29,7 @@ public sealed class PagesController(
         actorUserId => service.CreateAsync(actorUserId, request, cancellationToken), value => Created($"/api/pages/{value.Id}", value));
 
     [HttpGet("{idOrUsername}")]
+    [OutputCache(PolicyName = RedisOutputCachePolicies.PublicPages)]
     [AllowAnonymous]
     public async Task<IActionResult> GetAsync(
         [FromRoute] string idOrUsername,
@@ -101,6 +104,7 @@ public sealed class PagesController(
         actorUserId => service.GetFollowingAsync(actorUserId, cursor, limit, cancellationToken), Ok);
 
     [HttpGet("discover")]
+    [OutputCache(PolicyName = RedisOutputCachePolicies.PublicPages)]
     [AllowAnonymous]
     public async Task<IActionResult> DiscoverAsync(
         CancellationToken cancellationToken,
@@ -178,6 +182,7 @@ public sealed class PagesController(
         actorUserId => membership.TransferOwnershipAsync(actorUserId, pageId, request, cancellationToken));
 
     [HttpGet("{pageId:guid}/posts")]
+    [OutputCache(PolicyName = RedisOutputCachePolicies.PublicPosts)]
     [AllowAnonymous]
     public async Task<IActionResult> GetPostsAsync(
         [FromRoute] Guid pageId,

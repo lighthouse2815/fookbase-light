@@ -3,8 +3,10 @@ using System.Security.Claims;
 using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Reels.DTOs.Requests;
 using Fookbase.Api.Modules.Reels.Services;
+using Fookbase.Api.Shared.Caching;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.OutputCaching;
 
 namespace Fookbase.Api.Modules.Reels.Controllers;
 
@@ -36,6 +38,7 @@ public sealed class ReelsController(ReelsService service) : ControllerBase
     }
 
     [HttpGet("{reelId:guid}")]
+    [OutputCache(PolicyName = RedisOutputCachePolicies.PublicPosts)]
     [AllowAnonymous]
     public async Task<IResult> GetAsync(
         [FromRoute] Guid reelId,

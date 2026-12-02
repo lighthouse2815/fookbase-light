@@ -5,8 +5,10 @@ using Fookbase.Api.Modules.Groups.DTOs.Requests;
 using Fookbase.Api.Modules.Groups.Services;
 using Fookbase.Api.Modules.Media.Services;
 using Fookbase.Api.Modules.Posts.DTOs.Requests;
+using Fookbase.Api.Shared.Caching;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.OutputCaching;
 
 namespace Fookbase.Api.Modules.Groups.Controllers;
 
@@ -39,6 +41,7 @@ public sealed class GroupsController(
 
     [AllowAnonymous]
     [HttpGet("{groupId:guid}")]
+    [OutputCache(PolicyName = RedisOutputCachePolicies.PublicGroups)]
     public async Task<IActionResult> GetAsync(
         Guid groupId,
         CancellationToken cancellationToken)
@@ -63,6 +66,7 @@ public sealed class GroupsController(
 
     [AllowAnonymous]
     [HttpGet("discover")]
+    [OutputCache(PolicyName = RedisOutputCachePolicies.GroupDiscovery)]
     public async Task<IActionResult> DiscoverAsync(
         [FromQuery] GroupPageRequest request,
         CancellationToken cancellationToken,
@@ -337,6 +341,7 @@ public sealed class GroupsController(
 
     [AllowAnonymous]
     [HttpGet("{groupId:guid}/rules")]
+    [OutputCache(PolicyName = RedisOutputCachePolicies.PublicGroups)]
     public async Task<IActionResult> GetRulesAsync(
         Guid groupId,
         CancellationToken cancellationToken)
@@ -391,6 +396,7 @@ public sealed class GroupsController(
 
     [AllowAnonymous]
     [HttpGet("{groupId:guid}/posts")]
+    [OutputCache(PolicyName = RedisOutputCachePolicies.PublicPosts)]
     public async Task<IActionResult> GetPostsAsync(
         Guid groupId,
         [FromQuery] GroupPageRequest request,

@@ -1,5 +1,4 @@
 using System.ComponentModel.DataAnnotations;
-using Fookbase.Api.Modules.Posts.Domain.Enums;
 
 namespace Fookbase.Api.Modules.Posts.Entities;
 
@@ -12,15 +11,4 @@ public sealed class PostStats
     public int[] ReactionsByType { get; private set; } = [];
     public long ViewCount { get; private set; }
     public long CompletionCount { get; private set; }
-
-    internal Dictionary<string, int> GetReactionCounts()
-    {
-        var counts = new Dictionary<string, int>();
-        foreach (var type in Enum.GetValues<ReactionType>())
-        {
-            if ((int)type < ReactionsByType.Length && ReactionsByType[(int)type] > 0)
-                counts.Add(type.ToString().ToLowerInvariant(), ReactionsByType[(int)type]);
-        }
-        return counts;
-    }
 }

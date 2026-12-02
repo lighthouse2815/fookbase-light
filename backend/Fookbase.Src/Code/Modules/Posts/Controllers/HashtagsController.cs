@@ -1,8 +1,10 @@
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Posts.Services;
 using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Shared.Caching;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.OutputCaching;
 
 namespace Fookbase.Api.Modules.Posts.Controllers;
 
@@ -11,6 +13,7 @@ namespace Fookbase.Api.Modules.Posts.Controllers;
 public sealed class HashtagsController(HashtagsService hashtagsService) : ControllerBase
 {
     [HttpGet("{tag}/posts")]
+    [OutputCache(PolicyName = RedisOutputCachePolicies.PublicPosts)]
     [AllowAnonymous]
     public async Task<IResult> GetHashtagPostsAsync(
         [FromRoute] string tag,

@@ -3,6 +3,7 @@ using Fookbase.Api.Modules.Pages.Entities;
 using Fookbase.Api.Modules.Posts.Domain.Enums;
 using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Users.Entities;
+using Fookbase.Api.Shared.Caching;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
 
@@ -65,6 +66,7 @@ public sealed class PagesRepository(FookbaseDbContextProvider dbContextProvider)
 
     internal Task<int> DeleteFollowerAsync(Guid pageId, Guid actorUserId, CancellationToken cancellationToken) =>
         dbContext.PageFollowers
+            .TagWith(CacheInvalidationInterceptor.Tag(CacheRegion.Pages))
             .Where(follower => follower.PageId == pageId && follower.UserId == actorUserId)
             .ExecuteDeleteAsync(cancellationToken);
 

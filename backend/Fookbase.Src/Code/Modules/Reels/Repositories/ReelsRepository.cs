@@ -1,10 +1,8 @@
 using Fookbase.Api.Modules.Media.Domain.Enums;
-using Fookbase.Api.Modules.Identity.Entities;
 using Fookbase.Api.Modules.Media.Entities;
 using Fookbase.Api.Modules.Posts.Domain.Enums;
 using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Reels.Entities;
-using Fookbase.Api.Modules.Users.Entities;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
 using PublicProfileHandle = Fookbase.Api.Modules.Users.Common.PublicProfileHandle;
@@ -51,14 +49,6 @@ public sealed class ReelsRepository(FookbaseDbContextProvider dbContextProvider)
             post => post.Id == reelId && post.PostType == PostType.REEL &&
                     post.ContainerType == PostContainerType.PROFILE && post.DeletedAtUtc == null,
             cancellationToken);
-
-    internal IQueryable<UserProfile> QueryProfiles(Guid[] authorIds) =>
-        dbContext.UserProfiles.AsNoTracking()
-            .Where(profile => authorIds.Contains(profile.UserId));
-
-    internal IQueryable<User> QueryUsers(Guid[] authorIds) =>
-        dbContext.Users.AsNoTracking()
-            .Where(user => authorIds.Contains(user.Id));
 
     internal Task<Dictionary<Guid, string>> LoadViewerReactionsAsync(
         Guid[] reelIds,

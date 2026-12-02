@@ -5,8 +5,10 @@ using Fookbase.Api.Modules.Media.Services;
 using Fookbase.Api.Modules.Users.Common;
 using Fookbase.Api.Modules.Users.DTOs.Requests;
 using Fookbase.Api.Modules.Users.Services;
+using Fookbase.Api.Shared.Caching;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.OutputCaching;
 
 namespace Fookbase.Api.Modules.Users.Controllers;
 
@@ -18,6 +20,7 @@ public sealed class UserProfileController(
     MediaReadService mediaRead) : ControllerBase
 {
     [HttpGet("search")]
+    [OutputCache(PolicyName = RedisOutputCachePolicies.PublicProfiles)]
     [AllowAnonymous]
     public async Task<IResult> SearchAsync(
         [FromQuery] string? query,
@@ -27,6 +30,7 @@ public sealed class UserProfileController(
         Results.Ok(await profileService.SearchAsync(query, offset, limit, GetViewerUserId(), cancellationToken));
 
     [HttpGet("{userId:guid}")]
+    [OutputCache(PolicyName = RedisOutputCachePolicies.PublicProfiles)]
     [AllowAnonymous]
     public async Task<IResult> GetByIdAsync(
         [FromRoute] Guid userId,

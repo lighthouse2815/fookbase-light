@@ -5,9 +5,10 @@ Fookbase V1 chạy một API ASP.NET Core duy nhất. Kiến trúc được hỗ
 ```text
 React clients → reverse proxy / HTTPS → one API → PostgreSQL + Cloudinary
                                       ↘ SignalR (single instance)
+                                      ↘ Redis (HTTP output cache)
 ```
 
-Không chạy nhiều replica API trong V1. SignalR và Zola Light presence là process-local; jobs media là durable trong PostgreSQL nhưng không phải lý do để tuyên bố hệ thống đã scale ngang. Redis không cần thiết và không được thêm vào stack này.
+V1 chạy một API replica. SignalR và Zola Light presence giữ trạng thái trong tiến trình API. Redis lưu các response dùng chung và số liệu tổng hợp của bài viết. PostgreSQL lưu dữ liệu nghiệp vụ và jobs media.
 
 ## Thành phần và persistence
 
@@ -17,6 +18,7 @@ Không chạy nhiều replica API trong V1. SignalR và Zola Light presence là 
 - `/health/live` chỉ xác nhận process còn sống. `/health/ready` kiểm tra PostgreSQL và Cloudinary, nên chỉ endpoint này dùng để nhận traffic.
 - Swagger UI và OpenAPI bật ở môi trường Development để tra cứu API.
 - PostgreSQL chỉ bind vào `127.0.0.1` trên EC2. Khi cần truy cập từ máy cá nhân, dùng SSH tunnel; không mở cổng `5432` ra Internet.
+- Redis chỉ nghe trong mạng Compose ở production. Cache có giới hạn bộ nhớ 32 MB và chạy trong RAM. API đọc PostgreSQL khi cache miss hoặc Redis không phản hồi.
 
 ## Chuẩn bị cấu hình
 
@@ -39,6 +41,16 @@ Cors__AllowedOrigins__2=https://zola-light.example.com
 ```
 
 `DataProtection__KeyRingPath` được Compose đặt là `/var/fookbase/data-protection-keys`; backup volume này cùng application data. `Database__CommandTimeoutSeconds` mặc định 30 giây. Npgsql vẫn nhận `Connection Timeout` và `Maximum Pool Size` từ connection string; với một API instance, chỉ tăng pool sau khi tính rõ giới hạn connection PostgreSQL.
+
+### Redis cache
+
+Compose mặc định đặt `ConnectionStrings__OutputCacheRedis` thành `redis:6379`. Đặt biến này thành giá trị rỗng để API bỏ qua cache.
+
+- OutputCache lưu response trong 30 giây cho các action có annotation trong Admin, Groups, Pages, Posts, Reels và Users. Chi tiết bài viết, trang, nhóm và hồ sơ cá nhân chỉ dùng chung response của khách. Khám phá nhóm dùng cùng response cho khách và người dùng đã đăng nhập. Các endpoint Admin vẫn kiểm tra quyền trước khi tra cache.
+- Feed, Posts, Reels và Search dùng chung cache số liệu bài viết theo danh sách ID trong 15 giây. Quyền xem, reaction của người xem, trạng thái lưu bài và URL media có chữ ký được xử lý theo request.
+- Các module này dùng chung cache thông tin hiển thị của tác giả theo ID trong 60 giây. Khi thiếu nhiều tác giả, API lấy các bản ghi còn thiếu bằng một truy vấn PostgreSQL.
+- Sidebar quảng cáo dùng cache cấu hình trong 60 giây, kể cả khi banner tắt hoặc chưa được thiết lập. URL ảnh có chữ ký được tạo theo request.
+- EF Core đổi phiên bản khóa của nhóm dữ liệu liên quan sau khi PostgreSQL commit qua API. Request đang chạy đồng thời chỉ có thể ghi vào khóa cũ. Các entry cũ tự hết hạn. Phiên bản khóa nằm trong tiến trình API theo mô hình một replica của V1.
 
 ### Kiểm tra Data Protection key ring
 

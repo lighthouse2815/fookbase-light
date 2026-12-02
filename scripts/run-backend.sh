@@ -19,10 +19,11 @@ database_name="${POSTGRES_DB:-fookbase_db}"
 database_port="${POSTGRES_HOST_PORT:-15432}"
 
 cd "${repository_root}"
-docker compose --env-file "${env_file}" -f compose.yml up -d --wait --wait-timeout 60 postgres
+docker compose --env-file "${env_file}" -f compose.yml up -d --wait --wait-timeout 60 postgres redis
 
 printf -v ConnectionStrings__FookbaseDatabase 'Host=127.0.0.1;Port=%s;Database="%s";Username="%s";Password="%s"' \
     "${database_port}" "${database_name//\"/\"\"}" "${POSTGRES_USER//\"/\"\"}" "${POSTGRES_PASSWORD//\"/\"\"}"
 export ConnectionStrings__FookbaseDatabase Database__ApplyMigrationsOnStartup=true
+export ConnectionStrings__OutputCacheRedis="127.0.0.1:${REDIS_HOST_PORT:-16379}"
 
 exec dotnet run --project backend/Fookbase.Src/Fookbase.Api.csproj --launch-profile http "$@"

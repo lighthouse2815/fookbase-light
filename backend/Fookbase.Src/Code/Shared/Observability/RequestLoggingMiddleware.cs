@@ -8,7 +8,11 @@ public sealed class RequestLoggingMiddleware(RequestDelegate next, ILogger<Reque
     public async Task InvokeAsync(HttpContext context)
     {
         var requestId = RequestCorrelation.GetId(context);
-        context.Response.Headers[RequestCorrelation.HeaderName] = requestId;
+        context.Response.OnStarting(() =>
+        {
+            context.Response.Headers[RequestCorrelation.HeaderName] = requestId;
+            return Task.CompletedTask;
+        });
         var stopwatch = Stopwatch.StartNew();
 
         using (logger.BeginScope(new Dictionary<string, object?>

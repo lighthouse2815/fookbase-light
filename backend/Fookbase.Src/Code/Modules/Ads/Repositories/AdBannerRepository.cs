@@ -1,4 +1,6 @@
+using Fookbase.Api.Modules.Ads.DTOs.Responses;
 using Fookbase.Api.Modules.Ads.Entities;
+using Fookbase.Api.Modules.Ads.Mappers;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
 
@@ -9,8 +11,17 @@ public sealed class AdBannerRepository(FookbaseDbContextProvider dbContextProvid
 {
     private readonly FookbaseDbContext dbContext = dbContextProvider.Context;
 
-    internal Task<AdBanner?> FindSidebarAsync(CancellationToken cancellationToken) =>
-        dbContext.AdBanners.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+    internal Task<AdBannerSettingsResponse?> FindSidebarSettingsAsync(CancellationToken cancellationToken) =>
+        dbContext.Database.CurrentTransaction is null && ServiceProvider.GetService<AdBannerReadCache>() is { } cache
+            ? cache.LoadAsync(cancellationToken)
+            : QuerySidebarSettingsAsync(dbContext, cancellationToken);
+
+    internal static async Task<AdBannerSettingsResponse?> QuerySidebarSettingsAsync(
+        FookbaseDbContext context, CancellationToken cancellationToken)
+    {
+        var banner = await context.AdBanners.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        return banner is null ? null : AdsMapper.ToSettingsResponse(banner);
+    }
 
     internal Task<AdBanner?> FindSidebarForUpdateAsync(CancellationToken cancellationToken) =>
         dbContext.AdBanners.SingleOrDefaultAsync(cancellationToken);

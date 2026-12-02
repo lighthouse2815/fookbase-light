@@ -8,6 +8,9 @@ services:
         condition: service_healthy
       data-protection-init:
         condition: service_completed_successfully
+      redis:
+        condition: service_started
+        required: false
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       Database__ApplyMigrationsOnStartup: "false"
@@ -24,6 +27,7 @@ services:
       ForwardedHeaders__ForwardLimit: ${ForwardedHeaders__ForwardLimit:-1}
       Media__MaxConcurrentJobs: ${Media__MaxConcurrentJobs:-1}
       ConnectionStrings__FookbaseDatabase: Host=postgres;Port=5432;Database=${POSTGRES_DB:-fookbase_db};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
+      ConnectionStrings__OutputCacheRedis: "${ConnectionStrings__OutputCacheRedis-redis:6379}"
       Jwt__Issuer: ${Jwt__Issuer:-Fookbase.Identity}
       Jwt__Audience: ${Jwt__Audience:-Fookbase.Clients}
       Jwt__SigningKey: ${Jwt__SigningKey:?Set Jwt__SigningKey in .env}
@@ -99,6 +103,9 @@ services:
     restart: unless-stopped
     cpus: 2.00
     mem_limit: 2g
+
+  redis:
+    ports: !reset []
 
 volumes:
   data-protection-keys:

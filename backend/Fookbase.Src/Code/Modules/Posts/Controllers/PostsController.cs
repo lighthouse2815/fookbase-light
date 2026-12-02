@@ -2,8 +2,10 @@ using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Posts.DTOs.Requests;
 using Fookbase.Api.Modules.Posts.Services;
 using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Shared.Caching;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.OutputCaching;
 
 namespace Fookbase.Api.Modules.Posts.Controllers;
 
@@ -71,6 +73,7 @@ public sealed class PostsController(PostsUseCase useCase) : ControllerBase
     }
 
     [HttpGet("{postId:guid}")]
+    [OutputCache(PolicyName = RedisOutputCachePolicies.PublicPosts)]
     [AllowAnonymous]
     public async Task<IResult> GetPostAsync(
         [FromRoute] Guid postId,
@@ -110,6 +113,7 @@ public sealed class PostsController(PostsUseCase useCase) : ControllerBase
     }
 
     [HttpGet("users/{authorUserId:guid}")]
+    [OutputCache(PolicyName = RedisOutputCachePolicies.PublicPosts)]
     [AllowAnonymous]
     public async Task<IResult> GetUserPostsAsync(
         [FromRoute] Guid authorUserId,

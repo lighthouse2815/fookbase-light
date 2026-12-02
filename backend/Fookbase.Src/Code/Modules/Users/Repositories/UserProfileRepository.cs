@@ -11,6 +11,25 @@ public sealed class UserProfileRepository(
     IDbContextProvider<FookbaseDbContext> dbContextProvider
 ) : EfCoreRepository<FookbaseDbContext, UserProfile>(dbContextProvider)
 {
+    internal async Task<Dictionary<Guid, AuthorDisplayIdentity>> LoadAuthorIdentitiesAsync(
+        Guid[] userIds, CancellationToken cancellationToken)
+    {
+        if (userIds.Length == 0)
+        {
+            return [];
+        }
+
+        var ids = userIds.Distinct().ToArray();
+        var dbContext = await GetDbContextAsync();
+        if (dbContext.Database.CurrentTransaction is null &&
+            ServiceProvider.GetService<AuthorDisplayCache>() is { } cache)
+        {
+            return await cache.LoadAsync(dbContext, ids, cancellationToken);
+        }
+
+        return await AuthorDisplayCache.QueryAsync(dbContext, ids, cancellationToken);
+    }
+
     internal Task<UserProfile?> GetProfileForUpdateAsync(
         Guid userId,
         CancellationToken cancellationToken

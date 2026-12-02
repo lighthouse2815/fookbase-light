@@ -15,6 +15,7 @@ using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Posts.Services;
 using Fookbase.Api.Modules.Reels.DTOs.Responses;
 using Fookbase.Api.Modules.Reels.Repositories;
+using Fookbase.Api.Modules.Users.Repositories;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using PublicProfileHandle = Fookbase.Api.Modules.Users.Common.PublicProfileHandle;
@@ -30,6 +31,7 @@ public sealed class FeedService(
     PagePostAccessService pagePostAccessService,
     PostAccessService postAccess,
     PostResponseLoader postResponses,
+    UserProfileRepository authorProfiles,
     FeedRankingOptions options,
     FeedRankingService ranking,
     IDataProtectionProvider protectionProvider,
@@ -385,9 +387,8 @@ public sealed class FeedService(
             })
             .Distinct()
             .ToArray();
-        var profiles = await repository.QueryProfiles(authorIds)
-            .Select(profile => new { profile.UserId, Username = profile.User.UserName, profile.DisplayName, profile.AvatarMediaId })
-            .ToDictionaryAsync(profile => profile.UserId, cancellationToken);
+        var authors = await authorProfiles.LoadAuthorIdentitiesAsync(authorIds, cancellationToken);
+        var profiles = authors.Where(author => author.Value.HasProfile).ToDictionary();
         var groupIds = candidates.SelectMany(candidate =>
             (candidate.Post.ContainerType == PostContainerType.GROUP
                 ? new[] { candidate.Post.ContainerId }
@@ -429,7 +430,7 @@ public sealed class FeedService(
             }
             else
             {
-                var username = PublicProfileHandle.From(profile?.Username ?? string.Empty);
+                var username = profile?.Username ?? string.Empty;
                 var displayName = PublicProfileHandle.From(profile?.DisplayName ?? string.Empty);
                 displayAuthor = new("user", post.AuthorUserId, username,
                     string.IsNullOrWhiteSpace(displayName) ? (string.IsNullOrWhiteSpace(username) ? "Người dùng" : username) : displayName,
@@ -469,7 +470,7 @@ public sealed class FeedService(
             if (candidate.Share is { } share)
             {
                 var actorProfile = profiles.GetValueOrDefault(share.SharingUserId);
-                var actorUsername = PublicProfileHandle.From(actorProfile?.Username ?? string.Empty);
+                var actorUsername = actorProfile?.Username ?? string.Empty;
                 var actorDisplayName = PublicProfileHandle.From(actorProfile?.DisplayName ?? string.Empty);
                 var actor = new FeedAuthorResponse(
                     share.SharingUserId,
@@ -513,10 +514,10 @@ public sealed class FeedService(
                     actor,
                     summary.DisplayAuthor ?? new PostDisplayIdentityResponse(
                             "user", post.AuthorUserId,
-                            PublicProfileHandle.From(profile?.Username ?? string.Empty),
+                            profile?.Username ?? string.Empty,
                             PublicProfileHandle.From(profile?.DisplayName ?? string.Empty) is { Length: > 0 } originalDisplayName
                                 ? originalDisplayName
-                                : PublicProfileHandle.From(profile?.Username ?? string.Empty) is { Length: > 0 } originalUsername
+                                : profile?.Username is { Length: > 0 } originalUsername
                                     ? originalUsername
                                     : "Người dùng",
                             UserProfileRoutes.AvatarUrl(post.AuthorUserId, profile?.AvatarMediaId)),

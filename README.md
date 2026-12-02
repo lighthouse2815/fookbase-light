@@ -23,10 +23,11 @@ Chạy backend local từ thư mục gốc:
 bash scripts/run-backend.sh
 ```
 
-Script nạp `.env`, khởi động PostgreSQL bằng Docker Compose và chờ database sẵn sàng.
+Script nạp `.env`, khởi động PostgreSQL và Redis bằng Docker Compose rồi chờ cả hai sẵn sàng.
 Sau đó, script chạy API trên máy bằng `dotnet run` và áp dụng migration khi khởi động.
-PostgreSQL nghe ở `127.0.0.1:15432` theo mặc định. Đổi `POSTGRES_HOST_PORT` trong
-`.env` nếu cần. API ở <http://localhost:5000> và Swagger ở <http://localhost:5000/swagger>.
+PostgreSQL và Redis mặc định nghe ở `127.0.0.1:15432` và `127.0.0.1:16379`. Có thể đổi
+`POSTGRES_HOST_PORT` hoặc `REDIS_HOST_PORT` trong `.env`. API ở <http://localhost:5000>
+và Swagger ở <http://localhost:5000/swagger>.
 
 ```bash
 curl -fsS http://localhost:5000/health/live

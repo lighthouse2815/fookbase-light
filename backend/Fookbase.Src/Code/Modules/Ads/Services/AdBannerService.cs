@@ -18,7 +18,7 @@ public sealed class AdBannerService(
 {
     public async Task<AdBannerResponse?> GetSidebarAsync(CancellationToken cancellationToken = default)
     {
-        var banner = await repository.FindSidebarAsync(cancellationToken);
+        var banner = await repository.FindSidebarSettingsAsync(cancellationToken);
         if (banner is not { Enabled: true })
         {
             return null;
@@ -30,11 +30,8 @@ public sealed class AdBannerService(
             : null;
     }
 
-    public async Task<AdBannerSettingsResponse?> GetSettingsAsync(CancellationToken cancellationToken = default)
-    {
-        var banner = await repository.FindSidebarAsync(cancellationToken);
-        return banner is null ? null : AdsMapper.ToSettingsResponse(banner);
-    }
+    public Task<AdBannerSettingsResponse?> GetSettingsAsync(CancellationToken cancellationToken = default) =>
+        repository.FindSidebarSettingsAsync(cancellationToken);
 
     public Task<ApplicationResult<AdBannerSettingsResponse>> UpdateSidebarAsync(
         Guid actorUserId, UpdateAdBannerRequest request, CancellationToken cancellationToken = default) =>

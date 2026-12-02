@@ -24,6 +24,8 @@ if [[ -n "$running" && $(docker inspect "$running" --format '{{.Image}}') == "$c
   exit 0
 fi
 
+compose up -d --no-build redis
+
 files=$(mktemp -d)
 container=
 cleanup() {

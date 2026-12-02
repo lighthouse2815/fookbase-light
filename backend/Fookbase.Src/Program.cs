@@ -5,6 +5,7 @@ using System.Security.Claims;
 using System.Text;
 using CloudinaryDotNet;
 using Fookbase.Api;
+using Fookbase.Api.Shared.Caching;
 using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Shared.ErrorHandling;
 using Fookbase.Api.Shared.Observability;
@@ -95,9 +96,13 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Distributed;
+using Microsoft.Extensions.Caching.StackExchangeRedis;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
+using StackExchange.Redis;
 using System.Threading.RateLimiting;
 using System.Net;
 using Volo.Abp.DependencyInjection;
@@ -183,6 +188,41 @@ if (rateLimitPermitLimit <= 0 ||
     throw new InvalidOperationException("Rate limiting values must be positive.");
 }
 
+var redisConnectionString = builder.Configuration.GetConnectionString("OutputCacheRedis");
+var outputCacheEnabled = !string.IsNullOrWhiteSpace(redisConnectionString);
+if (outputCacheEnabled)
+{
+    var cacheVersions = new CacheVersions();
+    builder.Services.AddSingleton(cacheVersions);
+    builder.Services.AddScoped<CacheInvalidationInterceptor>();
+    builder.Services.AddSingleton<PostStatsReadCache>();
+    builder.Services.AddSingleton<AuthorDisplayCache>();
+    builder.Services.AddSingleton<AdBannerReadCache>();
+    builder.Services.AddKeyedHybridCache(CacheVersions.ReadCacheServiceKey, options =>
+    {
+        options.DistributedCacheServiceKey = CacheVersions.ReadCacheServiceKey;
+        options.MaximumPayloadBytes = 64 * 1024;
+    });
+    builder.Services.AddOutputCache(options => RedisOutputCachePolicies.Configure(options, cacheVersions));
+    var redisOptions = ConfigurationOptions.Parse(redisConnectionString!);
+    redisOptions.AbortOnConnectFail = false;
+    redisOptions.ConnectRetry = 1;
+    redisOptions.ConnectTimeout = 1_000;
+    redisOptions.AsyncTimeout = 1_000;
+    redisOptions.BacklogPolicy = BacklogPolicy.FailFast;
+    builder.Services.AddStackExchangeRedisOutputCache(options =>
+    {
+        options.ConfigurationOptions = redisOptions.Clone();
+        options.InstanceName = "fookbase:output:";
+    });
+    builder.Services.AddKeyedSingleton<IDistributedCache>(CacheVersions.ReadCacheServiceKey, (_, _) =>
+        new RedisCache(Options.Create(new RedisCacheOptions
+        {
+            ConfigurationOptions = redisOptions.Clone(),
+            InstanceName = "fookbase:data:"
+        })));
+}
+
 // Database
 var connectionString = builder.Configuration.GetConnectionString("FookbaseDatabase")
     ?? throw new InvalidOperationException("Connection string 'FookbaseDatabase' is required.");
@@ -194,8 +234,14 @@ if (commandTimeoutSeconds <= 0)
 
 builder.Services.AddSingleton(_ => new NpgsqlDataSourceBuilder(connectionString).Build());
 builder.Services.AddDbContext<FookbaseDbContext>((provider, options) =>
+{
     options.UseNpgsql(provider.GetRequiredService<NpgsqlDataSource>(),
-        npgsql => npgsql.CommandTimeout(commandTimeoutSeconds)));
+        npgsql => npgsql.CommandTimeout(commandTimeoutSeconds));
+    if (outputCacheEnabled)
+    {
+        options.AddInterceptors(provider.GetRequiredService<CacheInvalidationInterceptor>());
+    }
+});
 builder.Services.AddScoped<FookbaseUnitOfWork>();
 
 // Identity
@@ -678,6 +724,10 @@ app.UseRateLimiter();
 app.UseMiddleware<AccountModerationMiddleware>();
 app.UseAuthorization();
 app.UseMiddleware<AdminAuditMiddleware>();
+if (outputCacheEnabled)
+{
+    app.UseOutputCache();
+}
 
 if (app.Environment.IsDevelopment())
 {

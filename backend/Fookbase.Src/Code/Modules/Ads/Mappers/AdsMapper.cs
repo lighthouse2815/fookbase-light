@@ -8,7 +8,7 @@ namespace Fookbase.Api.Modules.Ads.Mappers;
 [Mapper(RequiredMappingStrategy = RequiredMappingStrategy.Target)]
 internal static partial class AdsMapper
 {
-    internal static partial AdBannerResponse ToBannerResponse(AdBanner banner, string imageUrl);
+    internal static partial AdBannerResponse ToBannerResponse(AdBannerSettingsResponse banner, string imageUrl);
 
     internal static partial AdBannerSettingsResponse ToSettingsResponse(AdBanner banner);
 

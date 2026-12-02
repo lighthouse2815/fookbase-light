@@ -4,8 +4,10 @@ using Fookbase.Api.Modules.Ads.DTOs.Requests;
 using Fookbase.Api.Modules.Ads.Services;
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Shared.Caching;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.OutputCaching;
 
 namespace Fookbase.Api.Modules.Admin.Controllers;
 
@@ -15,6 +17,7 @@ namespace Fookbase.Api.Modules.Admin.Controllers;
 public sealed class AdminAdsController(AdBannerService service, AdProposalService proposals) : ControllerBase
 {
     [HttpGet("sidebar")]
+    [OutputCache(PolicyName = RedisOutputCachePolicies.AdminAdSettings)]
     public async Task<IResult> GetSidebarSettingsAsync(CancellationToken cancellationToken)
     {
         var settings = await service.GetSettingsAsync(cancellationToken);

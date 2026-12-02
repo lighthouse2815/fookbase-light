@@ -15,9 +15,9 @@ using Fookbase.Api.Modules.Posts.Repositories;
 using Fookbase.Api.Modules.Posts.Services;
 using Fookbase.Api.Modules.Reels.DTOs.Responses;
 using Fookbase.Api.Modules.Reels.Entities;
+using Fookbase.Api.Modules.Users.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories;
-using PublicProfileHandle = Fookbase.Api.Modules.Users.Common.PublicProfileHandle;
 using UserProfileRoutes = Fookbase.Api.Modules.Users.Common.UserProfileRoutes;
 
 namespace Fookbase.Api.Modules.Reels.Services;
@@ -25,6 +25,7 @@ namespace Fookbase.Api.Modules.Reels.Services;
 public sealed class ReelsService(
     ReelsRepository repository,
     PostsRepository postsRepository,
+    UserProfileRepository authorProfiles,
     IRepository<PostMedia> postMediaRepository,
     FookbaseUnitOfWork unitOfWork,
     RelationshipQueryService relationshipQueries,
@@ -265,15 +266,7 @@ public sealed class ReelsService(
         var reelIds = reels.Select(reel => reel.Id).ToArray();
         var authorIds = reels.Select(reel => reel.AuthorUserId).Distinct().ToArray();
         var mediaRows = await repository.LoadReadyMediaAsync(reelIds, cancellationToken);
-        var profiles = await repository.QueryProfiles(authorIds)
-            .Select(profile => new AuthorProfile(
-                profile.UserId,
-                profile.DisplayName,
-                profile.AvatarMediaId))
-            .ToDictionaryAsync(profile => profile.UserId, cancellationToken);
-        var users = await repository.QueryUsers(authorIds)
-            .Select(user => new AuthorUser(user.Id, user.UserName))
-            .ToDictionaryAsync(user => user.UserId, cancellationToken);
+        var authors = await authorProfiles.LoadAuthorIdentitiesAsync(authorIds, cancellationToken);
         var statsByPost = await postsRepository.LoadStatsAsync(reelIds, cancellationToken);
         var viewerReactions = viewerUserId is null
             ? []
@@ -300,9 +293,8 @@ public sealed class ReelsService(
         return reels.Select(reel =>
         {
             var media = mediaRows[reel.Id];
-            var profile = profiles.GetValueOrDefault(reel.AuthorUserId);
-            var user = users.GetValueOrDefault(reel.AuthorUserId);
-            var username = PublicProfileHandle.From(user?.Username);
+            var profile = authors.GetValueOrDefault(reel.AuthorUserId);
+            var username = profile?.Username ?? string.Empty;
             var displayName = profile?.DisplayName ?? (string.IsNullOrWhiteSpace(username) ? "Người dùng" : username);
             var stats = statsByPost.GetValueOrDefault(reel.Id);
             var reactionCounts = stats?.GetReactionCounts() ?? [];
@@ -401,6 +393,4 @@ public sealed class ReelsService(
             "reel_not_found", "The reel was not found.", ApplicationErrorType.NOT_FOUND));
 
     private sealed record ReelCursor(int Score, DateTimeOffset CreatedAtUtc, Guid Id);
-    private sealed record AuthorProfile(Guid UserId, string DisplayName, Guid? AvatarMediaId);
-    private sealed record AuthorUser(Guid UserId, string? Username);
 }

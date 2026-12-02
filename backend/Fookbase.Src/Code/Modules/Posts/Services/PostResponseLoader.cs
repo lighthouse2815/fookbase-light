@@ -4,11 +4,12 @@ using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Posts.Mappers;
 using Fookbase.Api.Modules.Posts.Repositories;
 using Fookbase.Api.Modules.Users.Common;
+using Fookbase.Api.Modules.Users.Repositories;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Posts.Services;
 
-public sealed class PostResponseLoader(PostsRepository repository)
+public sealed class PostResponseLoader(PostsRepository repository, UserProfileRepository authorProfiles)
 {
     public async Task<IReadOnlyList<PostResponse>> LoadResponsesAsync(
         IReadOnlyList<Post> posts,
@@ -51,27 +52,15 @@ public sealed class PostResponseLoader(PostsRepository repository)
             .Select(post => post.AuthorUserId)
             .Distinct()
             .ToArray();
-        var authors = authorUserIds.Length == 0
-            ? new Dictionary<Guid, UserPostIdentity>()
-            : await (await repository.QueryAuthorProfilesAsync(authorUserIds))
-                .Select(profile => new UserPostIdentity(
-                    profile.UserId,
-                    profile.User.UserName,
-                    profile.DisplayName,
-                    UserProfileRoutes.AvatarUrl(profile.UserId, profile.AvatarMediaId)))
-                .ToDictionaryAsync(profile => profile.UserId, cancellationToken);
-        var missingAuthorUserIds = authorUserIds.Where(authorUserId => !authors.ContainsKey(authorUserId)).ToArray();
-        var fallbackAuthorUsernames = missingAuthorUserIds.Length == 0
-            ? new Dictionary<Guid, string>()
-            : await repository.LoadFallbackAuthorUsernamesAsync(missingAuthorUserIds, cancellationToken);
+        var authors = await authorProfiles.LoadAuthorIdentitiesAsync(authorUserIds, cancellationToken);
 
         return posts.Select(post =>
         {
             var page = post.ContainerType == PostContainerType.PAGE ? pages.GetValueOrDefault(post.ContainerId) : null;
             var author = authors.GetValueOrDefault(post.AuthorUserId);
-            var fallbackUsername = fallbackAuthorUsernames.GetValueOrDefault(post.AuthorUserId);
-            var username = PublicProfileHandle.From(author?.Username ?? fallbackUsername ?? string.Empty);
-            var displayName = PublicProfileHandle.From(author?.DisplayName ?? fallbackUsername ?? string.Empty);
+            var fallbackUsername = author is { HasProfile: false } ? author.Username ?? "Người dùng" : string.Empty;
+            var username = author?.Username ?? fallbackUsername;
+            var displayName = PublicProfileHandle.From(author?.DisplayName ?? fallbackUsername);
             var displayAuthor = page is null
                 ? new PostDisplayIdentityResponse(
                     "user",
@@ -80,7 +69,7 @@ public sealed class PostResponseLoader(PostsRepository repository)
                     string.IsNullOrWhiteSpace(displayName)
                         ? (string.IsNullOrWhiteSpace(username) ? "Người dùng" : username)
                         : displayName,
-                    author?.AvatarUrl)
+                    UserProfileRoutes.AvatarUrl(post.AuthorUserId, author?.AvatarMediaId))
                 : new PostDisplayIdentityResponse(
                     "page",
                     page.Id,
@@ -107,6 +96,4 @@ public sealed class PostResponseLoader(PostsRepository repository)
     }
 
     private sealed record PagePostIdentity(Guid Id, string Username, string Name, Guid? AvatarMediaId);
-
-    private sealed record UserPostIdentity(Guid UserId, string? Username, string DisplayName, string? AvatarUrl);
 }

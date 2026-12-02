@@ -4,6 +4,7 @@ using Fookbase.Api.Modules.Posts.Domain.Enums;
 using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Users.Common;
 using Fookbase.Api.Modules.Users.Entities;
+using Fookbase.Api.Shared.Caching;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
@@ -21,6 +22,7 @@ public sealed class PostsRepository(IDbContextProvider<FookbaseDbContext> dbCont
 
     internal async Task<int> ClearOtherPinnedPostsAsync(Guid actorUserId, Guid postId, CancellationToken cancellationToken) =>
         await (await GetDbSetAsync())
+            .TagWith(CacheInvalidationInterceptor.Tag(CacheRegion.Posts))
             .Where(item => item.AuthorUserId == actorUserId &&
                 item.ContainerType == PostContainerType.PROFILE &&
                 item.DeletedAtUtc == null && item.Id != postId && item.IsPinned)
@@ -40,10 +42,17 @@ public sealed class PostsRepository(IDbContextProvider<FookbaseDbContext> dbCont
         await (await GetDbContextAsync()).PostMedia.AnyAsync(
             x => x.PostId == postId && x.MediaId == mediaId, cancellationToken);
 
-    internal async Task<Dictionary<Guid, PostStats>> LoadStatsAsync(Guid[] postIds, CancellationToken cancellationToken) =>
-        await (await GetDbContextAsync()).PostStats.AsNoTracking()
-            .Where(stats => postIds.Contains(stats.PostId))
-            .ToDictionaryAsync(stats => stats.PostId, cancellationToken);
+    internal async Task<Dictionary<Guid, PostStatsSnapshot>> LoadStatsAsync(Guid[] postIds, CancellationToken cancellationToken)
+    {
+        var dbContext = await GetDbContextAsync();
+        if (dbContext.Database.CurrentTransaction is null &&
+            ServiceProvider.GetService<PostStatsReadCache>() is { } cache)
+        {
+            return await cache.GetAsync(postIds, cancellationToken);
+        }
+
+        return await PostStatsReadCache.QueryAsync(dbContext, postIds, cancellationToken);
+    }
 
     internal async Task<Dictionary<Guid, string>> LoadViewerReactionsAsync(
         Guid[] postIds,
@@ -88,16 +97,6 @@ public sealed class PostsRepository(IDbContextProvider<FookbaseDbContext> dbCont
     internal async Task<IQueryable<UserProfile>> QueryAuthorProfilesAsync(Guid[] userIds) =>
         (await GetDbContextAsync()).UserProfiles.AsNoTracking()
             .Where(profile => userIds.Contains(profile.UserId));
-
-    internal async Task<Dictionary<Guid, string>> LoadFallbackAuthorUsernamesAsync(
-        Guid[] missingAuthorUserIds,
-        CancellationToken cancellationToken) =>
-        await (await GetDbContextAsync()).Users.AsNoTracking()
-            .Where(user => missingAuthorUserIds.Contains(user.Id))
-            .ToDictionaryAsync(
-                user => user.Id,
-                user => user.UserName ?? "Người dùng",
-                cancellationToken);
 
     internal async Task<IQueryable<Post>> QueryPostsAsync() =>
         (await GetDbSetAsync()).AsNoTracking();
