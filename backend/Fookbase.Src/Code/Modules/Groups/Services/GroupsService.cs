@@ -62,11 +62,10 @@ public sealed class GroupsService(
             return ApplicationResult<GroupResponse>.Failure(GroupErrors.NotFound);
         }
 
-        var memberCount = await repository.CountMembersAsync(groupId, cancellationToken);
         var viewerRole = viewerUserId is null
             ? null
             : await repository.GetMemberRoleAsync(groupId, viewerUserId.Value, cancellationToken);
-        return ApplicationResult<GroupResponse>.Success(GroupsMapper.ToGroupResponse(group, memberCount, viewerRole));
+        return ApplicationResult<GroupResponse>.Success(GroupsMapper.ToGroupResponse(group, group.MemberCount, viewerRole));
     }
 
     public async Task<ApplicationResult<GroupCursorPageResponse<GroupResponse>>> GetMineAsync(
@@ -95,12 +94,11 @@ public sealed class GroupsService(
             .Take(limit + 1)
             .ToListAsync(cancellationToken);
         var page = candidates.Take(limit).ToList();
-        var counts = await repository.LoadMemberCountsAsync(page.Select(item => item.Group.Id), cancellationToken);
         return ApplicationResult<GroupCursorPageResponse<GroupResponse>>.Success(
             new GroupCursorPageResponse<GroupResponse>(
                 page.Select(item => GroupsMapper.ToGroupResponse(
                     item.Group,
-                    counts.GetValueOrDefault(item.Group.Id),
+                    item.Group.MemberCount,
                     item.Role)).ToList(),
                 candidates.Count > limit ? GroupCursor.Encode(page[^1].Group.CreatedAtUtc, page[^1].Group.Id) : null));
     }
@@ -136,10 +134,9 @@ public sealed class GroupsService(
             .Take(limit + 1)
             .ToListAsync(cancellationToken);
         var page = candidates.Take(limit).ToList();
-        var counts = await repository.LoadMemberCountsAsync(page.Select(group => group.Id), cancellationToken);
         return ApplicationResult<GroupCursorPageResponse<GroupResponse>>.Success(
             new GroupCursorPageResponse<GroupResponse>(
-                page.Select(group => GroupsMapper.ToGroupResponse(group, counts.GetValueOrDefault(group.Id), null))
+                page.Select(group => GroupsMapper.ToGroupResponse(group, group.MemberCount, null))
                     .ToList(),
                 candidates.Count > limit ? GroupCursor.Encode(page[^1].CreatedAtUtc, page[^1].Id) : null));
     }
@@ -210,8 +207,7 @@ public sealed class GroupsService(
         }
         await transaction.CommitAsync(cancellationToken);
 
-        var count = await repository.CountMembersAsync(groupId, cancellationToken);
-        return ApplicationResult<GroupResponse>.Success(GroupsMapper.ToGroupResponse(group, count, actorRole));
+        return ApplicationResult<GroupResponse>.Success(GroupsMapper.ToGroupResponse(group, group.MemberCount, actorRole));
     }
 
     public async Task<ApplicationResult> DeleteAsync(

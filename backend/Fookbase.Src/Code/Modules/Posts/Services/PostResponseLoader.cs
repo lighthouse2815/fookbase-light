@@ -21,12 +21,7 @@ public sealed class PostResponseLoader(PostsRepository repository)
         }
 
         var postIds = posts.Select(post => post.Id).ToArray();
-        var commentCounts = await repository.LoadCommentCountsAsync(postIds, cancellationToken);
-        var shareCounts = await repository.LoadShareCountsAsync(postIds, cancellationToken);
-        var reactionCounts = await (await repository.QueryReactionCountsAsync(postIds))
-            .GroupBy(reaction => new { reaction.PostId, reaction.Type })
-            .Select(group => new { group.Key.PostId, group.Key.Type, Count = group.Count() })
-            .ToListAsync(cancellationToken);
+        var statsByPost = await repository.LoadStatsAsync(postIds, cancellationToken);
         var viewerReactions = viewerUserId is null
             ? []
             : await repository.LoadViewerReactionsAsync(postIds, viewerUserId.Value, cancellationToken);
@@ -92,14 +87,13 @@ public sealed class PostResponseLoader(PostsRepository repository)
                     page.Username,
                     page.Name,
                     page.AvatarMediaId is null ? null : $"/api/pages/{page.Id}/avatar");
+            var stats = statsByPost.GetValueOrDefault(post.Id);
             return PostsMapper.ToPostResponse(
                 post,
                 page is null ? post.AuthorUserId : null,
                 attachments.Where(x => x.PostId == post.Id).Select(x => x.MediaId).ToList(),
-                commentCounts.GetValueOrDefault(post.Id),
-                reactionCounts
-                    .Where(item => item.PostId == post.Id)
-                    .ToDictionary(item => item.Type.ToString().ToLowerInvariant(), item => item.Count),
+                stats?.CommentCount ?? 0,
+                stats?.GetReactionCounts() ?? [],
                 viewerReactions.GetValueOrDefault(post.Id),
                 displayAuthor,
                 mentionRows
@@ -107,7 +101,7 @@ public sealed class PostResponseLoader(PostsRepository repository)
                     .OrderBy(mention => mention.StartIndex)
                     .Select(mention => PostsMapper.ToMentionResponse(mention, mentionedProfiles[mention.UserId]))
                     .ToList(),
-                shareCounts.GetValueOrDefault(post.Id),
+                stats?.ShareCount ?? 0,
                 savedPostIds.Contains(post.Id));
         }).ToList();
     }

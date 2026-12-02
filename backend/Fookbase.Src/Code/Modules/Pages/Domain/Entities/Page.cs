@@ -45,6 +45,8 @@ public sealed class Page : Entity
 
     public PageStatus Status { get; private set; }
 
+    public int FollowerCount { get; private set; }
+
     public Guid CreatedByUserId { get; private set; }
 
     [DeleteBehavior(DeleteBehavior.Restrict)]

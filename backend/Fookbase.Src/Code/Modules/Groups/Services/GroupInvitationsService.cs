@@ -47,12 +47,11 @@ public sealed class GroupInvitationsService(
             .Take(limit + 1)
             .ToListAsync(cancellationToken);
         var page = candidates.Take(limit).ToList();
-        var counts = await repository.LoadMemberCountsAsync(page.Select(item => item.Group.Id), cancellationToken);
         return ApplicationResult<GroupCursorPageResponse<GroupInviteResponse>>.Success(
             new GroupCursorPageResponse<GroupInviteResponse>(
                 page.Select(item => GroupsMapper.ToInviteResponse(
                     item.Invite,
-                    GroupsMapper.ToGroupResponse(item.Group, counts.GetValueOrDefault(item.Group.Id), null))).ToList(),
+                    GroupsMapper.ToGroupResponse(item.Group, item.Group.MemberCount, null))).ToList(),
                 candidates.Count > limit ? GroupCursor.Encode(page[^1].Invite.CreatedAtUtc, page[^1].Invite.Id) : null));
     }
 

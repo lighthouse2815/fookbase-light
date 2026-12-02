@@ -23,6 +23,25 @@ namespace Fookbase.Api.Persistence.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "citext");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Fookbase.Api.Modules.Admin.Entities.AdminDailyStats", b =>
+                {
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<int>("NewReports")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("NewUsers")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("VisiblePosts")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Day");
+
+                    b.ToTable("AdminDailyStats");
+                });
+
             modelBuilder.Entity("Fookbase.Api.Modules.Admin.Entities.ContentReport", b =>
                 {
                     b.Property<Guid>("Id")
@@ -579,6 +598,9 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.Property<string>("Description")
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
+
+                    b.Property<int>("MemberCount")
+                        .HasColumnType("integer");
 
                     b.Property<DateTimeOffset?>("ModerationRestrictedAtUtc")
                         .IsConcurrencyToken()
@@ -1638,6 +1660,9 @@ namespace Fookbase.Api.Persistence.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("FollowerCount")
+                        .HasColumnType("integer");
+
                     b.Property<DateTimeOffset?>("ModerationRestrictedAtUtc")
                         .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
@@ -1949,6 +1974,30 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.ToTable("Hashtags");
                 });
 
+            modelBuilder.Entity("Fookbase.Api.Modules.Posts.Entities.HashtagDailyStats", b =>
+                {
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("HashtagId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("ContainerType")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ContainerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("PostCount")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Day", "HashtagId", "ContainerType", "ContainerId");
+
+                    b.HasIndex("HashtagId");
+
+                    b.ToTable("HashtagDailyStats");
+                });
+
             modelBuilder.Entity("Fookbase.Api.Modules.Posts.Entities.Post", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2159,6 +2208,34 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.HasIndex("DestinationType", "DestinationId", "DeletedAtUtc", "CreatedAtUtc", "Id");
 
                     b.ToTable("PostShares");
+                });
+
+            modelBuilder.Entity("Fookbase.Api.Modules.Posts.Entities.PostStats", b =>
+                {
+                    b.Property<Guid>("PostId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("CommentCount")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("CompletionCount")
+                        .HasColumnType("bigint");
+
+                    b.PrimitiveCollection<int[]>("ReactionsByType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer[]")
+                        .HasDefaultValueSql("ARRAY[0, 0, 0, 0, 0, 0]");
+
+                    b.Property<int>("ShareCount")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("ViewCount")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("PostId");
+
+                    b.ToTable("PostStats");
                 });
 
             modelBuilder.Entity("Fookbase.Api.Modules.Reels.Entities.ReelView", b =>
@@ -3309,6 +3386,15 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("Fookbase.Api.Modules.Posts.Entities.HashtagDailyStats", b =>
+                {
+                    b.HasOne("Fookbase.Api.Modules.Posts.Entities.Hashtag", null)
+                        .WithMany()
+                        .HasForeignKey("HashtagId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Fookbase.Api.Modules.Posts.Entities.Post", b =>
                 {
                     b.HasOne("Fookbase.Api.Modules.Identity.Entities.User", "AuthorUser")
@@ -3432,6 +3518,15 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.Navigation("OriginalPost");
 
                     b.Navigation("SharingUser");
+                });
+
+            modelBuilder.Entity("Fookbase.Api.Modules.Posts.Entities.PostStats", b =>
+                {
+                    b.HasOne("Fookbase.Api.Modules.Posts.Entities.Post", null)
+                        .WithOne()
+                        .HasForeignKey("Fookbase.Api.Modules.Posts.Entities.PostStats", "PostId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Fookbase.Api.Modules.Reels.Entities.ReelView", b =>

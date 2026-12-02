@@ -46,6 +46,7 @@ public sealed class FookbaseDbContext(DbContextOptions<FookbaseDbContext> option
     public DbSet<PasswordResetOtp> PasswordResetOtps => Set<PasswordResetOtp>();
 
     public DbSet<ContentReport> ContentReports => Set<ContentReport>();
+    internal DbSet<AdminDailyStats> AdminDailyStats => Set<AdminDailyStats>();
     public DbSet<ModerationAction> ModerationActions => Set<ModerationAction>();
     public DbSet<AdminAuditEntry> AdminAuditEntries => Set<AdminAuditEntry>();
     public DbSet<UserModerationState> UserModerationStates => Set<UserModerationState>();
@@ -107,6 +108,7 @@ public sealed class FookbaseDbContext(DbContextOptions<FookbaseDbContext> option
     public DbSet<PushDeliveryReceipt> PushDeliveryReceipts => Set<PushDeliveryReceipt>();
 
     public DbSet<Post> Posts => Set<Post>();
+    public DbSet<PostStats> PostStats => Set<PostStats>();
 
     public DbSet<Comment> Comments => Set<Comment>();
 
@@ -127,6 +129,7 @@ public sealed class FookbaseDbContext(DbContextOptions<FookbaseDbContext> option
     public DbSet<Hashtag> Hashtags => Set<Hashtag>();
 
     public DbSet<PostHashtag> PostHashtags => Set<PostHashtag>();
+    internal DbSet<HashtagDailyStats> HashtagDailyStats => Set<HashtagDailyStats>();
 
     public DbSet<ReelView> ReelViews => Set<ReelView>();
 
@@ -185,6 +188,17 @@ public sealed class FookbaseDbContext(DbContextOptions<FookbaseDbContext> option
             entity.HasIndex(page => page.Username).HasFilter("\"DeletedAtUtc\" IS NULL");
             entity.HasIndex(page => new { page.Status, page.Name, page.Id }).HasFilter("\"DeletedAtUtc\" IS NULL");
             entity.HasIndex(page => new { page.CreatedByUserId, page.CreatedAtUtc }).HasFilter("\"DeletedAtUtc\" IS NULL");
+        });
+
+        builder.Entity<PostStats>(entity =>
+        {
+            entity.HasOne<Post>().WithOne().HasForeignKey<PostStats>(stats => stats.PostId);
+            entity.Property(stats => stats.ReactionsByType).HasDefaultValueSql("ARRAY[0, 0, 0, 0, 0, 0]");
+        });
+
+        builder.Entity<HashtagDailyStats>(entity =>
+        {
+            entity.HasOne<Hashtag>().WithMany().HasForeignKey(stats => stats.HashtagId);
         });
 
         builder.Entity<Group>().HasQueryFilter(CommunityModerationFilter, group => group.ModerationRestrictedAtUtc == null);

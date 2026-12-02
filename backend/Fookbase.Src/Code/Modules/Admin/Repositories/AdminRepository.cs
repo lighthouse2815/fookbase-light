@@ -42,35 +42,11 @@ public sealed class AdminRepository(FookbaseDbContextProvider dbContextProvider)
     internal IQueryable<IdentityRole<Guid>> QueryRoles() =>
         dbContext.Roles.AsNoTracking();
 
-    internal Task<Dictionary<DateTime, int>> LoadUsersByDayAsync(
-        DateTimeOffset start,
-        DateTimeOffset end,
-        CancellationToken cancellationToken) =>
-        dbContext.Users
-            .Where(user => user.CreatedAt >= start && user.CreatedAt < end)
-            .GroupBy(user => user.CreatedAt.DateTime.Date)
-            .Select(group => new { Date = group.Key, Count = group.Count() })
-            .ToDictionaryAsync(item => item.Date, item => item.Count, cancellationToken);
-
-    internal Task<Dictionary<DateTime, int>> LoadPostsByDayAsync(
-        DateTimeOffset start,
-        DateTimeOffset end,
-        CancellationToken cancellationToken) =>
-        dbContext.Posts
-            .Where(post => post.CreatedAtUtc >= start && post.CreatedAtUtc < end && post.DeletedAtUtc == null)
-            .GroupBy(post => post.CreatedAtUtc.DateTime.Date)
-            .Select(group => new { Date = group.Key, Count = group.Count() })
-            .ToDictionaryAsync(item => item.Date, item => item.Count, cancellationToken);
-
-    internal Task<Dictionary<DateTime, int>> LoadReportsByDayAsync(
-        DateTimeOffset start,
-        DateTimeOffset end,
-        CancellationToken cancellationToken) =>
-        dbContext.ContentReports
-            .Where(report => report.CreatedAtUtc >= start && report.CreatedAtUtc < end)
-            .GroupBy(report => report.CreatedAtUtc.DateTime.Date)
-            .Select(group => new { Date = group.Key, Count = group.Count() })
-            .ToDictionaryAsync(item => item.Date, item => item.Count, cancellationToken);
+    internal Task<Dictionary<DateOnly, AdminDailyStats>> LoadDailyStatsAsync(
+        DateOnly start, DateOnly end, CancellationToken cancellationToken) =>
+        dbContext.AdminDailyStats.AsNoTracking()
+            .Where(stats => stats.Day >= start && stats.Day < end)
+            .ToDictionaryAsync(stats => stats.Day, cancellationToken);
 
     internal Task<Dictionary<ContentReportStatus, int>> LoadReportsByStatusAsync(CancellationToken cancellationToken) =>
         dbContext.ContentReports
@@ -168,7 +144,7 @@ public sealed class AdminRepository(FookbaseDbContextProvider dbContextProvider)
                         .Select(member => (Guid?)member.UserId).FirstOrDefault() ?? page.CreatedByUserId,
                     OwnerUsername = page.Members.Where(member => member.Role == PageRole.OWNER)
                         .Select(member => member.User.UserName).FirstOrDefault() ?? page.CreatedByUser.UserName,
-                    AudienceCount = page.Followers.Count,
+                    AudienceCount = page.FollowerCount,
                     IsPublic = page.Status == PageStatus.PUBLISHED,
                     ModerationRestrictedAtUtc = page.ModerationRestrictedAtUtc
                 })
@@ -180,7 +156,7 @@ public sealed class AdminRepository(FookbaseDbContextProvider dbContextProvider)
                     Username = null,
                     OwnerUserId = group.OwnerUserId,
                     OwnerUsername = group.OwnerUser.UserName,
-                    AudienceCount = group.Members.Count,
+                    AudienceCount = group.MemberCount,
                     IsPublic = group.Privacy == GroupPrivacy.PUBLIC,
                     ModerationRestrictedAtUtc = group.ModerationRestrictedAtUtc
                 });

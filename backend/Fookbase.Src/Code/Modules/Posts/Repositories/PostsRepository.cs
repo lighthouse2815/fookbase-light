@@ -40,23 +40,10 @@ public sealed class PostsRepository(IDbContextProvider<FookbaseDbContext> dbCont
         await (await GetDbContextAsync()).PostMedia.AnyAsync(
             x => x.PostId == postId && x.MediaId == mediaId, cancellationToken);
 
-    internal async Task<Dictionary<Guid, int>> LoadCommentCountsAsync(Guid[] postIds, CancellationToken cancellationToken) =>
-        await (await GetDbContextAsync()).Comments.AsNoTracking()
-            .Where(comment => postIds.Contains(comment.PostId) && comment.DeletedAtUtc == null)
-            .GroupBy(comment => comment.PostId)
-            .Select(group => new { PostId = group.Key, Count = group.Count() })
-            .ToDictionaryAsync(item => item.PostId, item => item.Count, cancellationToken);
-
-    internal async Task<Dictionary<Guid, int>> LoadShareCountsAsync(Guid[] postIds, CancellationToken cancellationToken) =>
-        await (await GetDbContextAsync()).PostShares.AsNoTracking()
-            .Where(share => postIds.Contains(share.OriginalPostId))
-            .GroupBy(share => share.OriginalPostId)
-            .Select(group => new { PostId = group.Key, Count = group.Count() })
-            .ToDictionaryAsync(item => item.PostId, item => item.Count, cancellationToken);
-
-    internal async Task<IQueryable<PostReaction>> QueryReactionCountsAsync(Guid[] postIds) =>
-        (await GetDbContextAsync()).PostReactions.AsNoTracking()
-            .Where(reaction => postIds.Contains(reaction.PostId));
+    internal async Task<Dictionary<Guid, PostStats>> LoadStatsAsync(Guid[] postIds, CancellationToken cancellationToken) =>
+        await (await GetDbContextAsync()).PostStats.AsNoTracking()
+            .Where(stats => postIds.Contains(stats.PostId))
+            .ToDictionaryAsync(stats => stats.PostId, cancellationToken);
 
     internal async Task<Dictionary<Guid, string>> LoadViewerReactionsAsync(
         Guid[] postIds,

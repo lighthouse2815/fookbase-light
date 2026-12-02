@@ -29,6 +29,8 @@ public sealed class Group : Entity
 
     public GroupPrivacy Privacy { get; private set; }
 
+    public int MemberCount { get; private set; }
+
     public Guid OwnerUserId { get; private set; }
 
     [DeleteBehavior(DeleteBehavior.Restrict)]

@@ -369,10 +369,9 @@ public sealed class PagesService(
     private async Task<PageResponse> ToResponseAsync(Page page, Guid? viewerUserId, PageRole? role,
         CancellationToken cancellationToken)
     {
-        var followerCount = await repository.CountFollowersAsync(page, cancellationToken);
         var isFollowing = viewerUserId is not null && await repository.QueryPageFollowers().AnyAsync(follower =>
             follower.PageId == page.Id && follower.UserId == viewerUserId.Value, cancellationToken);
-        return PagesMapper.ToPageResponse(page, followerCount, isFollowing, role);
+        return PagesMapper.ToPageResponse(page, page.FollowerCount, isFollowing, role);
     }
 
     private async Task<IReadOnlyList<PageResponse>> ToResponsesAsync(IReadOnlyList<Page> pages, Guid? viewerUserId,
@@ -380,10 +379,9 @@ public sealed class PagesService(
     {
         if (pages.Count == 0) return [];
         var ids = pages.Select(page => page.Id).ToArray();
-        var followers = await repository.LoadFollowersAsync(ids, cancellationToken);
         var following = viewerUserId is null ? new HashSet<Guid>() : (await repository.LoadFollowingAsync(viewerUserId.Value, ids, cancellationToken)).ToHashSet();
         var roles = viewerUserId is null ? new Dictionary<Guid, PageRole>() : await repository.LoadRolesAsync(viewerUserId.Value, ids, cancellationToken);
-        return pages.Select(page => PagesMapper.ToPageResponse(page, followers.GetValueOrDefault(page.Id), following.Contains(page.Id),
+        return pages.Select(page => PagesMapper.ToPageResponse(page, page.FollowerCount, following.Contains(page.Id),
             roles.GetValueOrDefault(page.Id))).ToList();
     }
 

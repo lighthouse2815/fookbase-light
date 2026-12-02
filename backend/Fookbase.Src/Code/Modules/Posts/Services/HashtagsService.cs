@@ -30,8 +30,15 @@ public sealed class HashtagsService(
         int days, CancellationToken cancellationToken = default)
     {
         var now = timeProvider.GetUtcNow();
-        var recentPosts = await repository.QueryRecentHashtagPostsAsync(now.AddDays(-days), now);
-        return await repository.LoadTopHashtagsAsync(postAccess.VisibleNonEventPosts(recentPosts, null), cancellationToken);
+        var start = now.AddDays(-days);
+        var startMidnight = new DateTimeOffset(start.UtcDateTime.Date, TimeSpan.Zero);
+        var firstFullDay = start == startMidnight ? startMidnight : startMidnight.AddDays(1);
+        var endOfFullDays = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
+        var recentPosts = await repository.QueryRecentHashtagPostsAsync(start, now);
+        var partialDays = recentPosts.Where(post => post.CreatedAtUtc < firstFullDay || post.CreatedAtUtc >= endOfFullDays);
+
+        return await repository.LoadTopHashtagsAsync(postAccess.VisibleNonEventPosts(partialDays, null),
+            DateOnly.FromDateTime(firstFullDay.UtcDateTime), DateOnly.FromDateTime(endOfFullDays.UtcDateTime), cancellationToken);
     }
 
     public async Task<ApplicationResult<HashtagPostsPageResponse>> GetHashtagPostsAsync(

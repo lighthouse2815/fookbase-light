@@ -60,17 +60,6 @@ public sealed class ReelsRepository(FookbaseDbContextProvider dbContextProvider)
         dbContext.Users.AsNoTracking()
             .Where(user => authorIds.Contains(user.Id));
 
-    internal Task<Dictionary<Guid, int>> LoadCommentCountsAsync(Guid[] reelIds, CancellationToken cancellationToken) =>
-        dbContext.Comments.AsNoTracking()
-            .Where(comment => reelIds.Contains(comment.PostId) && comment.DeletedAtUtc == null)
-            .GroupBy(comment => comment.PostId)
-            .Select(group => new CountRow(group.Key, group.Count()))
-            .ToDictionaryAsync(row => row.Id, row => row.Count, cancellationToken);
-
-    internal IQueryable<PostReaction> QueryReactions(Guid[] reelIds) =>
-        dbContext.PostReactions.AsNoTracking()
-            .Where(reaction => reelIds.Contains(reaction.PostId));
-
     internal Task<Dictionary<Guid, string>> LoadViewerReactionsAsync(
         Guid[] reelIds,
         Guid viewerUserId,
@@ -109,11 +98,6 @@ public sealed class ReelsRepository(FookbaseDbContextProvider dbContextProvider)
             .Select(profile => new { profile.UserId, profile.User.UserName })
             .ToDictionaryAsync(profile => profile.UserId, profile => PublicProfileHandle.From(profile.UserName), cancellationToken);
 
-    internal IQueryable<IGrouping<Guid, ReelView>> QueryViewCounts(Guid[] reelIds) =>
-        dbContext.ReelViews.AsNoTracking()
-            .Where(view => reelIds.Contains(view.ReelPostId))
-            .GroupBy(view => view.ReelPostId);
-
     internal Task<Guid?> LoadReadyVideoMediaIdAsync(Guid reelId, CancellationToken cancellationToken) =>
         dbContext.PostMedia.AsNoTracking()
             .Where(postMedia => postMedia.PostId == reelId)
@@ -139,8 +123,6 @@ public sealed class ReelsRepository(FookbaseDbContextProvider dbContextProvider)
 
     internal void AddReelView(ReelView item) =>
         dbContext.ReelViews.Add(item);
-
-    private sealed record CountRow(Guid Id, int Count);
 
     private IQueryable<MediaAsset> QueryReadyVideos() =>
         ReadyVideos(dbContext.MediaAssets.AsNoTracking());

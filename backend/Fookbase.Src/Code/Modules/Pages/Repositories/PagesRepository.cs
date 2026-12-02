@@ -106,14 +106,6 @@ public sealed class PagesRepository(FookbaseDbContextProvider dbContextProvider)
         dbContext.PageRoleInvitations.SingleOrDefaultAsync(item => item.Id == invitationId &&
             item.InviteeUserId == actorUserId && item.Status == PageRoleInvitationStatus.PENDING, cancellationToken);
 
-    internal Task<int> CountFollowersAsync(Page page, CancellationToken cancellationToken) =>
-        dbContext.PageFollowers.AsNoTracking().CountAsync(follower => follower.PageId == page.Id, cancellationToken);
-
-    internal Task<Dictionary<Guid, int>> LoadFollowersAsync(Guid[] ids, CancellationToken cancellationToken) =>
-        dbContext.PageFollowers.AsNoTracking().Where(follower => ids.Contains(follower.PageId))
-            .GroupBy(follower => follower.PageId).Select(group => new { PageId = group.Key, Count = group.Count() })
-            .ToDictionaryAsync(item => item.PageId, item => item.Count, cancellationToken);
-
     internal Task<List<Guid>> LoadFollowingAsync(Guid viewerUserId, Guid[] ids, CancellationToken cancellationToken) =>
         dbContext.PageFollowers.AsNoTracking()
             .Where(follower => follower.UserId == viewerUserId && ids.Contains(follower.PageId))

@@ -9,6 +9,7 @@ using System.Text.Json;
 using Fookbase.Api.Modules.Friends.Services;
 using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Posts.Entities;
+using Fookbase.Api.Modules.Posts.Repositories;
 using Fookbase.Api.Modules.Posts.Services;
 using Fookbase.Api.Modules.Search.Domain.Enums;
 using Fookbase.Api.Modules.Search.DTOs.Responses;
@@ -22,6 +23,7 @@ public sealed class SearchService(
     SearchRepository repository,
     RelationshipQueryService relationshipQueries,
     PostResponseLoader postResponses,
+    PostsRepository postsRepository,
     HashtagsService hashtagsService)
 {
     public const int DefaultPageSize = 20;
@@ -347,9 +349,7 @@ public sealed class SearchService(
                 profile.AvatarMediaId))
             .ToDictionaryAsync(row => row.UserId, cancellationToken);
         var users = await repository.LoadUsersAsync(authorIds, cancellationToken);
-        var commentCounts = await repository.LoadCommentCountsAsync(reelIds, cancellationToken);
-        var reactionCounts = await repository.LoadReactionCountsAsync(reelIds, cancellationToken);
-        var viewCounts = await repository.LoadViewCountsAsync(reelIds, cancellationToken);
+        var statsByPost = await postsRepository.LoadStatsAsync(reelIds, cancellationToken);
 
         return reels.Select(reel =>
         {
@@ -357,6 +357,7 @@ public sealed class SearchService(
             var profile = profiles.GetValueOrDefault(reel.AuthorUserId);
             var username = PublicProfileHandle.From(users.GetValueOrDefault(reel.AuthorUserId));
             var displayName = profile?.DisplayName ?? (string.IsNullOrWhiteSpace(username) ? "Người dùng" : username);
+            var stats = statsByPost.GetValueOrDefault(reel.Id);
             return SearchMapper.ToReelResponse(
                 reel,
                 new SearchReelAuthorResponse(
@@ -365,9 +366,9 @@ public sealed class SearchService(
                     displayName,
                     UserProfileRoutes.AvatarUrl(reel.AuthorUserId, profile?.AvatarMediaId)),
                 SearchMapper.ToReelMediaResponse(media),
-                commentCounts.GetValueOrDefault(reel.Id),
-                reactionCounts.GetValueOrDefault(reel.Id),
-                viewCounts.GetValueOrDefault(reel.Id));
+                stats?.CommentCount ?? 0,
+                stats?.ReactionsByType.Sum() ?? 0,
+                stats?.ViewCount ?? 0);
         }).ToList();
     }
 

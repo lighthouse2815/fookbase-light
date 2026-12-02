@@ -24,6 +24,7 @@ namespace Fookbase.Api.Modules.Reels.Services;
 
 public sealed class ReelsService(
     ReelsRepository repository,
+    PostsRepository postsRepository,
     IRepository<PostMedia> postMediaRepository,
     FookbaseUnitOfWork unitOfWork,
     RelationshipQueryService relationshipQueries,
@@ -273,11 +274,7 @@ public sealed class ReelsService(
         var users = await repository.QueryUsers(authorIds)
             .Select(user => new AuthorUser(user.Id, user.UserName))
             .ToDictionaryAsync(user => user.UserId, cancellationToken);
-        var commentCounts = await repository.LoadCommentCountsAsync(reelIds, cancellationToken);
-        var reactions = await repository.QueryReactions(reelIds)
-            .GroupBy(reaction => new { reaction.PostId, reaction.Type })
-            .Select(group => new ReactionRow(group.Key.PostId, group.Key.Type, group.Count()))
-            .ToListAsync(cancellationToken);
+        var statsByPost = await postsRepository.LoadStatsAsync(reelIds, cancellationToken);
         var viewerReactions = viewerUserId is null
             ? []
             : await repository.LoadViewerReactionsAsync(reelIds, viewerUserId.Value, cancellationToken);
@@ -300,10 +297,6 @@ public sealed class ReelsService(
         var mentionedProfiles = mentionedUserIds.Length == 0
             ? new Dictionary<Guid, string>()
             : await repository.LoadMentionedProfilesAsync(mentionedUserIds, cancellationToken);
-        var viewCounts = await repository.QueryViewCounts(reelIds)
-            .Select(group => new ViewCountRow(group.Key, group.LongCount(), group.LongCount(view => view.Completed)))
-            .ToDictionaryAsync(row => row.ReelPostId, cancellationToken);
-
         return reels.Select(reel =>
         {
             var media = mediaRows[reel.Id];
@@ -311,12 +304,8 @@ public sealed class ReelsService(
             var user = users.GetValueOrDefault(reel.AuthorUserId);
             var username = PublicProfileHandle.From(user?.Username);
             var displayName = profile?.DisplayName ?? (string.IsNullOrWhiteSpace(username) ? "Người dùng" : username);
-            var reactionCounts = reactions
-                .Where(reaction => reaction.PostId == reel.Id)
-                .ToDictionary(
-                    reaction => reaction.Type.ToString().ToLowerInvariant(),
-                    reaction => reaction.Count);
-            var views = viewCounts.GetValueOrDefault(reel.Id);
+            var stats = statsByPost.GetValueOrDefault(reel.Id);
+            var reactionCounts = stats?.GetReactionCounts() ?? [];
             return ReelsMapper.ToReelResponse(
                 reel,
                 new ReelAuthorResponse(
@@ -329,12 +318,12 @@ public sealed class ReelsService(
                     "video/mp4",
                     "/api/reels/" + reel.Id + "/video/access",
                     "/api/reels/" + reel.Id + "/poster/access"),
-                commentCounts.GetValueOrDefault(reel.Id),
+                stats?.CommentCount ?? 0,
                 reactionCounts.Values.Sum(),
                 reactionCounts,
                 viewerReactions.GetValueOrDefault(reel.Id),
-                views?.ViewCount ?? 0,
-                views?.CompletionCount ?? 0,
+                stats?.ViewCount ?? 0,
+                stats?.CompletionCount ?? 0,
                 savedReelIds.Contains(reel.Id),
                 followedAuthorIds.Contains(reel.AuthorUserId),
                 mentionRows
@@ -414,6 +403,4 @@ public sealed class ReelsService(
     private sealed record ReelCursor(int Score, DateTimeOffset CreatedAtUtc, Guid Id);
     private sealed record AuthorProfile(Guid UserId, string DisplayName, Guid? AvatarMediaId);
     private sealed record AuthorUser(Guid UserId, string? Username);
-    private sealed record ReactionRow(Guid PostId, ReactionType Type, int Count);
-    private sealed record ViewCountRow(Guid ReelPostId, long ViewCount, long CompletionCount);
 }

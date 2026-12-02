@@ -92,27 +92,6 @@ public sealed class SearchRepository(FookbaseDbContextProvider dbContextProvider
             .Select(user => new { user.Id, user.UserName })
             .ToDictionaryAsync(row => row.Id, row => row.UserName, cancellationToken);
 
-    internal Task<Dictionary<Guid, int>> LoadCommentCountsAsync(Guid[] reelIds, CancellationToken cancellationToken) =>
-        dbContext.Comments.AsNoTracking()
-            .Where(comment => reelIds.Contains(comment.PostId) && comment.DeletedAtUtc == null)
-            .GroupBy(comment => comment.PostId)
-            .Select(group => new { ReelId = group.Key, Count = group.Count() })
-            .ToDictionaryAsync(row => row.ReelId, row => row.Count, cancellationToken);
-
-    internal Task<Dictionary<Guid, int>> LoadReactionCountsAsync(Guid[] reelIds, CancellationToken cancellationToken) =>
-        dbContext.PostReactions.AsNoTracking()
-            .Where(reaction => reelIds.Contains(reaction.PostId))
-            .GroupBy(reaction => reaction.PostId)
-            .Select(group => new { ReelId = group.Key, Count = group.Count() })
-            .ToDictionaryAsync(row => row.ReelId, row => row.Count, cancellationToken);
-
-    internal Task<Dictionary<Guid, long>> LoadViewCountsAsync(Guid[] reelIds, CancellationToken cancellationToken) =>
-        dbContext.ReelViews.AsNoTracking()
-            .Where(view => reelIds.Contains(view.ReelPostId))
-            .GroupBy(view => view.ReelPostId)
-            .Select(group => new { ReelId = group.Key, Count = group.LongCount() })
-            .ToDictionaryAsync(row => row.ReelId, row => row.Count, cancellationToken);
-
     internal Task<List<PersonRow>> SearchPeopleAsync(
         PostViewerContext viewer, string query, int? afterRank, string? afterName, Guid? afterId, int limit, CancellationToken cancellationToken)
     {
@@ -224,7 +203,7 @@ public sealed class SearchRepository(FookbaseDbContextProvider dbContextProvider
                 group.Description,
                 group.Privacy,
                 group.CoverMediaId,
-                MemberCount = dbContext.GroupMembers.Count(member => member.GroupId == group.Id),
+                group.MemberCount,
                 IsMember = dbContext.GroupMembers.Any(member => member.GroupId == group.Id && member.UserId == viewerUserId),
                 HasPendingRequest = dbContext.GroupJoinRequests.Any(request =>
                     request.GroupId == group.Id && request.RequesterUserId == viewerUserId &&
@@ -285,7 +264,7 @@ public sealed class SearchRepository(FookbaseDbContextProvider dbContextProvider
                 page.Category,
                 page.Bio,
                 page.AvatarMediaId,
-                FollowerCount = dbContext.PageFollowers.Count(follower => follower.PageId == page.Id),
+                page.FollowerCount,
                 ViewerIsFollowing = dbContext.PageFollowers.Any(follower => follower.PageId == page.Id && follower.UserId == viewerUserId),
                 Rank = EF.Functions.ILike(page.Username, exact) ? 0 :
                     EF.Functions.ILike(page.Name, exact) ? 1 :

@@ -20,15 +20,9 @@ public sealed class AdministrationUseCase(
         var totalUsers = await administrationService.CountUsersAsync(cancellationToken);
         var activeUsers = await administrationService.CountActiveUsersAsync(cancellationToken);
         var moderation = await reportsService.GetModerationSummaryAsync(cancellationToken);
-        var today = DateTimeOffset.UtcNow.UtcDateTime.Date;
-        var start = new DateTimeOffset(today.AddDays(-29), TimeSpan.Zero);
-        var end = new DateTimeOffset(today.AddDays(1), TimeSpan.Zero);
-
-        // Aggregate in PostgreSQL and return every UTC day, including days without activity.
-        // Keep queries sequential because the services share the same DbContext.
-        var usersByDay = await repository.LoadUsersByDayAsync(start, end, cancellationToken);
-        var postsByDay = await repository.LoadPostsByDayAsync(start, end, cancellationToken);
-        var reportsByDay = await repository.LoadReportsByDayAsync(start, end, cancellationToken);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var start = today.AddDays(-29);
+        var activity = await repository.LoadDailyStatsAsync(start, today.AddDays(1), cancellationToken);
         var reportsByStatus = await repository.LoadReportsByStatusAsync(cancellationToken);
 
         return new AdminDashboardResponse(
@@ -39,10 +33,9 @@ public sealed class AdministrationUseCase(
         {
             Activity = Enumerable.Range(0, 30).Select(offset =>
             {
-                var date = start.UtcDateTime.AddDays(offset);
-                return new AdminDailyActivity(DateOnly.FromDateTime(date),
-                    usersByDay.GetValueOrDefault(date), postsByDay.GetValueOrDefault(date),
-                    reportsByDay.GetValueOrDefault(date));
+                var date = start.AddDays(offset);
+                var day = activity.GetValueOrDefault(date);
+                return new AdminDailyActivity(date, day?.NewUsers ?? 0, day?.VisiblePosts ?? 0, day?.NewReports ?? 0);
             }).ToArray(),
             ReportStatuses = Enum.GetValues<ContentReportStatus>()
                 .Select(status => new AdminReportStatusCount(status.ToString().ToLowerInvariant(),

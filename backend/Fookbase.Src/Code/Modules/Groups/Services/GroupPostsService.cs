@@ -43,7 +43,6 @@ public sealed class GroupPostsService(
         var page = candidates.Take(limit).ToList();
         var groupIds = page.Select(post => post.ContainerId).Distinct().ToArray();
         var groups = await repository.LoadGroupsAsync(groupIds, cancellationToken);
-        var counts = await repository.LoadMemberCountsAsync(groupIds, cancellationToken);
         var roles = await repository.LoadRolesAsync(actorUserId, groupIds, cancellationToken);
         var posts = await postResponses.LoadResponsesAsync(page, actorUserId, cancellationToken);
         var items = posts.Zip(page, (post, entity) => new { Post = post, GroupId = entity.ContainerId })
@@ -51,7 +50,7 @@ public sealed class GroupPostsService(
             .Select(item => new GroupFeedItemResponse(
                 GroupsMapper.ToGroupResponse(
                     groups[item.GroupId],
-                    counts.GetValueOrDefault(item.GroupId),
+                    groups[item.GroupId].MemberCount,
                     roles.GetValueOrDefault(item.GroupId)),
                 item.Post))
             .ToList();

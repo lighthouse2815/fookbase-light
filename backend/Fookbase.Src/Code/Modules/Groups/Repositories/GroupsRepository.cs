@@ -47,10 +47,6 @@ public sealed class GroupsRepository(FookbaseDbContextProvider dbContextProvider
     internal IQueryable<Post> QueryPosts() =>
         dbContext.Posts.AsNoTracking();
 
-    internal Task<int> CountMembersAsync(Guid groupId, CancellationToken cancellationToken) =>
-        dbContext.GroupMembers.AsNoTracking()
-            .CountAsync(member => member.GroupId == groupId, cancellationToken);
-
     internal Task<GroupMemberRole?> GetMemberRoleAsync(
         Guid groupId,
         Guid viewerUserId,
@@ -171,20 +167,6 @@ public sealed class GroupsRepository(FookbaseDbContextProvider dbContextProvider
     internal Task<Group?> FindActiveGroupAsync(Guid groupId, CancellationToken cancellationToken) =>
         FindAsync(
             group => group.Id == groupId && group.DeletedAtUtc == null, includeDetails: false, cancellationToken: cancellationToken);
-
-    internal async Task<Dictionary<Guid, int>> LoadMemberCountsAsync(
-        IEnumerable<Guid> groupIds,
-        CancellationToken cancellationToken)
-    {
-        var ids = groupIds.Distinct().ToArray();
-        return ids.Length == 0
-            ? []
-            : await dbContext.GroupMembers.AsNoTracking()
-                .Where(member => ids.Contains(member.GroupId))
-                .GroupBy(member => member.GroupId)
-                .Select(group => new { GroupId = group.Key, Count = group.Count() })
-                .ToDictionaryAsync(item => item.GroupId, item => item.Count, cancellationToken);
-    }
 
     internal void AddGroupMember(GroupMember item) =>
         dbContext.GroupMembers.Add(item);
