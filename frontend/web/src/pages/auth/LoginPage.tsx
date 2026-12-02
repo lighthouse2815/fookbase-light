@@ -10,6 +10,7 @@ import { adProposalsPath } from '../../routes/paths'
 import { Mascot } from 'page-mascot'
 import LoginCatEarRibbon from './LoginCatEarRibbon'
 import LoginFightArtwork from './LoginFightArtwork'
+import LoginFormTransition from './LoginFormTransition'
 import './loginPage.css'
 
 const googleReturnPathKey = 'fookbase.googleReturnPath'
@@ -372,13 +373,13 @@ export default function LoginPage() {
             label="Fookbase Fox Mascot"
           />
         } />
-        <section className="login-form-pane">
+        <LoginFormTransition mode={isAccountFlow ? accountMode : isRegistering ? 'register' : 'sign-in'}>
           <form onSubmit={isVerifying ? (event) => event.preventDefault() : submit} className="w-full max-w-lg">
             <div className="mb-5 sm:mb-6">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="login-eyebrow">{isGoogleLinking || googleRegistrationCode ? t('continueWithGoogle') : isVerifying ? t('emailVerification') : isResetting ? t('resetPassword') : isRequestingReset ? t('accountRecovery') : registrationChallenge ? t('registrationVerification') : isRegistering ? t('joinFookbase') : t('welcomeBack')}</p>
-                  <h1 className="login-heading">{googleRegistrationCode ? t('createAccount') : isGoogleLinking ? t('signInSpaceTitle') : isVerifying ? t('verifyEmailTitle') : isResetting ? t('newPasswordTitle') : isRequestingReset ? t('resetPasswordTitle') : registrationChallenge ? t('registrationVerificationTitle') : isRegistering ? t('createSpaceTitle') : t('signInSpaceTitle')}</h1>
+                  <h1 tabIndex={-1} className="login-heading">{googleRegistrationCode ? t('createAccount') : isGoogleLinking ? t('signInSpaceTitle') : isVerifying ? t('verifyEmailTitle') : isResetting ? t('newPasswordTitle') : isRequestingReset ? t('resetPasswordTitle') : registrationChallenge ? t('registrationVerificationTitle') : isRegistering ? t('createSpaceTitle') : t('signInSpaceTitle')}</h1>
                 </div>
                 <div className="login-mascot">
                   <Mascot
@@ -501,7 +502,7 @@ export default function LoginPage() {
               </>
             )}
           </form>
-        </section>
+        </LoginFormTransition>
       </div>
       <footer className="login-ribbon-frame" aria-hidden="true"><LoginCatEarRibbon /></footer>
     </main>

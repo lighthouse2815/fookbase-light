@@ -1,0 +1,82 @@
+.login-shatter {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  overflow: clip;
+  pointer-events: none;
+}
+
+.login-shatter > div,
+.login-shatter__face,
+.login-shatter .login-form-pane {
+  position: absolute;
+}
+
+.login-form-pane[data-shattering] {
+  pointer-events: none;
+}
+
+.login-shatter .login-form-pane {
+  margin: 0;
+  box-shadow: none;
+}
+
+.login-shatter__face {
+  inset: 0;
+  transform-origin: top left;
+}
+
+.login-shatter__cracks {
+  background: var(--login-ink);
+}
+
+.login-shatter__burst {
+  width: min(51rem, 132vw);
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  background: repeating-conic-gradient(
+    from 9deg,
+    var(--login-ink) 0deg 1deg,
+    var(--login-lime) 1deg 3deg,
+    transparent 3deg 16deg,
+    var(--login-paper) 16deg 17deg,
+    transparent 17deg 30deg
+  );
+  mask-image: radial-gradient(circle, transparent 13%, #000 29% 42%, transparent 70%);
+}
+
+.login-shatter__ground {
+  inset-inline: 0;
+  height: 2rem;
+  background:
+    linear-gradient(90deg, transparent, var(--login-ink) 7% 93%, transparent) top / 100% 2px no-repeat,
+    linear-gradient(90deg, transparent, rgb(251 248 238 / 48%) 9% 91%, transparent) center 2px / 100% 1px no-repeat,
+    radial-gradient(ellipse at top, rgb(11 10 19 / 45%), transparent 70%);
+}
+
+.login-shatter__chip {
+  z-index: 1;
+  width: 0.78rem;
+  height: 0.42rem;
+  background: var(--login-paper);
+  box-shadow: inset 0 -2px var(--login-ink);
+  clip-path: polygon(0 22%, 100% 0, 76% 100%, 13% 83%);
+  opacity: 0;
+}
+
+.login-shatter__chip:nth-child(3n) {
+  background: var(--login-lime);
+}
+
+@media (min-width: 64rem) {
+  .login-shatter__cracks {
+    border-radius: 0.45rem;
+    box-shadow: 7px 7px 0 var(--login-ink);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-shatter {
+    display: none;
+  }
+}

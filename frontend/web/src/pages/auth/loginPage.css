@@ -15,6 +15,7 @@
   --color-primary-light: #a82426;
   --color-danger: #a21c27;
 
+  position: relative;
   display: flex;
   min-height: 100svh;
   flex-direction: column;
@@ -221,6 +222,10 @@
   line-height: 1.08;
   overflow-wrap: anywhere;
   text-transform: uppercase;
+}
+
+.login-heading:focus {
+  outline: none;
 }
 
 .login-mascot {
