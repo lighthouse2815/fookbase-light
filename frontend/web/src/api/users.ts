@@ -1,4 +1,4 @@
-import { apiBaseUrl, apiRequest } from './client'
+import { apiBaseUrl, apiRequest, getAccessToken } from './client'
 
 export const maximumDisplayNameLength = 20
 
@@ -49,6 +49,19 @@ export interface UserFollow {
   followedAtUtc: string
 }
 
+let pendingCurrentProfile: { accessToken: string | null; request: Promise<UserProfile> } | null = null
+
+function getCurrentProfile() {
+  const accessToken = getAccessToken()
+  if (pendingCurrentProfile?.accessToken === accessToken) return pendingCurrentProfile.request
+
+  const request: Promise<UserProfile> = apiRequest<UserProfile>('/api/user-profiles/me').finally(() => {
+    if (pendingCurrentProfile?.request === request) pendingCurrentProfile = null
+  })
+  pendingCurrentProfile = { accessToken, request }
+  return request
+}
+
 export const usersApi = {
   getById: (userId: string, init?: RequestInit) => apiRequest<UserProfile>(`/api/user-profiles/${userId}`, init),
   search: (query = '', offset = 0, limit = 20) => {
@@ -57,12 +70,15 @@ export const usersApi = {
 
     return apiRequest<UserSearchResponse>(`/api/user-profiles/search?${params.toString()}`)
   },
-  getCurrent: () => apiRequest<UserProfile>('/api/user-profiles/me'),
-  updateCurrent: (details: UpdateUserProfileDetails) =>
-    apiRequest<UserProfile>('/api/user-profiles/me', {
+  getCurrent: getCurrentProfile,
+  updateCurrent: async (details: UpdateUserProfileDetails) => {
+    const profile = await apiRequest<UserProfile>('/api/user-profiles/me', {
       method: 'PATCH',
       body: JSON.stringify(details),
-    }),
+    })
+    pendingCurrentProfile = null
+    return profile
+  },
   follow: (userId: string) =>
     apiRequest<void>(`/api/users/${userId}/follow`, { method: 'POST' }),
   unfollow: (userId: string) =>

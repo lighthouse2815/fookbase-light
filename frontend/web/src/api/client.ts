@@ -21,7 +21,7 @@ interface ApiErrorBody {
   title?: string
 }
 
-function getAccessToken() {
+export function getAccessToken() {
   return localStorage.getItem(accessTokenStorageKey)
 }
 
