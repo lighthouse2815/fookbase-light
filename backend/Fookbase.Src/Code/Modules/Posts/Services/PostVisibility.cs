@@ -44,21 +44,4 @@ public static class PostVisibility
              (post.Privacy == PostPrivacy.PUBLIC ||
               (post.Privacy == PostPrivacy.FRIENDS && friendUserIds.Contains(post.AuthorUserId)))));
     }
-
-    public static IQueryable<Post> ApplyHomeFeed(
-        IQueryable<Post> posts,
-        PostViewerContext viewer)
-    {
-        var viewerUserId = viewer.UserId;
-        var friendUserIds = viewer.FriendUserIds;
-        var blockedUserIds = viewer.BlockedUserIds;
-        return posts.Where(post =>
-            post.DeletedAtUtc == null &&
-            post.ContainerType == PostContainerType.PROFILE &&
-            (post.AuthorUserId == viewerUserId ||
-             (friendUserIds.Contains(post.AuthorUserId) &&
-              !blockedUserIds.Contains(post.AuthorUserId) &&
-              (post.Privacy == PostPrivacy.PUBLIC ||
-               post.Privacy == PostPrivacy.FRIENDS))));
-    }
 }

@@ -71,7 +71,8 @@ public sealed class FeedService(
         var viewer = new PostViewerContext(viewerUserId, relationships.FriendUserIds, relationships.BlockedUserIds);
         var posts = repository.QueryPostsAt(session.AsOfUtc);
         var reelsWithReadyVideo = reelsRepository.QueryPostsWithReadyVideo();
-        var profile = PostVisibility.ApplyDirectAccess(posts, viewer)
+        var visibleProfilePosts = PostVisibility.ApplyDirectAccess(posts, viewer);
+        var profile = visibleProfilePosts
             .Where(post => post.PostType == PostType.STANDARD ||
                 reelsWithReadyVideo.Any(reel => reel.Id == post.Id));
         var groups = repository.ApplyGroupMembership(groupPostAccessService.ApplyDirectAccess(posts, viewer), viewerUserId);
@@ -109,15 +110,15 @@ public sealed class FeedService(
         if (!following && (organic.Count > 0 || session.OrganicSinceSuggestion >= options.OrganicItemsPerSuggestion))
         {
             var oldest = session.AsOfUtc.AddDays(-options.SuggestedReelMaxAgeDays);
-            var discoverable = reelsRepository.ApplyReadyMedia(PostVisibility.ApplyDirectAccess(posts, viewer))
+            var discoverable = reelsRepository.ApplyReadyMedia(visibleProfilePosts)
                 .Where(post => post.PostType == PostType.REEL && post.Privacy == PostPrivacy.PUBLIC &&
                     post.AuthorUserId != viewerUserId && !relationships.FollowedUserIds.Contains(post.AuthorUserId) &&
                     post.CreatedAtUtc >= oldest);
             suggestions = await LoadWindowAsync(discoverable, options.SuggestedReelAffinity,
                 null, session.AsOfUtc, true, cancellationToken);
-            var suggestedPosts = PostVisibility.ApplyDirectAccess(posts, viewer)
+            var suggestedPosts = visibleProfilePosts
                 .Where(post => post.PostType == PostType.STANDARD && post.Privacy == PostPrivacy.PUBLIC &&
-                    post.ContainerType == PostContainerType.PROFILE && post.AuthorUserId != viewerUserId &&
+                    post.AuthorUserId != viewerUserId &&
                     !relationships.FollowedUserIds.Contains(post.AuthorUserId));
             suggestions.AddRange(await LoadWindowAsync(suggestedPosts, options.SuggestedReelAffinity,
                 null, session.AsOfUtc, true, cancellationToken));
