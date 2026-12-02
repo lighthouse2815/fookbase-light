@@ -1,0 +1,136 @@
+import { useEffect, useState } from 'react'
+import { adminApi, type ReportDetail } from './api/admin'
+import { ApiError } from './api/client'
+import { ModerationHistoryList } from './ModerationHistory'
+import ModerationReasonDialog from './ModerationReasonDialog'
+import { usePreferences } from './preferences'
+
+interface Props {
+  id: string
+  reportId: string
+  working: boolean
+  onWorkingChange: (working: boolean) => void
+  onUpdated: () => void
+}
+
+export default function ReportReview({ id, reportId, working, onWorkingChange, onUpdated }: Props) {
+  const { language, t } = usePreferences()
+  const [revision, setRevision] = useState(0)
+  const [detail, setDetail] = useState<ReportDetail | null>(null)
+  const [loadError, setLoadError] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [confirmingRestriction, setConfirmingRestriction] = useState(false)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void adminApi.getReport(reportId, controller.signal).then((result) => {
+      if (!controller.signal.aborted) setDetail(result)
+    }).catch(() => {
+      if (!controller.signal.aborted) setLoadError(true)
+    })
+    return () => controller.abort()
+  }, [reportId, revision])
+
+  const reload = () => {
+    setDetail(null)
+    setLoadError(false)
+    setRevision((current) => current + 1)
+  }
+
+  const reportUpdated = () => {
+    reload()
+    onUpdated()
+  }
+
+  const run = async (submit: () => Promise<unknown>) => {
+    if (working) return
+    onWorkingChange(true)
+    setActionError(null)
+    try {
+      await submit()
+      reportUpdated()
+    } catch (error) {
+      setActionError(error instanceof ApiError ? error.message : t('unableUpdateReport'))
+    } finally {
+      onWorkingChange(false)
+    }
+  }
+
+  const suspend = () => {
+    const durationHours = Number(window.prompt(t('suspensionDuration'), '24'))
+    if (!Number.isInteger(durationHours) || durationHours < 1 || durationHours > 8760) return
+    if (window.confirm(t('suspendConfirm'))) void run(() => adminApi.suspendReportedUser(reportId, durationHours))
+  }
+
+  const restrict = async (reason: string) => {
+    onWorkingChange(true)
+    try {
+      await adminApi.restrictReportedCommunity(reportId, reason)
+      reportUpdated()
+    } finally {
+      onWorkingChange(false)
+    }
+  }
+
+  const restrictionLabel = t(detail?.targetType === 'page' ? 'hidePage' : 'lockGroup')
+  const isPending = detail?.status === 'pending'
+  const isPost = detail?.targetType === 'post'
+  const canRestrict = (detail?.targetType === 'page' || detail?.targetType === 'group')
+    && (isPending || detail.status === 'reviewed') && !!detail.targetPreview
+  const targetPreview = detail?.targetPreview?.trim()
+  const actionClass = 'rounded-lg border border-border px-3 py-1.5 text-xs font-semibold disabled:opacity-60'
+
+  return (
+    <div id={id} aria-busy={working} className="mt-3 rounded-lg border border-border bg-surface-2 p-3">
+      {loadError ? (
+        <p className="text-sm text-danger" role="alert">
+          {t('unableLoadReportDetails')} <button type="button" className="underline" onClick={reload}>{t('retry')}</button>
+        </p>
+      ) : !detail ? (
+        <p className="text-sm text-text-muted" role="status">{t('loadingReportDetails')}</p>
+      ) : (
+        <>
+          <h3 className="text-sm font-semibold">{t('reportedTarget')}</h3>
+          <p className="mt-1 whitespace-pre-wrap break-words text-sm text-text-muted">
+            {detail.targetType === 'user' && targetPreview && '@'}
+            {targetPreview || t(isPost && detail.targetPreview !== null ? 'reportedPostNoText' : 'reportedTargetUnavailable')}
+          </p>
+          <p className="mt-2 text-xs text-text-muted">{t('reportsForTarget').replace('{count}', detail.reportCount.toLocaleString(language))}</p>
+          <h3 className="mb-1 mt-4 text-sm font-semibold">{t('recentModerationHistory')}</h3>
+          <ModerationHistoryList items={detail.recentActions} />
+
+          {(isPending || canRestrict) && (
+            <div className="mt-3 flex flex-wrap gap-2 border-t border-border pt-3">
+              {isPending && (detail.targetType === 'user' || isPost) && (
+                <>
+                  <button type="button" disabled={working} className={actionClass} onClick={() => {
+                    if (window.confirm(t('warnConfirm'))) void run(() => adminApi.warnReportedUser(reportId))
+                  }}>{t('warn')}</button>
+                  <button type="button" disabled={working} className={`${actionClass} text-warning`} onClick={suspend}>{t('suspend')}</button>
+                </>
+              )}
+              {isPending && isPost && (
+                <button type="button" disabled={working} className={`${actionClass} text-danger`} onClick={() => {
+                  if (window.confirm(t('removePostConfirm'))) void run(() => adminApi.removeReportedContent(reportId))
+                }}>{t('removePost')}</button>
+              )}
+              {canRestrict && (
+                <button type="button" disabled={working} className={`${actionClass} text-danger`} onClick={() => setConfirmingRestriction(true)}>{restrictionLabel}</button>
+              )}
+              {isPending && (
+                <button type="button" disabled={working} className={actionClass} onClick={() => {
+                  if (window.confirm(t('dismissConfirm'))) void run(() => adminApi.dismissReport(reportId))
+                }}>{t('dismiss')}</button>
+              )}
+            </div>
+          )}
+          {actionError && <p className="mt-2 text-sm text-danger" role="alert">{actionError}</p>}
+          {confirmingRestriction && detail.targetPreview && (
+            <ModerationReasonDialog title={restrictionLabel} target={detail.targetPreview}
+              onClose={() => setConfirmingRestriction(false)} onSubmit={restrict} />
+          )}
+        </>
+      )}
+    </div>
+  )
+}

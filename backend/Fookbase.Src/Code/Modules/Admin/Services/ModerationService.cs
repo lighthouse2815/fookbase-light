@@ -261,8 +261,7 @@ public sealed class ModerationService(
         if (report.TargetType == ReportTargetType.USER)
             return await repository.FindReportedUsernameAsync(report, cancellationToken);
         if (report.TargetType != ReportTargetType.POST) return null;
-        var content = await repository.FindReportedPostContentAsync(report, cancellationToken);
-        return content is { Length: > 160 } ? content[..160] : content;
+        return await repository.FindReportedPostContentAsync(report, cancellationToken);
     }
 
     private async Task RevokeAllSessionsAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken)

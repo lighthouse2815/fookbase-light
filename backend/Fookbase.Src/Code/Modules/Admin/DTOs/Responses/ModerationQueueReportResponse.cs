@@ -10,4 +10,5 @@ public sealed record ModerationQueueReportResponse(
     DateTimeOffset CreatedAtUtc,
     string? TargetPreview,
     Guid? SubjectUserId,
-    int ReportCount);
+    int ReportCount,
+    Guid ReporterUserId);

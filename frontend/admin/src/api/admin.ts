@@ -107,6 +107,11 @@ export interface PagedResponse<T> {
   total: number
 }
 
+interface ModerationQueuePage {
+  items: ModerationReport[]
+  nextCursor: string | null
+}
+
 const jsonBody = (value: unknown) => ({ body: JSON.stringify(value) })
 
 export const adminApi = {
@@ -143,10 +148,16 @@ export const adminApi = {
     method: 'PATCH',
     ...jsonBody({ isActive }),
   }),
-  getReports: (status?: ReportStatus, offset = 0, limit = 20) => {
+  getReports: (status?: ReportStatus, offset = 0, limit = 20, signal?: AbortSignal) => {
     const params = new URLSearchParams({ offset: String(offset), limit: String(limit) })
     if (status) params.set('status', status)
-    return apiRequest<PagedResponse<ModerationReport>>(`/api/admin/reports?${params.toString()}`)
+    return apiRequest<PagedResponse<ModerationReport>>(`/api/admin/reports?${params}`, { signal })
+  },
+  getReportQueue: (targetType: ReportTargetType, status?: ReportStatus, cursor?: string, signal?: AbortSignal) => {
+    const params = new URLSearchParams({ targetType })
+    if (status) params.set('status', status)
+    if (cursor) params.set('cursor', cursor)
+    return apiRequest<ModerationQueuePage>(`/api/admin/reports?${params}`, { signal })
   },
   updateReportStatus: (reportId: string, status: Exclude<ReportStatus, 'pending'>) => apiRequest<ModerationReport>(`/api/admin/reports/${reportId}/status`, {
     method: 'PATCH',

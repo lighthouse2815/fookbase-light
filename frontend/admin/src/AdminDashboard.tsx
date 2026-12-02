@@ -2,12 +2,12 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Bell, CalendarDays, ChevronRight, ClipboardList, Flag, LayoutDashboard, LoaderCircle, LogOut, Megaphone, PanelsTopLeft, RefreshCw, ShieldCheck, Users, UsersRound, X } from 'lucide-react'
 import { adminApi } from './api/admin'
 import type { AuthenticationResponse } from './api/auth'
-import type { AdminDashboard as DashboardData, AdminUser, ModerationReport, ReportStatus, UserModerationState } from './api/admin'
+import type { AdminDashboard as DashboardData, AdminUser, ModerationReport, ReportStatus, ReportTargetType, UserModerationState } from './api/admin'
 import { ApiError } from './api/client'
 import { PreferenceControls, usePreferences } from './preferences'
 import AdProposalsPanel from './AdProposalsPanel'
 import CommunityPanel from './CommunityPanel'
-import CommunityReportReview from './CommunityReportReview'
+import ReportReview from './ReportReview'
 import { AccountAvatar } from './AccountAvatar'
 import UserDetailDialog from './UserDetailDialog'
 import SecurityPanel from './SecurityPanel'
@@ -16,7 +16,13 @@ import AdminAuditLog from './features/admin-audit/AdminAuditLog'
 const DashboardOverview = lazy(() => import('./DashboardOverview'))
 
 type Tab = 'overview' | 'reports' | 'users' | 'pages' | 'groups' | 'ads' | 'security' | 'auditLog'
-type ReportFilter = ReportStatus | 'all'
+type ReportFilters = { status: ReportStatus | 'all'; target: ReportTargetType | 'all' }
+type ReportRequest = ReportFilters & { page?: number | string }
+type ReportList = { items: ModerationReport[]; total?: number; nextPage?: number | string }
+
+const defaultReportFilters: ReportFilters = { status: 'pending', target: 'all' }
+const reportStatuses = ['pending', 'all', 'reviewed', 'resolved', 'dismissed'] as const
+const reportTargets = ['all', 'post', 'user', 'page', 'group'] as const
 
 const shortId = (value: string) => `${value.slice(0, 8)}…${value.slice(-4)}`
 
@@ -29,41 +35,29 @@ export default function AdminDashboard({ username, onSignOut, onSessionChanged, 
   const { language, t } = usePreferences()
   const locale = language === 'vi' ? 'vi-VN' : 'en-US'
   const formatDate = (value: string) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
-  const filters: { value: ReportFilter; label: string }[] = [
-    { value: 'pending', label: t('pending') }, { value: 'all', label: t('all') },
-    { value: 'reviewed', label: t('reviewed') }, { value: 'resolved', label: t('resolved') }, { value: 'dismissed', label: t('dismissed') },
-  ]
   const [currentTime, setCurrentTime] = useState(() => Date.now())
   const [tab, setTab] = useState<Tab>('overview')
   const [dashboard, setDashboard] = useState<DashboardData | null>(null)
-  const [reports, setReports] = useState<ModerationReport[]>([])
+  const [reportList, setReportList] = useState<ReportList>({ items: [] })
+  const [reportRequest, setReportRequest] = useState<ReportRequest>(defaultReportFilters)
+  const [expandedReportId, setExpandedReportId] = useState<string | null>(null)
   const [users, setUsers] = useState<AdminUser[]>([])
   const [detailUserId, setDetailUserId] = useState<string | null>(null)
-  const [reportFilter, setReportFilter] = useState<ReportFilter>('pending')
   const [userQuery, setUserQuery] = useState('')
-  const [reportTotal, setReportTotal] = useState(0)
   const [userTotal, setUserTotal] = useState(0)
-  const [reportOffset, setReportOffset] = useState(0)
   const [userOffset, setUserOffset] = useState(0)
   const [loading, setLoading] = useState(true)
-  const [isLoadingReports, setIsLoadingReports] = useState(false)
+  const [isLoadingReports, setIsLoadingReports] = useState(true)
   const [isLoadingUsers, setIsLoadingUsers] = useState(false)
   const [actionId, setActionId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [reportsPageError, setReportsPageError] = useState<string | null>(null)
+  const [reportsPageError, setReportsPageError] = useState<string | true | null>(null)
   const [usersPageError, setUsersPageError] = useState<string | null>(null)
   const [newReportsCount, setNewReportsCount] = useState(0)
   const [userStates, setUserStates] = useState<Record<string, UserModerationState>>({})
   const knownPendingReportIds = useRef<Set<string> | null>(null)
 
   const loadDashboard = async () => setDashboard(await adminApi.getDashboard())
-
-  const loadReports = async (offset = 0, append = false, filter = reportFilter) => {
-    const page = await adminApi.getReports(filter === 'all' ? undefined : filter, offset)
-    setReports((current) => append ? [...current, ...page.items] : page.items)
-    setReportTotal(page.total)
-    setReportOffset(page.offset + page.items.length)
-  }
 
   const loadUsers = async (offset = 0, append = false, query = userQuery) => {
     const page = await adminApi.getUsers(query, offset)
@@ -75,16 +69,15 @@ export default function AdminDashboard({ username, onSignOut, onSessionChanged, 
   const refresh = async () => {
     setCurrentTime(Date.now())
     setLoading(true)
-    setIsLoadingReports(true)
     setIsLoadingUsers(true)
     setError(null)
+    requestReports({ status: reportRequest.status, target: reportRequest.target })
     try {
-      await Promise.all([loadDashboard(), loadReports(), loadUsers()])
+      await Promise.all([loadDashboard(), loadUsers()])
     } catch (requestError) {
       setError(requestError instanceof ApiError ? requestError.message : t('unableLoad'))
     } finally {
       setLoading(false)
-      setIsLoadingReports(false)
       setIsLoadingUsers(false)
     }
   }
@@ -94,17 +87,13 @@ export default function AdminDashboard({ username, onSignOut, onSessionChanged, 
 
     const loadInitialData = async () => {
       try {
-        const [nextDashboard, reportPage, userPage] = await Promise.all([
+        const [nextDashboard, userPage] = await Promise.all([
           adminApi.getDashboard(),
-          adminApi.getReports('pending', 0),
           adminApi.getUsers('', 0),
         ])
         if (!isActive) return
 
         setDashboard(nextDashboard)
-        setReports(reportPage.items)
-        setReportTotal(reportPage.total)
-        setReportOffset(reportPage.offset + reportPage.items.length)
         setUsers(userPage.items)
         setUserTotal(userPage.total)
         setUserOffset(userPage.offset + userPage.items.length)
@@ -118,6 +107,34 @@ export default function AdminDashboard({ username, onSignOut, onSessionChanged, 
     void loadInitialData()
     return () => { isActive = false }
   }, [])
+
+  useEffect(() => {
+    const { status, target, page } = reportRequest
+    const controller = new AbortController()
+    const { signal } = controller
+    const reportStatus = status === 'all' ? undefined : status
+
+    const fetchPage = async (): Promise<ReportList> => {
+      if (target !== 'all') {
+        const result = await adminApi.getReportQueue(target, reportStatus, typeof page === 'string' ? page : undefined, signal)
+        return { items: result.items, nextPage: result.nextCursor ?? undefined }
+      }
+
+      const result = await adminApi.getReports(reportStatus, typeof page === 'number' ? page : 0, undefined, signal)
+      const nextOffset = result.offset + result.items.length
+      return { items: result.items, total: result.total, nextPage: result.items.length > 0 && nextOffset < result.total ? nextOffset : undefined }
+    }
+
+    void fetchPage().then((result) => {
+      if (signal.aborted) return
+      setReportList((current) => page === undefined ? result : { ...result, items: [...current.items, ...result.items] })
+    }).catch((requestError: unknown) => {
+      if (!signal.aborted) setReportsPageError(requestError instanceof ApiError ? requestError.message : true)
+    }).finally(() => {
+      if (!signal.aborted) setIsLoadingReports(false)
+    })
+    return () => controller.abort()
+  }, [reportRequest])
 
   useEffect(() => {
     let isActive = true
@@ -150,25 +167,16 @@ export default function AdminDashboard({ username, onSignOut, onSessionChanged, 
     }
   }, [])
 
-  const changeReportFilter = (filter: ReportFilter) => {
-    setReportFilter(filter)
+  const requestReports = (request: ReportRequest) => {
     setIsLoadingReports(true)
     setReportsPageError(null)
-    void loadReports(0, false, filter)
-      .catch((requestError: unknown) => setReportsPageError(requestError instanceof ApiError ? requestError.message : t('unableReports')))
-      .finally(() => setIsLoadingReports(false))
+    setReportRequest({ ...request })
   }
 
-  const loadMoreReports = async () => {
-    setIsLoadingReports(true)
-    setReportsPageError(null)
-    try {
-      await loadReports(reportOffset, true)
-    } catch (requestError) {
-      setReportsPageError(requestError instanceof ApiError ? requestError.message : t('unableReports'))
-    } finally {
-      setIsLoadingReports(false)
-    }
+  const changeReportFilters = (filters: ReportFilters) => {
+    setExpandedReportId(null)
+    setReportList({ items: [] })
+    requestReports(filters)
   }
 
   const searchUsers = async (append = false) => {
@@ -186,51 +194,7 @@ export default function AdminDashboard({ username, onSignOut, onSessionChanged, 
   const showPendingReports = () => {
     setNewReportsCount(0)
     setTab('reports')
-    changeReportFilter('pending')
-  }
-
-  const removePost = async (report: ModerationReport) => {
-    if (!window.confirm(t('removePostConfirm'))) return
-    setActionId(`post-${report.id}`)
-    try {
-      await adminApi.removeReportedContent(report.id)
-      await Promise.all([loadReports(), loadDashboard()])
-    } catch (requestError) {
-      setError(requestError instanceof ApiError ? requestError.message : t('unableRemovePost'))
-    } finally {
-      setActionId(null)
-    }
-  }
-
-  const dismissReport = async (report: ModerationReport) => {
-    if (!window.confirm(t('dismissConfirm'))) return
-    setActionId(`dismiss-${report.id}`)
-    try {
-      await adminApi.dismissReport(report.id)
-      await Promise.all([loadReports(), loadDashboard()])
-    } catch (requestError) {
-      setError(requestError instanceof ApiError ? requestError.message : t('unableUpdateReport'))
-    } finally { setActionId(null) }
-  }
-
-  const warnReportUser = async (report: ModerationReport) => {
-    if (!window.confirm(t('warnConfirm'))) return
-    setActionId(`warn-${report.id}`)
-    try {
-      await adminApi.warnReportedUser(report.id)
-      await Promise.all([loadReports(), loadDashboard()])
-    } catch (requestError) { setError(requestError instanceof ApiError ? requestError.message : t('unableUpdateReport')) } finally { setActionId(null) }
-  }
-
-  const suspendReportUser = async (report: ModerationReport) => {
-    const value = window.prompt(t('suspensionDuration'), '24')
-    const durationHours = Number(value)
-    if (!Number.isInteger(durationHours) || durationHours < 1 || durationHours > 8760 || !window.confirm(t('suspendConfirm'))) return
-    setActionId(`suspend-${report.id}`)
-    try {
-      await adminApi.suspendReportedUser(report.id, durationHours)
-      await Promise.all([loadReports(), loadDashboard()])
-    } catch (requestError) { setError(requestError instanceof ApiError ? requestError.message : t('unableUpdateAccount')) } finally { setActionId(null) }
+    changeReportFilters(defaultReportFilters)
   }
 
   const moderateUser = async (user: AdminUser, action: 'warn' | 'suspend' | 'unsuspend' | 'disable' | 'enable') => {
@@ -253,8 +217,11 @@ export default function AdminDashboard({ username, onSignOut, onSessionChanged, 
     } catch (requestError) { setError(requestError instanceof ApiError ? requestError.message : t('unableUpdateAccount')) } finally { setActionId(null) }
   }
 
-  const reloadAfterCommunityReport = () => {
-    void Promise.all([loadReports(), loadDashboard()])
+  const reloadAfterReportAction = () => {
+    setIsLoadingReports(true)
+    setReportsPageError(null)
+    setReportRequest(({ status, target }) => ({ status, target }))
+    void loadDashboard()
       .catch((requestError: unknown) => setError(requestError instanceof ApiError ? requestError.message : t('unableReports')))
   }
 
@@ -303,9 +270,77 @@ export default function AdminDashboard({ username, onSignOut, onSessionChanged, 
             : tab === 'security' ? <SecurityPanel onSessionChanged={onSessionChanged} onSessionEnded={onSessionEnded} />
             : tab === 'ads' ? <AdProposalsPanel /> : communityKind ? <CommunityPanel key={communityKind} kind={communityKind} /> : loading && !dashboard ? <div className="workspace-state" role="status"><LoaderCircle size={28} className="spin" />{t('loadingDashboard')}</div> : !dashboard ? <div className="workspace-state"><ShieldCheck size={30} /><p>{t('unableLoad')}</p><button className="refresh-button" type="button" onClick={() => void refresh()}>{t('retry')}</button></div> : <>
           {tab === 'overview' && <Suspense fallback={<div className="workspace-state" role="status">{t('loadingDashboard')}</div>}><DashboardOverview data={dashboard} onOpenReports={showPendingReports} refreshedAt={currentTime} /></Suspense>}
-          {tab === 'reports' && <section className="management-panel overflow-hidden rounded-xl border border-border bg-surface"><div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4"><div><h2 className="font-heading text-lg font-bold">{t('reportQueue')}</h2><p className="text-sm text-text-muted">{reportTotal.toLocaleString(locale)} {t('results')}</p></div><select aria-label={t('reportQueue')} value={reportFilter} onChange={(event) => changeReportFilter(event.target.value as ReportFilter)} disabled={isLoadingReports} className="rounded-lg border border-border bg-surface-2 px-3 py-2 text-sm text-text outline-none disabled:opacity-60">{filters.map((filter) => <option key={filter.value} value={filter.value}>{filter.label}</option>)}</select></div>{reportsPageError && <div className="flex items-center justify-between gap-3 border-b border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger"><span>{reportsPageError}</span><button type="button" onClick={() => changeReportFilter(reportFilter)} className="font-semibold underline">{t('retry')}</button></div>}<div className="divide-y divide-border">{isLoadingReports && reports.length === 0 ? <p className="p-8 text-center text-sm text-text-muted">{t('loadingReports')}</p> : reports.length === 0 ? <p className="p-8 text-center text-sm text-text-muted">{t('noReports')}</p> : reports.map((report) => <article key={report.id} className="flex flex-col justify-between gap-4 p-4 lg:flex-row"><div><div className="flex flex-wrap items-center gap-2"><span className="rounded bg-surface-2 px-2 py-0.5 text-[11px] font-bold uppercase text-text-muted">{t(report.targetType)}</span><span className="rounded bg-warning/15 px-2 py-0.5 text-[11px] font-bold text-warning">{t(report.status)}</span><span className="text-xs text-text-light">{formatDate(report.createdAtUtc)}</span></div><p className="mt-2 text-sm font-semibold">{t('reason')}: <span className="capitalize">{report.reason}</span></p>{report.details && <p className="mt-1 text-sm text-text-muted">{report.details}</p>}<p className="mt-2 text-xs text-text-light">{t('target')}: <span title={report.targetId}>{shortId(report.targetId)}</span> · {t('reporter')}: <span title={report.reporterUserId}>{shortId(report.reporterUserId)}</span></p>
-            {(report.targetType === 'page' || report.targetType === 'group') && <CommunityReportReview id={report.id} targetType={report.targetType} status={report.status} onResolved={reloadAfterCommunityReport} />}
-            </div><div className="flex flex-wrap content-start gap-2">{report.status === 'pending' && (report.targetType === 'user' || report.targetType === 'post') && <><button type="button" onClick={() => void warnReportUser(report)} disabled={actionId !== null} className="rounded-lg border border-border bg-surface-2 px-3 py-1.5 text-xs font-semibold">{t('warn')}</button><button type="button" onClick={() => void suspendReportUser(report)} disabled={actionId !== null} className="rounded-lg bg-warning/15 px-3 py-1.5 text-xs font-semibold text-warning">{t('suspend')}</button></>}{report.targetType === 'post' && report.status === 'pending' && <button type="button" onClick={() => void removePost(report)} disabled={actionId !== null} className="rounded-lg bg-danger/15 px-3 py-1.5 text-xs font-semibold text-danger">{t('removePost')}</button>}{report.status === 'pending' && <button type="button" onClick={() => void dismissReport(report)} disabled={actionId !== null} className="rounded-lg bg-surface-2 px-3 py-1.5 text-xs font-semibold text-text-muted">{t('dismiss')}</button>}</div></article>)}</div>{reportOffset < reportTotal && <div className="border-t border-border p-4"><button type="button" onClick={() => void loadMoreReports()} disabled={isLoadingReports} className="w-full rounded-lg border border-border bg-surface-2 py-2 text-sm font-semibold disabled:opacity-60">{isLoadingReports ? t('loadingReports') : t('loadMore')}</button></div>}</section>}
+          {tab === 'reports' && (
+            <section className="management-panel overflow-hidden rounded-xl border border-border bg-surface">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
+                <div>
+                  <h2 className="font-heading text-lg font-bold">{t('reportQueue')}</h2>
+                  {reportList.total !== undefined && <p className="text-sm text-text-muted">{reportList.total.toLocaleString(locale)} {t('results')}</p>}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <select aria-label={t('reportStatus')} value={reportRequest.status}
+                    onChange={(event) => changeReportFilters({ status: event.target.value as ReportFilters['status'], target: reportRequest.target })}
+                    className="rounded-lg border border-border bg-surface-2 px-3 py-2 text-sm text-text">
+                    {reportStatuses.map((status) => <option key={status} value={status}>{t(status === 'all' ? 'allReportStatuses' : status)}</option>)}
+                  </select>
+                  <select aria-label={t('reportTargetType')} value={reportRequest.target}
+                    onChange={(event) => changeReportFilters({ status: reportRequest.status, target: event.target.value as ReportFilters['target'] })}
+                    className="rounded-lg border border-border bg-surface-2 px-3 py-2 text-sm text-text">
+                    {reportTargets.map((target) => <option key={target} value={target}>{t(target === 'all' ? 'allReportTargets' : target)}</option>)}
+                  </select>
+                </div>
+              </div>
+              {reportsPageError && (
+                <div role="alert" className="flex items-center justify-between gap-3 border-b border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
+                  <span>{reportsPageError === true ? t('unableReports') : reportsPageError}</span>
+                  <button type="button" onClick={() => requestReports(reportRequest)} className="font-semibold underline">{t('retry')}</button>
+                </div>
+              )}
+              <div className="divide-y divide-border">
+                {isLoadingReports && reportList.items.length === 0 && <p role="status" className="p-8 text-center text-sm text-text-muted">{t('loadingReports')}</p>}
+                {!isLoadingReports && !reportsPageError && reportList.items.length === 0 && <p className="p-8 text-center text-sm text-text-muted">{t('noReports')}</p>}
+                {reportList.items.map((report) => {
+                  const expanded = expandedReportId === report.id
+                  const detailId = `report-review-${report.id}`
+                  return (
+                    <article key={report.id} className="p-4">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded bg-surface-2 px-2 py-0.5 text-[11px] font-bold uppercase text-text-muted">{t(report.targetType)}</span>
+                            <span className="rounded bg-warning/15 px-2 py-0.5 text-[11px] font-bold text-warning">{t(report.status)}</span>
+                            <time dateTime={report.createdAtUtc} className="text-xs text-text-light">{formatDate(report.createdAtUtc)}</time>
+                          </div>
+                          <p className="mt-2 text-sm font-semibold">{t('reason')}: <span className="capitalize">{report.reason}</span></p>
+                          {report.details && <p className="mt-1 whitespace-pre-wrap break-words text-sm text-text-muted">{report.details}</p>}
+                          <p className="mt-2 text-xs text-text-light">
+                            {t('target')}: <span title={report.targetId}>{shortId(report.targetId)}</span>
+                            {report.reporterUserId && <> {' · '}{t('reporter')}: <span title={report.reporterUserId}>{shortId(report.reporterUserId)}</span></>}
+                          </p>
+                        </div>
+                        <button type="button" aria-expanded={expanded} aria-controls={expanded ? detailId : undefined} disabled={actionId !== null}
+                          onClick={() => setExpandedReportId(expanded ? null : report.id)}
+                          className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold disabled:opacity-60">
+                          {t(expanded ? 'hideReportDetails' : 'viewReportDetails')}
+                        </button>
+                      </div>
+                      {expanded && <ReportReview key={report.status} id={detailId} reportId={report.id}
+                        working={actionId !== null} onWorkingChange={(working) => setActionId(working ? `report-${report.id}` : null)}
+                        onUpdated={reloadAfterReportAction} />}
+                    </article>
+                  )
+                })}
+              </div>
+              {reportList.nextPage !== undefined && !reportsPageError && (
+                <div className="border-t border-border p-4">
+                  <button type="button" onClick={() => requestReports({ ...reportRequest, page: reportList.nextPage })} disabled={isLoadingReports}
+                    className="w-full rounded-lg border border-border bg-surface-2 py-2 text-sm font-semibold disabled:opacity-60">
+                    {t(isLoadingReports ? 'loadingReports' : 'loadMore')}
+                  </button>
+                </div>
+              )}
+            </section>
+          )}
           {tab === 'users' && <section className="management-panel overflow-hidden rounded-xl border border-border bg-surface"><div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4"><div><h2 className="font-heading text-lg font-bold">{t('users')}</h2><p className="text-sm text-text-muted">{userTotal.toLocaleString(locale)} {t('users').toLowerCase()}</p></div><form onSubmit={(event) => { event.preventDefault(); void searchUsers() }} className="flex gap-2"><input aria-label={t('searchAccounts')} value={userQuery} onChange={(event) => setUserQuery(event.target.value)} className="rounded-lg border border-border bg-surface-2 px-3 py-2 text-sm text-text outline-none" placeholder={t('searchAccounts')} /><button disabled={isLoadingUsers} className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white disabled:opacity-60">{isLoadingUsers ? t('loadingAccounts') : t('search')}</button></form></div>{usersPageError && <div className="flex items-center justify-between gap-3 border-b border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger"><span>{usersPageError}</span><button type="button" onClick={() => void searchUsers()} className="font-semibold underline">{t('retry')}</button></div>}<div className="divide-y divide-border">{isLoadingUsers && users.length === 0 ? <p className="p-8 text-center text-sm text-text-muted">{t('loadingAccounts')}</p> : users.length === 0 ? <p className="p-8 text-center text-sm text-text-muted">{t('noAccounts')}</p> : users.map((user) => { const state = userStates[user.id]; const suspension = state ? state.suspendedUntilUtc : user.suspendedUntilUtc; const suspendedUntil = suspension && new Date(suspension).getTime() > currentTime ? suspension : null; const disabledAt = state ? state.disabledAtUtc : user.moderationDisabledAtUtc; const warnings = state?.warningCount ?? user.warningCount; return <article key={user.id} className="flex flex-wrap items-center justify-between gap-4 p-4">
             <div className="flex min-w-0 items-center gap-3">
               <AccountAvatar user={user} />
