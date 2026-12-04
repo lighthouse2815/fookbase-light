@@ -2398,7 +2398,7 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.ToTable("StoryViews");
                 });
 
-            modelBuilder.Entity("Fookbase.Api.Modules.Users.Entities.UserPrivacySettings", b =>
+            modelBuilder.Entity("Fookbase.Api.Modules.Profile.Entities.UserPrivacySettings", b =>
                 {
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
@@ -2431,7 +2431,7 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.ToTable("UserPrivacySettings");
                 });
 
-            modelBuilder.Entity("Fookbase.Api.Modules.Users.Entities.UserProfile", b =>
+            modelBuilder.Entity("Fookbase.Api.Modules.Profile.Entities.UserProfile", b =>
                 {
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
@@ -3645,18 +3645,18 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.Navigation("ViewerUser");
                 });
 
-            modelBuilder.Entity("Fookbase.Api.Modules.Users.Entities.UserPrivacySettings", b =>
+            modelBuilder.Entity("Fookbase.Api.Modules.Profile.Entities.UserPrivacySettings", b =>
                 {
                     b.HasOne("Fookbase.Api.Modules.Identity.Entities.User", "User")
                         .WithOne("PrivacySettings")
-                        .HasForeignKey("Fookbase.Api.Modules.Users.Entities.UserPrivacySettings", "UserId")
+                        .HasForeignKey("Fookbase.Api.Modules.Profile.Entities.UserPrivacySettings", "UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("Fookbase.Api.Modules.Users.Entities.UserProfile", b =>
+            modelBuilder.Entity("Fookbase.Api.Modules.Profile.Entities.UserProfile", b =>
                 {
                     b.HasOne("Fookbase.Api.Modules.Media.Entities.MediaAsset", "AvatarMedia")
                         .WithMany()
@@ -3670,7 +3670,7 @@ namespace Fookbase.Api.Persistence.Migrations
 
                     b.HasOne("Fookbase.Api.Modules.Identity.Entities.User", "User")
                         .WithOne("Profile")
-                        .HasForeignKey("Fookbase.Api.Modules.Users.Entities.UserProfile", "UserId")
+                        .HasForeignKey("Fookbase.Api.Modules.Profile.Entities.UserProfile", "UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 

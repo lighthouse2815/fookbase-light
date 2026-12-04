@@ -7,7 +7,7 @@ using Fookbase.Api.Modules.Groups.Mappers;
 using Fookbase.Api.Modules.Groups.Repositories;
 using Fookbase.Api.Modules.Notifications.Domain.Enums;
 using Fookbase.Api.Modules.Notifications.Services;
-using Fookbase.Api.Modules.Users.Common;
+using Fookbase.Api.Modules.Profile.Common;
 using Fookbase.Api.Shared.Common;
 using Microsoft.EntityFrameworkCore;
 using static Fookbase.Api.Modules.Groups.Common.GroupErrors;

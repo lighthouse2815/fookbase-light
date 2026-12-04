@@ -14,8 +14,8 @@ using Fookbase.Api.Modules.Posts.Repositories;
 using Fookbase.Api.Modules.Posts.Services;
 using Fookbase.Api.Modules.Search.Domain.Enums;
 using Fookbase.Api.Modules.Search.DTOs.Responses;
-using Fookbase.Api.Modules.Users.Repositories;
-using UserProfileRoutes = Fookbase.Api.Modules.Users.Common.UserProfileRoutes;
+using Fookbase.Api.Modules.Profile.Repositories;
+using UserProfileRoutes = Fookbase.Api.Modules.Profile.Common.UserProfileRoutes;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Search.Services;

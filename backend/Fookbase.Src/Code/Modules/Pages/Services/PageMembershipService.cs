@@ -6,7 +6,7 @@ using Fookbase.Api.Modules.Pages.DTOs.Responses;
 using Fookbase.Api.Modules.Pages.Entities;
 using Fookbase.Api.Modules.Pages.Mappers;
 using Fookbase.Api.Modules.Pages.Repositories;
-using Fookbase.Api.Modules.Users.Common;
+using Fookbase.Api.Modules.Profile.Common;
 using Fookbase.Api.Shared.Common;
 using Microsoft.EntityFrameworkCore;
 using static Fookbase.Api.Modules.Pages.Common.PageErrors;

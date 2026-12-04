@@ -8,7 +8,7 @@ using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Identity.Domain.Enums;
 using Fookbase.Api.Modules.Identity.DTOs.Responses;
 using Fookbase.Api.Modules.Identity.Entities;
-using Fookbase.Api.Modules.Users.Services;
+using Fookbase.Api.Modules.Profile.Services;
 using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;

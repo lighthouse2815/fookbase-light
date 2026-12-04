@@ -8,7 +8,7 @@ using Fookbase.Api.Modules.Friends.Services;
 using Fookbase.Api.Modules.Media.Services;
 using Fookbase.Api.Modules.Messages.DTOs.Responses;
 using Fookbase.Api.Modules.Messages.Services;
-using Fookbase.Api.Modules.Users.Common;
+using Fookbase.Api.Modules.Profile.Common;
 using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Posts.Domain.Enums;
 using Fookbase.Api.Modules.Stories.Config;

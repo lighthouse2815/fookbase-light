@@ -3,8 +3,8 @@ using Fookbase.Api.Modules.Friends.Domain.Enums;
 using Fookbase.Api.Modules.Friends.Domain.ValueObjects;
 using Fookbase.Api.Modules.Friends.Entities;
 using Fookbase.Api.Modules.Identity.Entities;
-using Fookbase.Api.Modules.Users.Domain.Enums;
-using Fookbase.Api.Modules.Users.Entities;
+using Fookbase.Api.Modules.Profile.Domain.Enums;
+using Fookbase.Api.Modules.Profile.Entities;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
 

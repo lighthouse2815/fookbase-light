@@ -1,4 +1,4 @@
-using Fookbase.Api.Modules.Users.Domain.Enums;
+using Fookbase.Api.Modules.Profile.Domain.Enums;
 using Fookbase.Api.Shared.Common;
 
 namespace Fookbase.Api.Modules.Identity.Common;

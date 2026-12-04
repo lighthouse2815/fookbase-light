@@ -2,7 +2,7 @@ using Fookbase.Api.Modules.Groups.Domain.Enums;
 using Fookbase.Api.Modules.Groups.Entities;
 using Fookbase.Api.Modules.Posts.Domain.Enums;
 using Fookbase.Api.Modules.Posts.Entities;
-using Fookbase.Api.Modules.Users.Entities;
+using Fookbase.Api.Modules.Profile.Entities;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
 

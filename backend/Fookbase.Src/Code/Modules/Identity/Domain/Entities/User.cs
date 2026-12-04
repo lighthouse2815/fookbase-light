@@ -1,5 +1,5 @@
 using Fookbase.Api.Modules.Admin.Entities;
-using Fookbase.Api.Modules.Users.Entities;
+using Fookbase.Api.Modules.Profile.Entities;
 using Microsoft.AspNetCore.Identity;
 
 namespace Fookbase.Api.Modules.Identity.Entities;

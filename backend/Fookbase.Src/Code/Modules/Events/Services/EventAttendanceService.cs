@@ -6,7 +6,7 @@ using Fookbase.Api.Modules.Events.Mappers;
 using Fookbase.Api.Modules.Events.Repositories;
 using Fookbase.Api.Modules.Notifications.Domain.Enums;
 using Fookbase.Api.Modules.Notifications.Services;
-using Fookbase.Api.Modules.Users.Common;
+using Fookbase.Api.Modules.Profile.Common;
 using Fookbase.Api.Shared.Common;
 using Microsoft.EntityFrameworkCore;
 using static Fookbase.Api.Modules.Events.Common.EventErrors;

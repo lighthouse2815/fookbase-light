@@ -1,7 +1,7 @@
 using Fookbase.Api.Modules.Notifications.Mappers;
 using Fookbase.Api.Modules.Notifications.Repositories;
 using Fookbase.Api.Modules.Notifications.Domain.Enums;
-using Fookbase.Api.Modules.Users.Common;
+using Fookbase.Api.Modules.Profile.Common;
 using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Notifications.Common;
 using Fookbase.Api.Modules.Notifications.DTOs.Responses;

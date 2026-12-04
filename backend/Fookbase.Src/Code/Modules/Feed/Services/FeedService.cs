@@ -15,11 +15,11 @@ using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Posts.Services;
 using Fookbase.Api.Modules.Reels.DTOs.Responses;
 using Fookbase.Api.Modules.Reels.Repositories;
-using Fookbase.Api.Modules.Users.Repositories;
+using Fookbase.Api.Modules.Profile.Repositories;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
-using PublicProfileHandle = Fookbase.Api.Modules.Users.Common.PublicProfileHandle;
-using UserProfileRoutes = Fookbase.Api.Modules.Users.Common.UserProfileRoutes;
+using PublicProfileHandle = Fookbase.Api.Modules.Profile.Common.PublicProfileHandle;
+using UserProfileRoutes = Fookbase.Api.Modules.Profile.Common.UserProfileRoutes;
 
 namespace Fookbase.Api.Modules.Feed.Services;
 

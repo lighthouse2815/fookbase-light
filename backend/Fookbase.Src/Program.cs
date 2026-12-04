@@ -82,10 +82,10 @@ using Fookbase.Api.Modules.Stories.Config;
 using Fookbase.Api.Modules.Stories.Entities;
 using Fookbase.Api.Modules.Stories.Repositories;
 using Fookbase.Api.Modules.Stories.Services;
-using Fookbase.Api.Modules.Users.Common;
-using Fookbase.Api.Modules.Users.Entities;
-using Fookbase.Api.Modules.Users.Repositories;
-using Fookbase.Api.Modules.Users.Services;
+using Fookbase.Api.Modules.Profile.Common;
+using Fookbase.Api.Modules.Profile.Entities;
+using Fookbase.Api.Modules.Profile.Repositories;
+using Fookbase.Api.Modules.Profile.Services;
 using Fookbase.Api.Modules.Games.Hubs;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authentication;
@@ -257,7 +257,7 @@ var smsOptions = builder.Configuration.GetSection(IdentityModuleConstants.Config
     .Get<SmsOptions>() ?? new SmsOptions();
 Program.AddIdentityServices(builder.Services, jwtOptions, emailOptions, googleAuthenticationOptions, smsOptions);
 
-// Users
+// Profile
 builder.Services.AddScoped<FookbaseDbContextProvider>();
 builder.Services.AddScoped<IDbContextProvider<FookbaseDbContext>>(provider =>
     provider.GetRequiredService<FookbaseDbContextProvider>());

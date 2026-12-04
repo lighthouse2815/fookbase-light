@@ -3,7 +3,7 @@ using Fookbase.Api.Modules.Posts.Mappers;
 using Fookbase.Api.Modules.Friends.Services;
 using Fookbase.Api.Modules.Groups.Services;
 using Fookbase.Api.Modules.Pages.Services;
-using Fookbase.Api.Modules.Users.Services;
+using Fookbase.Api.Modules.Profile.Services;
 using Fookbase.Api.Modules.Posts.DTOs.Responses;
 using Fookbase.Api.Shared.Common;
 

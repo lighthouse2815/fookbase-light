@@ -1,4 +1,4 @@
-using Fookbase.Api.Modules.Users.Entities;
+using Fookbase.Api.Modules.Profile.Entities;
 using Fookbase.Api.Modules.Friends.Common;
 using Fookbase.Api.Modules.Friends.Config;
 using Fookbase.Api.Modules.Friends.Domain.Enums;

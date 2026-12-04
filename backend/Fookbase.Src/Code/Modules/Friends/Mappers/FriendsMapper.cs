@@ -4,7 +4,7 @@ using Fookbase.Api.Modules.Friends.Entities;
 using Fookbase.Api.Modules.Friends.Repositories;
 using Fookbase.Api.Modules.Notifications.Domain.Enums;
 using Fookbase.Api.Modules.Notifications.Entities;
-using Fookbase.Api.Modules.Users.Common;
+using Fookbase.Api.Modules.Profile.Common;
 using Riok.Mapperly.Abstractions;
 
 namespace Fookbase.Api.Modules.Friends.Mappers;

@@ -3,8 +3,8 @@ using Fookbase.Api.Modules.Posts.DTOs.Responses;
 using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Posts.Mappers;
 using Fookbase.Api.Modules.Posts.Repositories;
-using Fookbase.Api.Modules.Users.Common;
-using Fookbase.Api.Modules.Users.Repositories;
+using Fookbase.Api.Modules.Profile.Common;
+using Fookbase.Api.Modules.Profile.Repositories;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Posts.Services;

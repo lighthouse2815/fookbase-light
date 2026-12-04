@@ -3,7 +3,7 @@ using Fookbase.Api.Modules.Events.DTOs.Responses;
 using Fookbase.Api.Modules.Events.Entities;
 using Fookbase.Api.Modules.Events.Mappers;
 using Fookbase.Api.Modules.Events.Repositories;
-using Fookbase.Api.Modules.Users.Common;
+using Fookbase.Api.Modules.Profile.Common;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Events.Services;

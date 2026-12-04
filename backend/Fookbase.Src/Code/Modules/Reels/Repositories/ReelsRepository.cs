@@ -5,7 +5,7 @@ using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Reels.Entities;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
-using PublicProfileHandle = Fookbase.Api.Modules.Users.Common.PublicProfileHandle;
+using PublicProfileHandle = Fookbase.Api.Modules.Profile.Common.PublicProfileHandle;
 
 namespace Fookbase.Api.Modules.Reels.Repositories;
 

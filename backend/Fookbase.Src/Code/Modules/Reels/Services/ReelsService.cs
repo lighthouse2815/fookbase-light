@@ -15,10 +15,10 @@ using Fookbase.Api.Modules.Posts.Repositories;
 using Fookbase.Api.Modules.Posts.Services;
 using Fookbase.Api.Modules.Reels.DTOs.Responses;
 using Fookbase.Api.Modules.Reels.Entities;
-using Fookbase.Api.Modules.Users.Repositories;
+using Fookbase.Api.Modules.Profile.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories;
-using UserProfileRoutes = Fookbase.Api.Modules.Users.Common.UserProfileRoutes;
+using UserProfileRoutes = Fookbase.Api.Modules.Profile.Common.UserProfileRoutes;
 
 namespace Fookbase.Api.Modules.Reels.Services;
 
