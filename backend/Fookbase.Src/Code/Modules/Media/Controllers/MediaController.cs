@@ -27,10 +27,12 @@ public sealed class MediaController(MediaService service, MediaReadService media
 
     [HttpPost("{mediaId:guid}/complete")]
     public async Task<IActionResult> CompleteAsync(
-        Guid mediaId, CancellationToken cancellationToken)
+        Guid mediaId,
+        [FromHeader(Name = "X-Media-Upload-Token")] string? completionToken,
+        CancellationToken cancellationToken)
     {
         if (!TryGetActorUserId(User, out var ownerUserId)) return Unauthorized();
-        var result = await service.CompleteAsync(ownerUserId, mediaId, cancellationToken);
+        var result = await service.CompleteAsync(ownerUserId, mediaId, completionToken, cancellationToken);
         return result.Succeeded ? Ok(result.Value) : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
     }
 

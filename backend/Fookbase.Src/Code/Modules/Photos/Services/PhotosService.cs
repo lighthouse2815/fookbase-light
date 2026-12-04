@@ -111,7 +111,7 @@ public sealed class PhotosService(
         if (album.AlbumType != PhotoAlbumType.CUSTOM) return Bad<AlbumMediaResponse>("system_album_restricted", "Photos cannot be added directly to a system album.", ApplicationErrorType.CONFLICT);
         var asset = await repository.FindAssetAsync(mediaId, ct);
         if (asset is null || asset.OwnerUserId != actorId) return Bad<AlbumMediaResponse>("media_not_owned", "Only your image can be added to an album.", ApplicationErrorType.FORBIDDEN);
-        if (asset.MediaType != MediaType.IMAGE || asset.Status != MediaStatus.READY || asset.DeletedAtUtc is not null) return Bad<AlbumMediaResponse>("invalid_media", "Only ready images can be added to an album.", ApplicationErrorType.CONFLICT);
+        if (asset.MediaType != MediaType.IMAGE || asset.DeletedAtUtc is not null) return Bad<AlbumMediaResponse>("invalid_media", "Only ready images can be added to an album.", ApplicationErrorType.CONFLICT);
         if (await repository.HasAlbumMediaAsync(albumId, mediaId, ct)) return Bad<AlbumMediaResponse>("album_media_exists", "This image is already in the album.", ApplicationErrorType.CONFLICT);
         var anotherCustom = await repository.HasCustomAlbumMediaAsync(mediaId, ct);
         if (anotherCustom) return Bad<AlbumMediaResponse>("custom_album_membership_exists", "An image can belong to only one custom album.", ApplicationErrorType.CONFLICT);
@@ -150,7 +150,7 @@ public sealed class PhotosService(
     {
         if (type == PhotoAlbumType.CUSTOM) throw new ArgumentException("System album type is required.", nameof(type));
         var asset = await repository.FindAssetAsync(mediaId, ct);
-        if (asset is null || asset.OwnerUserId != ownerId || asset.MediaType != MediaType.IMAGE || asset.Status != MediaStatus.READY || asset.DeletedAtUtc is not null) return;
+        if (asset is null || asset.OwnerUserId != ownerId || asset.MediaType != MediaType.IMAGE || asset.DeletedAtUtc is not null) return;
         var album = await GetOrCreateSystemAlbumAsync(ownerId, type, ct);
         if (await repository.HasAlbumMediaAsync(album.Id, mediaId, ct)) return;
         var max = await repository.FindLastAlbumSortOrderAsync(album.Id, ct) ?? -1;

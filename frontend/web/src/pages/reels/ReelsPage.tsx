@@ -214,7 +214,7 @@ function ReelCard({ reel, currentUserProfile, active, shouldPreload, volume, isM
     comments.forEach((comment) => { if (comment.author) authors[comment.author.userId] = comment.author })
     return authors
   }, [comments])
-  const currentUserName = currentUserProfile?.displayName ?? commentAuthors[currentUserId]?.displayName ?? session?.user.username ?? t('user')
+  const currentUserName = currentUserProfile?.displayName ?? commentAuthors[currentUserId]?.displayName ?? t('user')
   const composerProfile = currentUserProfile ?? commentAuthors[currentUserId]
   const replyTargetName = replyTarget ? commentAuthors[replyTarget.authorUserId]?.displayName ?? t('user') : undefined
 
@@ -316,7 +316,7 @@ function ReelCard({ reel, currentUserProfile, active, shouldPreload, volume, isM
     const draftVersion = draftVersionRef.current
     const replyVersion = replyVersionRef.current
     const created = await discussion.createComment(commentText, {
-      userId: currentUserId, username: session?.user.username ?? currentUserId,
+      userId: currentUserId, username: '',
       displayName: currentUserName, avatarUrl: composerProfile?.avatarUrl ?? null,
     }, replyTarget?.parentCommentId ?? replyTarget?.id)
     if (!created) return

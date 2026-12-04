@@ -5,7 +5,6 @@ using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Reels.Entities;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
-using PublicProfileHandle = Fookbase.Api.Modules.Profile.Common.PublicProfileHandle;
 
 namespace Fookbase.Api.Modules.Reels.Repositories;
 
@@ -85,8 +84,8 @@ public sealed class ReelsRepository(FookbaseDbContextProvider dbContextProvider)
         CancellationToken cancellationToken) =>
         dbContext.UserProfiles.AsNoTracking()
             .Where(profile => mentionedUserIds.Contains(profile.UserId))
-            .Select(profile => new { profile.UserId, profile.User.UserName })
-            .ToDictionaryAsync(profile => profile.UserId, profile => PublicProfileHandle.From(profile.UserName), cancellationToken);
+            .Select(profile => new { profile.UserId, profile.DisplayName })
+            .ToDictionaryAsync(profile => profile.UserId, profile => profile.DisplayName, cancellationToken);
 
     internal Task<Guid?> LoadReadyVideoMediaIdAsync(Guid reelId, CancellationToken cancellationToken) =>
         dbContext.PostMedia.AsNoTracking()
@@ -121,10 +120,9 @@ public sealed class ReelsRepository(FookbaseDbContextProvider dbContextProvider)
 
     private static IQueryable<MediaAsset> ReadyVideos(IQueryable<MediaAsset> assets) =>
         assets.Where(asset =>
-            asset.MediaType == MediaType.VIDEO && asset.Status == MediaStatus.READY &&
-            asset.DeletedAtUtc == null && asset.ProcessedObjectKey != null &&
-            asset.PosterObjectKey != null && asset.DurationMs != null &&
-            asset.Width != null && asset.Height != null);
+            asset.MediaType == MediaType.VIDEO && asset.DeletedAtUtc == null &&
+            asset.PosterUrl != null &&
+            asset.DurationMs != null && asset.Width != null && asset.Height != null);
 
     internal IQueryable<Post> ApplyReadyMedia(IQueryable<Post> posts)
     {

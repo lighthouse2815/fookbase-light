@@ -121,10 +121,14 @@ public sealed record ErrorCode(string Code, string Message, ApplicationErrorType
         nameof(PROFILE_NOT_FOUND),
         "Không tìm thấy hồ sơ người dùng.",
         ApplicationErrorType.NOT_FOUND);
-    public static readonly ErrorCode INVALID_PROFILE_SEARCH_PAGINATION = new(
-        nameof(INVALID_PROFILE_SEARCH_PAGINATION),
-        "Số hồ sơ bỏ qua phải từ 0 trở lên và số hồ sơ mỗi trang phải từ 1 đến 50.",
-        ApplicationErrorType.VALIDATION);
+    public static readonly ErrorCode PROFILE_BLOCKED = new(
+        nameof(PROFILE_BLOCKED),
+        "Bạn không thể xem hồ sơ này do có chặn giữa hai tài khoản.",
+        ApplicationErrorType.FORBIDDEN);
+    public static readonly ErrorCode PROFILE_INACTIVE = new(
+        nameof(PROFILE_INACTIVE),
+        "Tài khoản này đã bị vô hiệu hóa.",
+        ApplicationErrorType.FORBIDDEN);
     public static readonly ErrorCode PROFILE_BIRTH_DATE_IN_FUTURE = new(
         nameof(PROFILE_BIRTH_DATE_IN_FUTURE),
         "Ngày sinh không được nằm trong tương lai.",

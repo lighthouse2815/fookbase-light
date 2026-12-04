@@ -19,7 +19,7 @@ using Fookbase.Api.Modules.Profile.Repositories;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using PublicProfileHandle = Fookbase.Api.Modules.Profile.Common.PublicProfileHandle;
-using UserProfileRoutes = Fookbase.Api.Modules.Profile.Common.UserProfileRoutes;
+using ProfileImageUrls = Fookbase.Api.Modules.Profile.Common.ProfileImageUrls;
 
 namespace Fookbase.Api.Modules.Feed.Services;
 
@@ -388,8 +388,7 @@ public sealed class FeedService(
             })
             .Distinct()
             .ToArray();
-        var authors = await authorProfiles.LoadAuthorIdentitiesAsync(authorIds, cancellationToken);
-        var profiles = authors.Where(author => author.Value.HasProfile).ToDictionary();
+        var profiles = await authorProfiles.LoadAuthorIdentitiesAsync(authorIds, cancellationToken);
         var groupIds = candidates.SelectMany(candidate =>
             (candidate.Post.ContainerType == PostContainerType.GROUP
                 ? new[] { candidate.Post.ContainerId }
@@ -431,11 +430,10 @@ public sealed class FeedService(
             }
             else
             {
-                var username = profile?.Username ?? string.Empty;
-                var displayName = PublicProfileHandle.From(profile?.DisplayName ?? string.Empty);
-                displayAuthor = new("user", post.AuthorUserId, username,
-                    string.IsNullOrWhiteSpace(displayName) ? (string.IsNullOrWhiteSpace(username) ? "Người dùng" : username) : displayName,
-                    UserProfileRoutes.AvatarUrl(post.AuthorUserId));
+                var displayName = PublicProfileHandle.From(profile?.DisplayName);
+                displayAuthor = new("user", post.AuthorUserId, string.Empty,
+                    string.IsNullOrWhiteSpace(displayName) ? "Người dùng" : displayName,
+                    profile?.AvatarUrl ?? ProfileImageUrls.DefaultAvatar());
                 if (post.ContainerType == PostContainerType.GROUP)
                 {
                     var group = groups.GetValueOrDefault(post.ContainerId);
@@ -444,7 +442,7 @@ public sealed class FeedService(
                 }
                 else
                 {
-                    container = new(post.ContainerId, displayAuthor.Name, username, summary.Privacy);
+                    container = new(post.ContainerId, displayAuthor.Name, null, summary.Privacy);
                 }
             }
 
@@ -452,9 +450,11 @@ public sealed class FeedService(
             ReelVideoResponse? video = null;
             if (post.PostType == PostType.REEL)
             {
-                var asset = assets.FirstOrDefault(asset => asset.MediaType == MediaType.VIDEO &&
-                    asset.ProcessedObjectKey != null && asset.PosterObjectKey != null &&
-                    asset.DurationMs != null && asset.Width != null && asset.Height != null);
+                var asset = assets.FirstOrDefault(asset => asset is
+                {
+                    MediaType: MediaType.VIDEO, PosterUrl: not null,
+                    DurationMs: not null, Width: not null, Height: not null
+                });
                 if (asset is null) continue;
                 video = new(asset.Id, asset.DurationMs!.Value, asset.Width!.Value, asset.Height!.Value,
                     "video/mp4", $"/api/reels/{post.Id}/video/access", $"/api/reels/{post.Id}/poster/access");
@@ -471,28 +471,25 @@ public sealed class FeedService(
             if (candidate.Share is { } share)
             {
                 var actorProfile = profiles.GetValueOrDefault(share.SharingUserId);
-                var actorUsername = actorProfile?.Username ?? string.Empty;
-                var actorDisplayName = PublicProfileHandle.From(actorProfile?.DisplayName ?? string.Empty);
+                var actorDisplayName = PublicProfileHandle.From(actorProfile?.DisplayName);
                 var actor = new FeedAuthorResponse(
                     share.SharingUserId,
-                    actorUsername,
-                    string.IsNullOrWhiteSpace(actorDisplayName)
-                        ? (string.IsNullOrWhiteSpace(actorUsername) ? "Người dùng" : actorUsername)
-                        : actorDisplayName,
-                    UserProfileRoutes.AvatarUrl(share.SharingUserId));
+                    string.Empty,
+                    string.IsNullOrWhiteSpace(actorDisplayName) ? "Người dùng" : actorDisplayName,
+                    actorProfile?.AvatarUrl ?? ProfileImageUrls.DefaultAvatar());
                 switch (share.DestinationType)
                 {
                     case PostShareDestinationType.PROFILE:
                         displayAuthor = new PostDisplayIdentityResponse(
-                            "user", share.SharingUserId, actor.Username, actor.DisplayName, actor.AvatarUrl);
-                        container = new(share.DestinationId, actor.DisplayName, actor.Username, "public");
+                            "user", share.SharingUserId, string.Empty, actor.DisplayName, actor.AvatarUrl);
+                        container = new(share.DestinationId, actor.DisplayName, null, "public");
                         author = actor;
                         break;
                     case PostShareDestinationType.GROUP:
                         var group = groups.GetValueOrDefault(share.DestinationId);
                         if (group is null) continue;
                         displayAuthor = new PostDisplayIdentityResponse(
-                            "user", share.SharingUserId, actor.Username, actor.DisplayName, actor.AvatarUrl);
+                            "user", share.SharingUserId, string.Empty, actor.DisplayName, actor.AvatarUrl);
                         container = new(group.Id, group.Name, null, group.Privacy.ToString().ToLowerInvariant());
                         author = actor;
                         break;
@@ -515,13 +512,11 @@ public sealed class FeedService(
                     actor,
                     summary.DisplayAuthor ?? new PostDisplayIdentityResponse(
                             "user", post.AuthorUserId,
-                            profile?.Username ?? string.Empty,
-                            PublicProfileHandle.From(profile?.DisplayName ?? string.Empty) is { Length: > 0 } originalDisplayName
+                            string.Empty,
+                            PublicProfileHandle.From(profile?.DisplayName) is { Length: > 0 } originalDisplayName
                                 ? originalDisplayName
-                                : profile?.Username is { Length: > 0 } originalUsername
-                                    ? originalUsername
-                                    : "Người dùng",
-                            UserProfileRoutes.AvatarUrl(post.AuthorUserId)),
+                                : "Người dùng",
+                            profile?.AvatarUrl ?? ProfileImageUrls.DefaultAvatar()),
                     summary);
                 itemId = share.Id;
                 content = share.Caption ?? string.Empty;

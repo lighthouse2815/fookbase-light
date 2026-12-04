@@ -2,9 +2,8 @@ namespace Fookbase.Api.Modules.Media.Domain.Enums;
 
 public enum MediaStatus
 {
-    PENDING_UPLOAD,
-    READY,
-    FAILED,
-    DELETED,
-    PROCESSING
+    READY = 1,
+    FAILED = 2,
+    DELETED = 3,
+    PROCESSING = 4
 }

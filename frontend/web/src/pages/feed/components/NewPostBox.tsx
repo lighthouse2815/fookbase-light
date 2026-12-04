@@ -73,7 +73,7 @@ function PostComposer({ onPost, identityName, postingLabel, draftKey }: NewPostB
   const contentId = useId()
   const statusId = useId()
   const errorId = useId()
-  const fallbackDisplayName = session!.user.username.includes('@') ? 'bạn' : session!.user.username
+  const fallbackDisplayName = 'bạn'
   const fileInputRef = useRef<HTMLInputElement>(null)
   const submitRef = useRef(false)
   const [isExpanded, setIsExpanded] = useState(Boolean(restoredDraft))

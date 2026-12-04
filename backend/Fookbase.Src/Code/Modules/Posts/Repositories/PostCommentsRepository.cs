@@ -1,5 +1,4 @@
 using Fookbase.Api.Modules.Posts.Entities;
-using Fookbase.Api.Modules.Profile.Common;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
 
@@ -23,16 +22,6 @@ public sealed class PostCommentsRepository(FookbaseDbContextProvider dbContextPr
     internal IQueryable<Comment> QueryActivePostComments(Guid postId) =>
         dbContext.Comments.AsNoTracking()
             .Where(comment => comment.PostId == postId && comment.DeletedAtUtc == null);
-
-    internal async Task<Dictionary<Guid, string>> LoadFallbackCommentAuthorHandlesAsync(
-        Guid[] missingAuthorIds,
-        CancellationToken cancellationToken) =>
-        await dbContext.Users.AsNoTracking()
-            .Where(user => missingAuthorIds.Contains(user.Id))
-            .ToDictionaryAsync(
-                user => user.Id,
-                user => PublicProfileHandle.From(user.UserName ?? "Người dùng"),
-                cancellationToken);
 
     internal IQueryable<CommentMention> QueryCommentMentions(Guid[] commentIds) =>
         dbContext.CommentMentions.AsNoTracking()

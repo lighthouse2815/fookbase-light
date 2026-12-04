@@ -46,7 +46,7 @@ export default function FeedReelCard({ item }: { item: FeedItem }) {
         </div>
         <div className="min-w-0 flex-1">
           <Link to={`/profile/${item.displayAuthor.id}`} className="block truncate text-sm font-semibold text-text no-underline hover:underline">{item.displayAuthor.name}</Link>
-          <p className="text-xs text-text-muted">@{item.displayAuthor.username} · <time dateTime={item.createdAtUtc}>{new Intl.DateTimeFormat(language === 'vi' ? 'vi-VN' : 'en-US', { dateStyle: 'medium' }).format(new Date(item.createdAtUtc))}</time></p>
+          <p className="text-xs text-text-muted"><time dateTime={item.createdAtUtc}>{new Intl.DateTimeFormat(language === 'vi' ? 'vi-VN' : 'en-US', { dateStyle: 'medium' }).format(new Date(item.createdAtUtc))}</time></p>
         </div>
         <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">{item.isSuggested ? t('suggestedReel') : 'Reel'}</span>
       </div>

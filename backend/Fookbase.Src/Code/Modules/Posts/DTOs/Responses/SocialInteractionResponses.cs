@@ -4,7 +4,8 @@ public sealed record ContentMentionResponse(
     Guid UserId,
     string Username,
     int StartIndex,
-    int Length);
+    int Length,
+    string? DisplayName = null);
 
 public sealed record SavedPostsPageResponse(
     IReadOnlyList<PostResponse> Items,

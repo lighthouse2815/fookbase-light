@@ -12,7 +12,7 @@ export function notificationPath(n: AppNotification): string | null {
     case 'Comment': return n.parentEntityId ? `/posts/${n.parentEntityId}` : null;
     case 'Group': return `/groups/${n.entityId}`;
     case 'GroupInvite': case 'GroupJoinRequest': return n.parentEntityId ? `/groups/${n.parentEntityId}` : '/groups';
-    case 'FriendRequest': return '/friends';
+    case 'FriendRequest': return '/friends?view=requests';
     case 'UserFollow': return n.actorUserId ? `/profile/${n.actorUserId}` : null;
     case 'Page': return `/pages/${n.entityId}`;
     case 'Event': return `/events/${n.entityId}`;

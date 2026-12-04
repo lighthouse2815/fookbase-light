@@ -25,7 +25,6 @@ services:
       ForwardedHeaders__Enabled: ${ForwardedHeaders__Enabled:-false}
       ForwardedHeaders__KnownProxies__0: ${ForwardedHeaders__KnownProxies__0:-}
       ForwardedHeaders__ForwardLimit: ${ForwardedHeaders__ForwardLimit:-1}
-      Media__MaxConcurrentJobs: ${Media__MaxConcurrentJobs:-1}
       ConnectionStrings__FookbaseDatabase: Host=postgres;Port=5432;Database=${POSTGRES_DB:-fookbase_db};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
       ConnectionStrings__OutputCacheRedis: "${ConnectionStrings__OutputCacheRedis-redis:6379}"
       Jwt__Issuer: ${Jwt__Issuer:-Fookbase.Identity}
@@ -36,6 +35,8 @@ services:
       Cloudinary__CloudName: ${Cloudinary__CloudName:?Set Cloudinary__CloudName in .env}
       Cloudinary__ApiKey: ${Cloudinary__ApiKey:?Set Cloudinary__ApiKey in .env}
       Cloudinary__ApiSecret: ${Cloudinary__ApiSecret:?Set Cloudinary__ApiSecret in .env}
+      Cloudinary__VideoWebhookUrl: ${Cloudinary__VideoWebhookUrl:-}
+      Cloudinary__VideoWebhookSecret: ${Cloudinary__VideoWebhookSecret:-}
       GoogleAuthentication__Enabled: ${GoogleAuthentication__Enabled:-false}
       GoogleAuthentication__ClientId: ${GoogleAuthentication__ClientId:-}
       GoogleAuthentication__ClientSecret: ${GoogleAuthentication__ClientSecret:-}

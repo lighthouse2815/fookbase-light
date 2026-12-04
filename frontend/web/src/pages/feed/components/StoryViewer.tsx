@@ -511,7 +511,7 @@ export default function StoryViewer({
         </div>
         <div className="absolute inset-x-4 top-7 z-20 flex items-center gap-3">
           {active.author.avatarUrl ? <img src={resolveProfileImageUrl(active.author.avatarUrl)} className="h-9 w-9 rounded-full object-cover" alt="" /> : <span className="grid h-9 w-9 place-items-center rounded-full bg-primary text-xs font-bold">{active.author.displayName.slice(0, 2).toUpperCase()}</span>}
-          <div className="min-w-0"><p className="truncate text-sm font-semibold">{active.author.displayName} <span className="font-normal text-white/70">@{active.author.username}</span></p><p className="text-xs text-white/70">{new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(active.createdAtUtc))}</p></div>
+          <div className="min-w-0"><p className="truncate text-sm font-semibold">{active.author.displayName}</p><p className="text-xs text-white/70">{new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(active.createdAtUtc))}</p></div>
           <button type="button" data-dialog-initial-focus className="ml-auto grid h-9 w-9 place-items-center rounded-full border-0 bg-black/35 text-xl text-white" onClick={onClose} aria-label="Đóng Story">×</button>
         </div>
 
@@ -557,7 +557,7 @@ export default function StoryViewer({
         {isLoadingViewers && <p role="status" className="py-2 text-center text-sm text-white/70">Đang tải người xem…</p>}
         {viewerError && <div role="status" className="py-2 text-center text-sm text-white/70"><p>{viewerError}</p><button type="button" onClick={() => void loadViewers(viewerCursor ?? undefined)} className="mt-2 rounded-lg bg-white/10 px-3 py-2 focus-visible:outline-2 focus-visible:outline-white">Thử lại</button></div>}
         {viewers.length === 0 && !isLoadingViewers && !viewerError && <p className="py-4 text-center text-sm text-white/70">Chưa có lượt xem.</p>}
-        <div className="space-y-2">{viewers.map((viewer) => <div key={viewer.userId} className="flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-full bg-primary text-[10px] font-bold">{viewer.displayName.slice(0, 2).toUpperCase()}</span><span className="min-w-0 flex-1"><span className="block truncate text-sm">{viewer.displayName}</span><span className="block text-xs text-white/60">@{viewer.username}</span></span>{viewer.reactionType && <span>{reactionChoices.find(([type]) => type === viewer.reactionType)?.[1]}</span>}</div>)}</div>
+        <div className="space-y-2">{viewers.map((viewer) => <div key={viewer.userId} className="flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-full bg-primary text-[10px] font-bold">{viewer.displayName.slice(0, 2).toUpperCase()}</span><span className="min-w-0 flex-1"><span className="block truncate text-sm">{viewer.displayName}</span></span>{viewer.reactionType && <span>{reactionChoices.find(([type]) => type === viewer.reactionType)?.[1]}</span>}</div>)}</div>
         {viewerCursor && <button type="button" disabled={isLoadingViewers} onClick={() => void loadViewers(viewerCursor)} className="mt-3 w-full rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-xs text-white">Tải thêm</button>}
       </aside>}
     </div>

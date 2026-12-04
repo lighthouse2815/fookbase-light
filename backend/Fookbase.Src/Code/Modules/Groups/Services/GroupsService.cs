@@ -20,7 +20,6 @@ public sealed class GroupsService(
     GroupPostAccessService groupPostAccessService,
     MediaService mediaService,
     PostsService postsService,
-    PostMetadataService postMetadataService,
     TimeProvider timeProvider)
 {
     public const int DefaultPageSize = 20;
@@ -182,27 +181,13 @@ public sealed class GroupsService(
         await unitOfWork.SaveChangesAsync(cancellationToken);
         if (coverChanged)
         {
-            var post = await postsService.CreatePostInContainerCoreAsync(
+            await postsService.CreateImageUpdatePostAsync(
                 actorUserId,
                 Post.CoverUpdatedPostContent,
                 PostPrivacy.PUBLIC,
                 PostContainerType.GROUP,
                 group.Id,
-                [request.CoverMediaId!.Value],
-                cancellationToken,
-                addToTimelinePhotos: false);
-            if (!post.Succeeded)
-            {
-                await transaction.RollbackAsync(cancellationToken);
-                return ApplicationResult<GroupResponse>.Failure(new ApplicationError(
-                    "group_cover_post_failed",
-                    "Could not create the group cover update post.",
-                    ApplicationErrorType.CONFLICT));
-            }
-
-            await postMetadataService.SynchronizeAsync(
-                post.Value!.Id,
-                actorUserId,
+                request.CoverMediaId!.Value,
                 cancellationToken);
         }
         await transaction.CommitAsync(cancellationToken);

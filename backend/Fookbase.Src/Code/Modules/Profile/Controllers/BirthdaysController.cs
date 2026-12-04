@@ -9,12 +9,20 @@ namespace Fookbase.Api.Modules.Profile.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/birthdays")]
-public sealed class BirthdaysController(UserProfileService profileService) : ControllerBase
+public sealed class BirthdaysController(BirthdayService birthdayService) : ControllerBase
 {
+    [HttpGet]
+    public async Task<IResult> GetAllBirthdaysAsync(CancellationToken cancellationToken) =>
+        Results.Ok(
+            await birthdayService.GetUpcomingBirthdaysAsync(
+                User.GetUserId(),
+                days: null,
+                cancellationToken));
+
     [HttpGet("today")]
     public async Task<IResult> GetTodaysBirthdaysAsync(CancellationToken cancellationToken) =>
         Results.Ok(
-            await profileService.GetTodaysBirthdaysAsync(
+            await birthdayService.GetTodaysBirthdaysAsync(
                 User.GetUserId(),
                 cancellationToken));
 
@@ -24,7 +32,7 @@ public sealed class BirthdaysController(UserProfileService profileService) : Con
         [Range(1, 30, ErrorMessage = "Số ngày xem sinh nhật sắp tới phải từ {1} đến {2}.")]
         int days = 7) =>
         Results.Ok(
-            await profileService.GetUpcomingBirthdaysAsync(
+            await birthdayService.GetUpcomingBirthdaysAsync(
                 User.GetUserId(),
                 days,
                 cancellationToken));

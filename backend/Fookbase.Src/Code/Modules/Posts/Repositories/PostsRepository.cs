@@ -2,8 +2,6 @@ using Fookbase.Api.Modules.Events.Entities;
 using Fookbase.Api.Modules.Pages.Entities;
 using Fookbase.Api.Modules.Posts.Domain.Enums;
 using Fookbase.Api.Modules.Posts.Entities;
-using Fookbase.Api.Modules.Profile.Common;
-using Fookbase.Api.Modules.Profile.Entities;
 using Fookbase.Api.Shared.Caching;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories;
@@ -88,15 +86,11 @@ public sealed class PostsRepository(FookbaseDbContextProvider dbContextProvider)
         CancellationToken cancellationToken) =>
         await dbContext.UserProfiles.AsNoTracking()
             .Where(profile => mentionedUserIds.Contains(profile.UserId))
-            .Select(profile => new { profile.UserId, profile.User.UserName })
-            .ToDictionaryAsync(profile => profile.UserId, profile => PublicProfileHandle.From(profile.UserName), cancellationToken);
+            .Select(profile => new { profile.UserId, profile.DisplayName })
+            .ToDictionaryAsync(profile => profile.UserId, profile => profile.DisplayName, cancellationToken);
 
     internal IQueryable<Page> QueryPages(Guid[] pageIds) =>
         dbContext.Pages.AsNoTracking().Where(page => pageIds.Contains(page.Id) && page.DeletedAtUtc == null);
-
-    internal IQueryable<UserProfile> QueryAuthorProfiles(Guid[] userIds) =>
-        dbContext.UserProfiles.AsNoTracking()
-            .Where(profile => userIds.Contains(profile.UserId));
 
     internal IQueryable<Post> QueryPosts() =>
         dbContext.Posts.AsNoTracking();

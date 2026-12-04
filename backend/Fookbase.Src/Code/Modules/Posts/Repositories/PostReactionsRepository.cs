@@ -2,7 +2,6 @@ using Fookbase.Api.Modules.Friends.Domain.Enums;
 using Fookbase.Api.Modules.Friends.Entities;
 using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Posts.Services;
-using Fookbase.Api.Modules.Profile.Common;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
 
@@ -17,16 +16,9 @@ public sealed class PostReactionsRepository(FookbaseDbContextProvider dbContextP
     {
         return dbContext.PostReactions.AsNoTracking().Where(reaction => reaction.PostId == postId)
             .Where(reaction => !dbContext.BlockedUsers.AsNoTracking().Any(block =>
-                (block.BlockerUserId == viewer.UserId && block.BlockedAccountId == reaction.UserId) ||
-                (block.BlockedAccountId == viewer.UserId && block.BlockerUserId == reaction.UserId)));
+                (block.BlockerUserId == viewer.UserId && block.BlockedUserId == reaction.UserId) ||
+                (block.BlockedUserId == viewer.UserId && block.BlockerUserId == reaction.UserId)));
     }
-
-    internal async Task<Dictionary<Guid, string>> LoadUsernamesAsync(Guid[] userIds, CancellationToken cancellationToken) =>
-        await dbContext.Users.AsNoTracking()
-            .Where(user => userIds.Contains(user.Id))
-            .ToDictionaryAsync(user => user.Id,
-                user => user.UserName is { } userName ? PublicProfileHandle.From(userName) : user.Id.ToString(),
-                cancellationToken);
 
     internal IQueryable<FriendRequest> QueryPendingRequestRows(PostViewerContext viewer, Guid[] userIds) =>
         dbContext.FriendRequests.AsNoTracking()

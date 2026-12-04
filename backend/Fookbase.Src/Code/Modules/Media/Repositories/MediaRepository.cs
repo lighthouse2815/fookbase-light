@@ -10,51 +10,6 @@ public sealed class MediaRepository(FookbaseDbContextProvider dbContextProvider)
 {
     private readonly FookbaseDbContext dbContext = dbContextProvider.Context;
 
-    internal Task<List<ObjectDeletion>> LoadPendingDeletionsAsync(
-        DateTimeOffset now, int limit, CancellationToken cancellationToken) =>
-        dbContext.ObjectDeletions
-            .Where(job => job.ProcessedAtUtc == null && job.FailedAtUtc == null && job.NextAttemptAtUtc <= now)
-            .OrderBy(job => job.NextAttemptAtUtc).ThenBy(job => job.CreatedAtUtc)
-            .Take(limit).ToListAsync(cancellationToken);
-
-    internal Task<List<MediaAsset>> LoadExpiredUploadsAsync(
-        DateTimeOffset now, int limit, CancellationToken cancellationToken) =>
-        dbContext.MediaAssets
-            .Where(asset => asset.Status == MediaStatus.PENDING_UPLOAD &&
-                asset.UploadExpiresAtUtc != null && asset.UploadExpiresAtUtc <= now)
-            .OrderBy(asset => asset.UploadExpiresAtUtc)
-            .Take(limit).ToListAsync(cancellationToken);
-
-    internal void AddObjectDeletion(ObjectDeletion item) =>
-        dbContext.ObjectDeletions.Add(item);
-
-    internal Task<Guid?> FindClaimableVideoJobIdAsync(
-        DateTimeOffset now, DateTimeOffset staleBefore, CancellationToken cancellationToken) =>
-        QueryClaimableVideoJobs(now, staleBefore).AsNoTracking()
-            .OrderBy(job => job.NextAttemptAtUtc)
-            .ThenBy(job => job.CreatedAtUtc)
-            .Select(job => (Guid?)job.Id)
-            .FirstOrDefaultAsync(cancellationToken);
-
-    internal Task<int> TryClaimVideoJobAsync(
-        Guid jobId, DateTimeOffset now, DateTimeOffset staleBefore, CancellationToken cancellationToken) =>
-        QueryClaimableVideoJobs(now, staleBefore)
-            .Where(job => job.Id == jobId)
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(job => job.Status, MediaProcessingJobStatus.PROCESSING)
-                .SetProperty(job => job.AttemptCount, job => job.AttemptCount + 1)
-                .SetProperty(job => job.StartedAtUtc, now)
-                .SetProperty(job => job.LastError, (string?)null), cancellationToken);
-
-    internal Task<MediaProcessingJob> GetVideoJobForUpdateAsync(Guid jobId, CancellationToken cancellationToken) =>
-        dbContext.MediaProcessingJobs.SingleAsync(job => job.Id == jobId, cancellationToken);
-
-    private IQueryable<MediaProcessingJob> QueryClaimableVideoJobs(DateTimeOffset now, DateTimeOffset staleBefore) =>
-        dbContext.MediaProcessingJobs.Where(job =>
-            (job.Status == MediaProcessingJobStatus.PENDING && job.NextAttemptAtUtc <= now) ||
-            (job.Status == MediaProcessingJobStatus.PROCESSING &&
-             job.StartedAtUtc != null && job.StartedAtUtc < staleBefore));
-
     internal Task<MediaAsset?> FindAssetForUpdateAsync(Guid mediaId, CancellationToken cancellationToken) =>
         FindAsync(
             item => item.Id == mediaId, includeDetails: false, cancellationToken: cancellationToken);
@@ -64,13 +19,21 @@ public sealed class MediaRepository(FookbaseDbContextProvider dbContextProvider)
             item => item.Id == mediaId,
             cancellationToken);
 
+    internal static IQueryable<MediaAsset> ReadyAssets(IQueryable<MediaAsset> assets) =>
+        assets.Where(asset => asset.DeletedAtUtc == null &&
+            (asset.MediaType == MediaType.IMAGE || asset.DurationMs != null));
+
     internal Task LockAssetAsync(Guid mediaId, CancellationToken cancellationToken) =>
         dbContext.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT 1 FROM \"MediaAssets\" WHERE \"Id\" = {mediaId} FOR UPDATE", cancellationToken);
 
+    internal Task LockUploadAsync(Guid mediaId, CancellationToken cancellationToken) =>
+        dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({$"media-upload:{mediaId:N}"}, 0))", cancellationToken);
+
     internal Task<MediaAsset?> FindReadyImageAsync(Guid mediaId, CancellationToken cancellationToken) =>
         dbContext.MediaAssets.AsNoTracking().SingleOrDefaultAsync(asset => asset.Id == mediaId &&
-            asset.MediaType == MediaType.IMAGE && asset.Status == MediaStatus.READY && asset.DeletedAtUtc == null,
+            asset.MediaType == MediaType.IMAGE && asset.DeletedAtUtc == null,
             cancellationToken);
 
     internal async Task<bool> HasAdMediaReferenceAsync(Guid mediaId, CancellationToken cancellationToken) =>
@@ -115,7 +78,4 @@ public sealed class MediaRepository(FookbaseDbContextProvider dbContextProvider)
     internal Task<bool> HasAlbumReferenceAsync(Guid mediaId, CancellationToken cancellationToken) =>
         dbContext.AlbumMedia.AsNoTracking()
             .AnyAsync(reference => reference.MediaId == mediaId, cancellationToken);
-
-    internal void AddMediaProcessingJob(MediaProcessingJob item) =>
-        dbContext.MediaProcessingJobs.Add(item);
 }

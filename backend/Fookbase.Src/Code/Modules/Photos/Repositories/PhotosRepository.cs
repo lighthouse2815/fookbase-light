@@ -13,8 +13,8 @@ public sealed class PhotosRepository(FookbaseDbContextProvider dbContextProvider
 
     internal Task<bool> IsBlockedAsync(Guid firstId, Guid secondId, CancellationToken ct) =>
         dbContext.BlockedUsers.AsNoTracking().AnyAsync(item =>
-            (item.BlockerUserId == firstId && item.BlockedAccountId == secondId) ||
-            (item.BlockerUserId == secondId && item.BlockedAccountId == firstId), ct);
+            (item.BlockerUserId == firstId && item.BlockedUserId == secondId) ||
+            (item.BlockerUserId == secondId && item.BlockedUserId == firstId), ct);
 
     internal Task<bool> AreFriendsAsync(Guid firstId, Guid secondId, CancellationToken ct) =>
         dbContext.Friendships.AsNoTracking().AnyAsync(item =>

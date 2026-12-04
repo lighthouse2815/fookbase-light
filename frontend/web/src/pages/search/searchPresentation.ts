@@ -1,5 +1,4 @@
 import type { GlobalSearchResponse, SearchSuggestions, SearchType } from '../../api/search'
-import { publicProfileHandle } from '../../shared/publicProfileHandle.ts'
 
 type DestinationType = Exclude<SearchType, 'all'>
 export function getSearchDestination(type: DestinationType, identifier: string) {
@@ -25,8 +24,7 @@ export function flattenSearchSuggestions(data: SearchSuggestions): SearchSuggest
     if (!seen.has(row.key)) { seen.add(row.key); rows.push(row) }
   }
   for (const person of data.people) {
-    const handle = publicProfileHandle(person.username)
-    add({ key: `people:${person.userId}`, label: person.displayName, secondary: handle ? `@${handle}` : 'Trang cá nhân', avatarUrl: person.avatarUrl, destination: getSearchDestination('people', person.userId), category: 'Mọi người' })
+    add({ key: `people:${person.userId}`, label: person.displayName, secondary: 'Trang cá nhân', avatarUrl: person.avatarUrl, destination: getSearchDestination('people', person.userId), category: 'Mọi người' })
   }
   for (const group of data.groups) add({ key: `groups:${group.groupId}`, label: group.name, secondary: `${group.memberCount} thành viên`, avatarUrl: group.coverUrl, destination: getSearchDestination('groups', group.groupId), category: 'Nhóm' })
   for (const page of data.pages) add({ key: `pages:${page.pageId}`, label: page.name, secondary: `@${page.username}`, avatarUrl: page.avatarUrl, destination: getSearchDestination('pages', page.username), category: 'Trang' })

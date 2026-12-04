@@ -1,8 +1,7 @@
-using Fookbase.Api.Modules.Media.Domain.Enums;
 using Fookbase.Api.Modules.Media.Entities;
+using Fookbase.Api.Modules.Media.Repositories;
 using Fookbase.Api.Modules.Posts.Domain.Enums;
 using Fookbase.Api.Modules.Stories.Entities;
-using Fookbase.Api.Modules.Profile.Entities;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
 
@@ -54,12 +53,8 @@ public sealed class StoriesRepository(FookbaseDbContextProvider dbContextProvide
                 story.ExpiresAtUtc <= now);
 
     internal async Task<Dictionary<Guid, MediaAsset>> LoadMediaAsync(Guid[] mediaIds, CancellationToken cancellationToken) =>
-        await dbContext.MediaAssets.AsNoTracking()
-            .Where(asset => mediaIds.Contains(asset.Id) && asset.Status == MediaStatus.READY &&
-                            asset.DeletedAtUtc == null)
+        await MediaRepository.ReadyAssets(dbContext.MediaAssets.AsNoTracking())
+            .Where(asset => mediaIds.Contains(asset.Id))
             .ToDictionaryAsync(asset => asset.Id, cancellationToken);
 
-    internal IQueryable<UserProfile> QueryUserProfiles(IReadOnlyCollection<Guid> userIds) =>
-        dbContext.UserProfiles.AsNoTracking()
-            .Where(profile => userIds.Contains(profile.UserId));
 }

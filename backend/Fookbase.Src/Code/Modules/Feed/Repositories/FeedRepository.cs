@@ -1,6 +1,6 @@
 using Fookbase.Api.Modules.Groups.Entities;
-using Fookbase.Api.Modules.Media.Domain.Enums;
 using Fookbase.Api.Modules.Media.Entities;
+using Fookbase.Api.Modules.Media.Repositories;
 using Fookbase.Api.Modules.Pages.Entities;
 using Fookbase.Api.Modules.Posts.Domain.Enums;
 using Fookbase.Api.Modules.Posts.Entities;
@@ -209,8 +209,8 @@ public sealed class FeedRepository(FookbaseDbContextProvider dbContextProvider)
         Guid[] postIds, CancellationToken cancellationToken) =>
         (
             from attachment in dbContext.PostMedia.AsNoTracking()
-            join asset in dbContext.MediaAssets.AsNoTracking() on attachment.MediaId equals asset.Id
-            where postIds.Contains(attachment.PostId) && asset.Status == MediaStatus.READY && asset.DeletedAtUtc == null
+            join asset in MediaRepository.ReadyAssets(dbContext.MediaAssets.AsNoTracking()) on attachment.MediaId equals asset.Id
+            where postIds.Contains(attachment.PostId)
             orderby attachment.PostId, attachment.SortOrder
             select new MediaRow(attachment.PostId, asset))
             .ToListAsync(cancellationToken);

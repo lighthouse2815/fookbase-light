@@ -4,6 +4,7 @@ using Fookbase.Api.Modules.Ads.Entities;
 using Fookbase.Api.Modules.Friends.Entities;
 using Fookbase.Api.Modules.Groups.Entities;
 using Fookbase.Api.Modules.Identity.Entities;
+using Fookbase.Api.Modules.Media.Domain.Enums;
 using Fookbase.Api.Modules.Media.Entities;
 using Fookbase.Api.Modules.Pages.Entities;
 using Fookbase.Api.Modules.Posts.Entities;
@@ -126,11 +127,12 @@ internal sealed class CacheInvalidationInterceptor(CacheVersions versions)
         PostHashtag or Hashtag => CacheRegion.TopHashtags | CacheRegion.Posts,
         PostStats or PostReaction or PostShare or Comment or ReelView =>
             CacheRegion.Posts | CacheRegion.PostStatistics,
+        MediaAsset { MediaType: MediaType.IMAGE } when entry.State == EntityState.Deleted ||
+            HasModifiedProperty(entry, nameof(MediaAsset.DeletedAtUtc)) => CacheRegion.Posts | CacheRegion.Profiles,
         PostMedia or PostMention or MediaAsset => CacheRegion.Posts,
         User => UserRegions(entry),
-        UserProfile => CacheRegion.Profiles | CacheRegion.Posts |
-            AuthorDisplayRegion(entry, nameof(UserProfile.DisplayName), nameof(UserProfile.AvatarMediaId)),
-        UserPrivacySettings or UserFollow or BlockedUser => CacheRegion.Profiles,
+        UserProfile => CacheRegion.Profiles | CacheRegion.Posts,
+        UserPrivacySettings or UserFollow or UserBlock => CacheRegion.Profiles,
         ContentReport => CacheRegion.AdminDashboard,
         AdBanner => CacheRegion.AdSettings,
         _ => CacheRegion.None
@@ -171,10 +173,10 @@ internal sealed class CacheInvalidationInterceptor(CacheVersions versions)
         {
             return CacheRegion.Profiles | CacheRegion.Posts | CacheRegion.AdminDashboard |
                 CacheRegion.Groups | CacheRegion.Pages | CacheRegion.TopHashtags |
-                CacheRegion.AdSettings | CacheRegion.PostStatistics | CacheRegion.AuthorDisplay;
+                CacheRegion.AdSettings | CacheRegion.PostStatistics;
         }
 
-        var regions = AuthorDisplayRegion(entry, nameof(User.UserName));
+        var regions = CacheRegion.None;
         if (entry.State == EntityState.Added || HasModifiedProperty(entry, nameof(User.IsActive), nameof(User.CreatedAt)))
         {
             regions |= CacheRegion.AdminDashboard;
@@ -187,11 +189,6 @@ internal sealed class CacheInvalidationInterceptor(CacheVersions versions)
 
         return regions;
     }
-
-    private static CacheRegion AuthorDisplayRegion(EntityEntry entry, params string[] names) =>
-        entry.State != EntityState.Modified || HasModifiedProperty(entry, names)
-            ? CacheRegion.AuthorDisplay
-            : CacheRegion.None;
 
     private static bool HasModifiedProperty(EntityEntry entry, params string[] names) =>
         entry.State == EntityState.Modified && names.Any(name => entry.Property(name).IsModified);

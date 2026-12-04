@@ -3,11 +3,13 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
 import { useRealtime } from '../realtime/useRealtime'
 import { PreferenceControls, usePreferences } from '../preferences'
+import type { AppNotification } from '../api/notifications'
 import { resolveProfileImageUrl, usersApi, type UserProfile } from '../api/users'
 import { messagesApi, type Conversation, type IncomingMessage, type Message } from '../api/messages'
 import { getNotificationPresentation } from '../shared/notificationPresentation'
-import { showToast } from '../shared/toastState'
+import { dismissToast, showToast } from '../shared/toastState'
 import NotificationCenter from '../shared/components/NotificationCenter'
+import SystemAnnouncementDialog from '../shared/components/SystemAnnouncementDialog'
 import GlobalSearch from '../pages/search/GlobalSearch'
 import { Mascot } from 'page-mascot'
 import { SidebarLinks } from './Sidebar'
@@ -144,8 +146,7 @@ function MessagesPopover({ conversations, profiles, filter, onFilterChange, quer
   const visibleConversations = conversations.filter((conversation) => {
     if (filter === 'unread' && conversation.unreadCount === 0) return false
     if (filter === 'group' && conversation.type !== 'group') return false
-    const profile = conversation.participantUserId ? profiles.get(conversation.participantUserId) : null
-    return !normalizedQuery || [conversationName(conversation, profiles), profile?.username].some((value) => value?.toLocaleLowerCase().includes(normalizedQuery))
+    return conversationName(conversation, profiles).toLocaleLowerCase().includes(normalizedQuery)
   })
 
   return <div className="header-popover w-[min(25rem,calc(100vw-1rem))] rounded-2xl border border-border bg-surface shadow-2xl">
@@ -397,9 +398,10 @@ export default function TopNavbar() {
   const location = useLocation()
   const navigate = useNavigate()
   const [activeHeaderPopup, setActiveHeaderPopup] = useState<'menu' | 'messages' | 'notifications' | 'profile' | null>(null)
+  const [openAnnouncement, setOpenAnnouncement] = useState<AppNotification | null>(null)
   const lastToastedNotificationRef = useRef<string | null>(null)
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
-  const fallbackDisplayName = session!.user.username.includes('@') ? 'Tài khoản của bạn' : session!.user.username
+  const fallbackDisplayName = 'Tài khoản của bạn'
   const [displayName, setDisplayName] = useState(fallbackDisplayName)
   const [isAppearanceOpen, setIsAppearanceOpen] = useState(false)
   const [conversations, setConversations] = useState<Conversation[]>([])
@@ -416,8 +418,9 @@ export default function TopNavbar() {
   const menuDropdownRef = useRef<HTMLDivElement>(null)
   const messagesDropdownRef = useRef<HTMLDivElement>(null)
   const notificationDropdownRef = useRef<HTMLDivElement>(null)
+  const notificationButtonRef = useRef<HTMLButtonElement>(null)
   const profileDropdownRef = useRef<HTMLDivElement>(null)
-  const initials = session!.user.username.slice(0, 2).toUpperCase()
+  const initials = displayName.slice(0, 2).toUpperCase()
   const isNotificationsPage = location.pathname === '/notifications'
   const isMenuOpen = activeHeaderPopup === 'menu'
   const isMessagesOpen = activeHeaderPopup === 'messages'
@@ -431,16 +434,32 @@ export default function TopNavbar() {
     { path: '/profile', icon: <ProfileIcon />, label: t('profile') },
   ]
 
+  const readAnnouncement = useCallback((notification: AppNotification) => {
+    notificationButtonRef.current?.focus({ preventScroll: true })
+    markNotificationRead(notification.id)
+    dismissToast(`notification:${notification.id}`)
+    setActiveHeaderPopup(null)
+    setOpenAnnouncement(notification)
+  }, [markNotificationRead])
+
   useEffect(() => {
     if (!latestNotification || lastToastedNotificationRef.current === latestNotification.id) return
     lastToastedNotificationRef.current = latestNotification.id
     const presentation = getNotificationPresentation(latestNotification)
-    if (isNotificationsOpen || isNotificationsPage || !presentation.canToast || presentation.destination === location.pathname + location.hash || presentation.destination.split('#')[0] === location.pathname) return
+    if (openAnnouncement || isNotificationsOpen || isNotificationsPage || !presentation.canToast || presentation.destination === location.pathname + location.hash || presentation.destination.split('#')[0] === location.pathname) return
     showToast(presentation.text, 'info', `notification:${latestNotification.id}`, {
       item: latestNotification,
-      onOpen: () => { markNotificationRead(latestNotification.id); setActiveHeaderPopup(null); navigate(presentation.destination) },
+      onOpen: () => {
+        if (latestNotification.announcement) {
+          readAnnouncement(latestNotification)
+          return
+        }
+        markNotificationRead(latestNotification.id)
+        setActiveHeaderPopup(null)
+        navigate(presentation.destination)
+      },
     })
-  }, [latestNotification, isNotificationsOpen, isNotificationsPage, location.pathname, location.hash, markNotificationRead, navigate])
+  }, [latestNotification, isNotificationsOpen, isNotificationsPage, location.pathname, location.hash, markNotificationRead, navigate, openAnnouncement, readAnnouncement])
 
   useEffect(() => {
     let isCurrent = true
@@ -459,7 +478,7 @@ export default function TopNavbar() {
       })
 
     return () => { isCurrent = false }
-  }, [fallbackDisplayName, session?.user.id, session?.user.username])
+  }, [fallbackDisplayName, session?.user.id])
 
   useEffect(() => {
     if (!isMessagesOpen) return
@@ -660,6 +679,7 @@ export default function TopNavbar() {
           </div>
           <div ref={notificationDropdownRef} className="relative">
             <button
+              ref={notificationButtonRef}
               type="button"
               onClick={() => setActiveHeaderPopup((current) => current === 'notifications' ? null : 'notifications')}
               onKeyDown={(event) => { if (event.key === 'ArrowDown') { event.preventDefault(); setActiveHeaderPopup('notifications') } }}
@@ -672,7 +692,7 @@ export default function TopNavbar() {
               <span key={`bell:${latestNotification?.id ?? 'initial'}`} className={latestNotification ? 'notification-bell-ring' : 'flex'}><BellIcon /></span>
               {unreadNotificationCount > 0 && <span key={`badge:${latestNotification?.id ?? 'initial'}`} aria-hidden="true" className={`absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#e41e3f] px-1 text-[10px] font-bold text-white ${latestNotification ? 'notification-badge-pop' : ''}`}>{unreadNotificationCount > 99 ? '99+' : unreadNotificationCount}</span>}
             </button>
-            {isNotificationsOpen && <NotificationCenter popover onOpen={() => setActiveHeaderPopup(null)} />}
+            {isNotificationsOpen && <NotificationCenter popover onOpen={() => setActiveHeaderPopup(null)} onOpenAnnouncement={readAnnouncement} />}
           </div>
           <div ref={profileDropdownRef} className="relative">
             <button
@@ -695,7 +715,7 @@ export default function TopNavbar() {
                   <Link to="/profile" onClick={() => setActiveHeaderPopup(null)} className="block rounded-xl p-1.5 no-underline hover:bg-surface-2">
                     <div className="flex items-center gap-3 rounded-xl border-2 border-primary p-2">
                       <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-sm font-bold text-white">{avatarUrl ? <img src={resolveProfileImageUrl(avatarUrl)} alt="" className="h-full w-full object-cover" /> : initials}</span>
-                      <span className="min-w-0"><span className="block truncate text-base font-bold text-text">{displayName}</span>{!session!.user.username.includes('@') && <span className="block truncate text-sm text-text-muted">@{session!.user.username}</span>}</span>
+                      <span className="min-w-0 truncate text-base font-bold text-text">{displayName}</span>
                     </div>
                     <span className="mt-2 flex items-center justify-center gap-2 rounded-lg bg-surface-2 px-3 py-2 text-center text-sm font-semibold text-text"><ProfileMenuIcon />Xem trang cá nhân</span>
                   </Link>
@@ -725,6 +745,7 @@ export default function TopNavbar() {
           </div>
         </div>
       </header>
+      {openAnnouncement && <SystemAnnouncementDialog notification={openAnnouncement} onClose={() => setOpenAnnouncement(null)} />}
       {openConversation && (isConversationMinimized ? (
         <div className="fixed bottom-4 right-3 z-[60] flex flex-col items-center gap-3 sm:right-5">
           <button type="button" onClick={() => setIsConversationMinimized(false)} className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-full border-0 bg-primary text-sm font-bold text-white shadow-2xl ring-2 ring-surface transition-transform hover:scale-105" title={conversationName(openConversation, messageProfiles)} aria-label={`Mở đoạn chat với ${conversationName(openConversation, messageProfiles)}`}>

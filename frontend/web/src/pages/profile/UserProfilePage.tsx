@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { ApiError } from '../../api/client'
 import { friendsApi } from '../../api/friends'
@@ -8,6 +9,7 @@ import type { Post } from '../../api/posts'
 import { resolveProfileImageUrl, usersApi } from '../../api/users'
 import type { UserProfile } from '../../api/users'
 import { useAuth } from '../../auth/useAuth'
+import { formatNumber } from '../../shared/formatNumber'
 import { usePreferences } from '../../preferences'
 import ReportButton from '../../shared/components/ReportButton'
 import PaginationControls from '../../shared/components/PaginationControls'
@@ -16,11 +18,13 @@ import LivePostCard from '../feed/components/LivePostCard'
 export default function UserProfilePage() {
   const { userId } = useParams()
   const { session } = useAuth()
+  const queryClient = useQueryClient()
   const { t } = usePreferences()
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [relationship, setRelationship] = useState<RelationshipStatus | null>(null)
   const [isBlockedByMe, setIsBlockedByMe] = useState(false)
   const [mutualFriendCount, setMutualFriendCount] = useState(0)
+  const [visibleFriendCount, setVisibleFriendCount] = useState<number | null>(null)
   const [posts, setPosts] = useState<Post[]>([])
   const [postsTotal, setPostsTotal] = useState(0)
   const [postsOffset, setPostsOffset] = useState(0)
@@ -30,6 +34,12 @@ export default function UserProfilePage() {
   const [error, setError] = useState<string | null>(null)
   const [postsPageError, setPostsPageError] = useState<string | null>(null)
   const profileRequestGenerationRef = useRef(0)
+  const canShowAudienceDetails = profile?.userId === userId && !isLoading && !isUpdating
+  const friendCount = canShowAudienceDetails ? visibleFriendCount : null
+  const dateOfBirth = canShowAudienceDetails ? profile?.dateOfBirth : null
+  const birthday = dateOfBirth
+    ? new Date(dateOfBirth).toLocaleDateString('vi-VN', { day: 'numeric', month: 'numeric', timeZone: 'UTC' })
+    : null
 
   const loadProfile = useCallback(async () => {
     if (!userId) return
@@ -37,12 +47,13 @@ export default function UserProfilePage() {
     setIsLoading(true)
     setError(null)
 
-    const [profileResult, statusResult, mutualFriendsResult, postsResult, blockedUsersResult] = await Promise.allSettled([
+    const [profileResult, statusResult, mutualFriendsResult, postsResult, blockedUsersResult, friendCountResult] = await Promise.allSettled([
       usersApi.getById(userId),
       friendsApi.getStatus(userId),
-      friendsApi.getMutualFriends(userId),
+      friendsApi.getMutualFriends(userId, 0, 1),
       postsApi.getByUser(userId),
       friendsApi.getBlockedUsers(),
+      friendsApi.getVisibleFriendCount(userId),
     ])
     if (requestGeneration !== profileRequestGenerationRef.current) return
 
@@ -50,6 +61,7 @@ export default function UserProfilePage() {
       setProfile(null)
       setRelationship(statusResult.status === 'fulfilled' ? statusResult.value : null)
       setMutualFriendCount(0)
+      setVisibleFriendCount(null)
       setPosts([])
       setPostsTotal(0)
       setPostsOffset(0)
@@ -61,8 +73,9 @@ export default function UserProfilePage() {
     }
 
     setProfile(profileResult.value)
+    setVisibleFriendCount(friendCountResult.status === 'fulfilled' ? friendCountResult.value : null)
     if (statusResult.status === 'fulfilled') setRelationship(statusResult.value)
-    if (mutualFriendsResult.status === 'fulfilled') setMutualFriendCount(mutualFriendsResult.value.count)
+    setMutualFriendCount(mutualFriendsResult.status === 'fulfilled' ? mutualFriendsResult.value.count : 0)
     if (postsResult.status === 'fulfilled') {
       setPosts(postsResult.value.items)
       setPostsTotal(postsResult.value.total)
@@ -73,7 +86,7 @@ export default function UserProfilePage() {
       setIsBlockedByMe(blockedUsersResult.value.items.some((blockedUser) => blockedUser.userId === userId))
     }
 
-    const failedResult = [statusResult, mutualFriendsResult, postsResult, blockedUsersResult].find((result) => result.status === 'rejected')
+    const failedResult = [statusResult, postsResult, blockedUsersResult].find((result) => result.status === 'rejected')
     if (failedResult?.status === 'rejected') {
       setError(failedResult.reason instanceof ApiError ? failedResult.reason.message : t('unableLoadProfile'))
     }
@@ -83,13 +96,15 @@ export default function UserProfilePage() {
   const refreshProfileRelationshipState = useCallback(async () => {
     if (!userId) return
     const requestGeneration = ++profileRequestGenerationRef.current
-    const [profileResult, statusResult, mutualFriendsResult] = await Promise.allSettled([
+    const [profileResult, statusResult, mutualFriendsResult, friendCountResult] = await Promise.allSettled([
       usersApi.getById(userId),
       friendsApi.getStatus(userId),
-      friendsApi.getMutualFriends(userId),
+      friendsApi.getMutualFriends(userId, 0, 1),
+      friendsApi.getVisibleFriendCount(userId),
     ])
     if (requestGeneration !== profileRequestGenerationRef.current) return
 
+    setVisibleFriendCount(friendCountResult.status === 'fulfilled' ? friendCountResult.value : null)
     if (profileResult.status === 'fulfilled') {
       setProfile(profileResult.value)
     } else if (profileResult.reason instanceof ApiError && profileResult.reason.status === 404) {
@@ -100,7 +115,7 @@ export default function UserProfilePage() {
       setPostsPageError(null)
     }
     if (statusResult.status === 'fulfilled') setRelationship(statusResult.value)
-    if (mutualFriendsResult.status === 'fulfilled') setMutualFriendCount(mutualFriendsResult.value.count)
+    setMutualFriendCount(mutualFriendsResult.status === 'fulfilled' ? mutualFriendsResult.value.count : 0)
   }, [userId])
 
   useEffect(() => {
@@ -119,6 +134,7 @@ export default function UserProfilePage() {
 
     try {
       await action()
+      void queryClient.invalidateQueries({ queryKey: ['relationship-directory'] })
       if (reloadPosts) {
         await loadProfile()
       } else {
@@ -143,6 +159,7 @@ export default function UserProfilePage() {
       } else {
         await usersApi.follow(profile.userId)
       }
+      void queryClient.invalidateQueries({ queryKey: ['relationship-directory'] })
       setProfile((currentProfile) => currentProfile && currentProfile.userId === profile.userId
         ? {
             ...currentProfile,
@@ -164,11 +181,13 @@ export default function UserProfilePage() {
 
     try {
       await friendsApi.block(userId)
+      queryClient.removeQueries({ queryKey: ['relationship-directory'] })
       ++profileRequestGenerationRef.current
       setProfile(null)
       setRelationship({ userId, status: 'blocked', requestId: null })
       setIsBlockedByMe(true)
       setMutualFriendCount(0)
+      setVisibleFriendCount(null)
       setPosts([])
       setPostsTotal(0)
       setPostsOffset(0)
@@ -255,10 +274,10 @@ export default function UserProfilePage() {
                       <h1 className="font-heading text-2xl font-bold leading-tight text-text sm:text-3xl">{profile.displayName}</h1>
                       {profile.bio && <p className="mt-2 max-w-xl whitespace-pre-line text-[14px] leading-relaxed text-text">{profile.bio}</p>}
                       <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2 text-[14px] text-text-muted md:justify-start">
-                        <span><strong className="font-semibold text-text">{profile.followerCount.toLocaleString()}</strong> {t('followers')}</span>
+                        <Link to={`/profile/${profile.userId}/friends?tab=followers`} className="text-text-muted hover:underline"><strong className="font-semibold text-text">{profile.followerCount.toLocaleString()}</strong> {t('followers')}</Link>
                         <span className="font-bold text-text-light">•</span>
                         <span><strong className="font-semibold text-text">{postsTotal.toLocaleString()}</strong> {t('posts').toLowerCase()}</span>
-                        {mutualFriendCount > 0 && <><span className="font-bold text-text-light">•</span><span>{mutualFriendCount} {t('mutualFriends')}</span></>}
+                        {mutualFriendCount > 0 && <><span className="font-bold text-text-light">•</span><Link to={`/profile/${profile.userId}/friends?tab=mutual`} className="font-semibold text-primary hover:underline">{formatNumber(mutualFriendCount)} {t('mutualFriends')}</Link></>}
                       </div>
                       {(profile.currentCity || profile.education || profile.workplace) && <p className="mt-2 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm text-text-muted md:justify-start"><span>{profile.currentCity ? `⌖ ${profile.currentCity}` : null}</span>{profile.education && <span>· {profile.education}</span>}{profile.workplace && <span>· {profile.workplace}</span>}</p>}
                     </div>
@@ -278,6 +297,7 @@ export default function UserProfilePage() {
               <div className="mt-2 border-t border-border" />
               <div className="flex items-center gap-1 overflow-x-auto pt-1">
                 <span className="relative whitespace-nowrap px-4 py-3.5 text-[15px] font-semibold text-primary">{t('posts')}<span className="absolute bottom-0 left-0 right-0 h-[3px] rounded-t-sm bg-primary" /></span>
+                <Link to={`/profile/${profile.userId}/friends`} className="whitespace-nowrap rounded-lg px-4 py-3.5 text-[15px] font-semibold text-text-muted no-underline hover:bg-surface-2 hover:text-text">{t('friends')}</Link>
                 <Link to={`/photos?userId=${profile.userId}`} className="whitespace-nowrap rounded-lg px-4 py-3.5 text-[15px] font-semibold text-text-muted no-underline hover:bg-surface-2 hover:text-text">{t('photos')}</Link>
               </div>
             </div>
@@ -288,17 +308,18 @@ export default function UserProfilePage() {
               <section className="flex flex-col gap-3.5 rounded-xl border border-border bg-surface p-4 card-shadow">
                 <h2 className="font-heading text-[18px] font-bold text-text">Thông tin công khai</h2>
                 {profile.bio && <p className="whitespace-pre-wrap text-center text-[14px] leading-relaxed text-text">{profile.bio}</p>}
-                {(profile.currentCity || profile.hometown || profile.workplace || profile.education || profile.birthday || profile.website) ? <div className="flex flex-col gap-3 border-t border-border pt-3 text-sm text-text">
+                {(profile.currentCity || profile.hometown || profile.workplace || profile.education || birthday || profile.website || friendCount !== null) ? <div className="flex flex-col gap-3 border-t border-border pt-3 text-sm text-text">
                   {profile.currentCity && <p>📍 Sống tại <strong>{profile.currentCity}</strong></p>}
                   {profile.hometown && <p>🏠 Đến từ <strong>{profile.hometown}</strong></p>}
                   {profile.workplace && <p>💼 Làm việc tại <strong>{profile.workplace}</strong></p>}
                   {profile.education && <p>🎓 Học tại <strong>{profile.education}</strong></p>}
-                  {profile.birthday && <p>🎂 {profile.birthday.day}/{profile.birthday.month}</p>}
+                  {birthday && <p><span aria-hidden="true">🎂</span> {t('dateOfBirth')} <strong>{birthday}</strong></p>}
+                  {friendCount !== null && <p><span aria-hidden="true">👥</span> <strong>{formatNumber(friendCount)}</strong> {t('friendsCount')}</p>}
                   {profile.website && <a href={profile.website} target="_blank" rel="noopener noreferrer" className="break-all text-primary hover:underline">🔗 {profile.website}</a>}
                 </div> : <p className="text-sm text-text-muted">Chưa có thông tin công khai.</p>}
                 <div className="flex flex-wrap gap-x-3 gap-y-1 border-t border-border pt-3 text-sm text-text-muted">
-                  <span><strong className="text-text">{profile.followerCount.toLocaleString()}</strong> {t('followers')}</span>
-                  <span><strong className="text-text">{profile.followingCount.toLocaleString()}</strong> {t('followingCount')}</span>
+                  <Link to={`/profile/${profile.userId}/friends?tab=followers`} className="text-text-muted hover:underline"><strong className="text-text">{profile.followerCount.toLocaleString()}</strong> {t('followers')}</Link>
+                  <Link to={`/profile/${profile.userId}/friends?tab=following`} className="text-text-muted hover:underline"><strong className="text-text">{profile.followingCount.toLocaleString()}</strong> {t('followingCount')}</Link>
                   {profile.isFollowedBy && <span>{t('followsYou')}</span>}
                 </div>
               </section>

@@ -1,11 +1,19 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import type { AppNotification } from '../../api/notifications'
+import { usePreferences } from '../../preferences'
 import { useRealtime } from '../../realtime/useRealtime'
 import { formatPostTimestamp } from '../formatPostTimestamp'
 import { getNotificationPresentation } from '../notificationPresentation'
 import NotificationAvatar, { NotificationIcon } from './NotificationAvatar'
 
-export default function NotificationList({ filter, onOpen, scrollable = false }: { filter: 'all' | 'unread'; onOpen?: () => void; scrollable?: boolean }) {
+export default function NotificationList({ filter, onOpen, onOpenAnnouncement, scrollable = false }: {
+  filter: 'all' | 'unread'
+  onOpen?: () => void
+  onOpenAnnouncement: (notification: AppNotification) => void
+  scrollable?: boolean
+}) {
+  const { t } = usePreferences()
   const { notifications, unreadNotificationCount, isLoadingNotifications, notificationsError, reloadNotifications, hasMoreNotifications, isLoadingMoreNotifications, loadMoreNotificationsError, loadMoreNotifications, markNotificationRead, recentNotificationIds, isMarkingAllNotificationsRead } = useRealtime()
   const visible = filter === 'unread' ? notifications.filter((item) => !item.isRead) : notifications
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -42,20 +50,30 @@ export default function NotificationList({ filter, onOpen, scrollable = false }:
           {items.map((notification) => {
             const presentation = getNotificationPresentation(notification)
             const time = formatPostTimestamp(notification.createdAtUtc)
-            return <li key={notification.id}><Link data-notification-id={notification.id} to={presentation.destination} onClick={() => { markNotificationRead(notification.id); onOpen?.() }} className={`notification-focus relative flex cursor-pointer items-start gap-3 rounded-xl px-2 py-2.5 no-underline transition-colors hover:bg-surface-2 ${notification.isRead ? '' : 'bg-primary/10'} ${recentNotificationIds.has(notification.id) ? 'notification-enter' : ''}`}>
+            const rowClassName = `notification-focus relative flex w-full cursor-pointer items-start gap-3 rounded-xl px-2 py-2.5 text-left no-underline transition-colors hover:bg-surface-2 ${notification.isRead ? '' : 'bg-primary/10'} ${recentNotificationIds.has(notification.id) ? 'notification-enter' : ''}`
+            const rowContent = <>
               <NotificationAvatar notification={notification} />
               <span className="min-w-0 flex-1">
+                {notification.announcement && <span className="mb-0.5 block text-xs font-semibold text-primary">{t('systemAnnouncement')}</span>}
                 <span className="block text-sm leading-5 text-text [overflow-wrap:anywhere]">
                   {notification.announcement ? <strong className="font-semibold">{presentation.text}</strong>
                     : presentation.actor ? <><strong className="font-semibold">{presentation.actor}</strong> {presentation.message}</>
                       : presentation.text}
                 </span>
-                {notification.announcement && <span className="mt-1 block whitespace-pre-wrap text-sm text-text-muted [overflow-wrap:anywhere]">{notification.announcement.body}</span>}
+                {notification.announcement && <span className="mt-1 line-clamp-2 whitespace-pre-line text-sm leading-5 text-text-muted [overflow-wrap:anywhere]">{notification.announcement.body}</span>}
                 <time dateTime={notification.createdAtUtc} title={time.absolute} className={`mt-1 block text-xs font-medium ${notification.isRead ? 'text-text-muted' : 'text-primary'}`}>{time.compact}</time>
                 <span className="sr-only">{notification.isRead ? 'Đã đọc' : 'Chưa đọc'}</span>
               </span>
               {!notification.isRead && <span aria-hidden="true" className="my-auto h-2.5 w-2.5 shrink-0 rounded-full bg-primary" />}
-            </Link></li>
+            </>
+            return <li key={notification.id}>
+              {notification.announcement
+                ? <button type="button" aria-haspopup="dialog" data-notification-id={notification.id} className={rowClassName}
+                  aria-label={`${t('viewAnnouncement')} · ${presentation.text}`}
+                  onClick={() => onOpenAnnouncement(notification)}>{rowContent}</button>
+                : <Link data-notification-id={notification.id} to={presentation.destination} className={rowClassName}
+                  onClick={() => { markNotificationRead(notification.id); onOpen?.() }}>{rowContent}</Link>}
+            </li>
           })}
         </ul>
       </section>)}

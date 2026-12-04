@@ -17,6 +17,7 @@ const hostedGamePage = lazy(() => import('../pages/games/HostedGamePage'))
 const gamePage = lazy(() => import('../game/Game'))
 const profilePage = lazy(() => import('../pages/profile/ProfilePage'))
 const userProfilePage = lazy(() => import('../pages/profile/UserProfilePage'))
+const profileFriendsPage = lazy(() => import('../pages/profile/ProfileFriendsPage'))
 const loginPage = lazy(() => import('../pages/auth/LoginPage'))
 const groupsPage = lazy(() => import('../pages/groups/GroupsPage'))
 const groupDetailPage = lazy(() => import('../pages/groups/GroupDetailPage'))
@@ -154,6 +155,7 @@ export const router = createBrowserRouter([{ element: <RouteMetadata />, childre
         path: 'profile/:userId',
         element: page(userProfilePage),
       },
+      { path: 'profile/:userId/friends', element: page(profileFriendsPage) },
       {
         path: '*',
         element: <Navigate to="/feed" replace />,

@@ -1,30 +1,25 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Profile.Common;
-using Fookbase.Api.Modules.Profile.Domain.Enums;
 
 namespace Fookbase.Api.Modules.Profile.DTOs.Requests;
 
+[ValidProfileBirthDate]
 public sealed record UpdateUserProfileRequest(
 
-    [TrimmedStringLength(20, MinimumLength = 1,
-        ErrorMessage = "Tên hiển thị phải có từ 1 đến 20 ký tự.")]
-    string? DisplayName,
+    [Required(ErrorMessage = "Tên hiển thị là bắt buộc.")]
+    [TrimmedStringLength(20, ErrorMessage = "Tên hiển thị không được vượt quá 20 ký tự.")]
+    string DisplayName,
 
     [StringLength(500, ErrorMessage = "Giới thiệu không được vượt quá 500 ký tự.")]
     string? Bio,
 
-    DateOnly? DateOfBirth,
+    [property: JsonRequired]
+    DateOnly DateOfBirth,
 
     [StringLength(100, ErrorMessage = "Thành phố hiện tại không được vượt quá 100 ký tự.")]
     string? CurrentCity,
-
-    Guid? AvatarMediaId = null,
-
-    Guid? CoverMediaId = null,
-
-    [EnumDataType(typeof(BirthdayVisibility), ErrorMessage = "Quyền hiển thị ngày sinh không hợp lệ.")]
-    BirthdayVisibility? BirthdayVisibility = null,
 
     [StringLength(100, ErrorMessage = "Quê quán không được vượt quá 100 ký tự.")]
     string? Hometown = null,

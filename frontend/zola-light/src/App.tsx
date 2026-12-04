@@ -10,6 +10,7 @@ import {
   messengerApi,
   resolveApiUrl,
   saveSession,
+  searchApi,
   type AuthSession,
   type Conversation,
   type Message,
@@ -263,7 +264,7 @@ function CreateConversation({ onClose, onDirect, onGroup }: { onClose: () => voi
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     if (!search.trim()) { setUsers([]); return }
-    const timeout = window.setTimeout(() => void messengerApi.searchUsers(search).then((result) => setUsers(result.items)).catch(() => setUsers([])), 250)
+    const timeout = window.setTimeout(() => void searchApi.profiles(search).then((result) => setUsers(result.items)).catch(() => setUsers([])), 250)
     return () => window.clearTimeout(timeout)
   }, [search])
   const select = async (user: UserProfile) => {
@@ -275,7 +276,7 @@ function CreateConversation({ onClose, onDirect, onGroup }: { onClose: () => voi
   return <Modal title="Tạo cuộc trò chuyện" onClose={onClose}>
     <div className="tabs"><button className={mode === 'direct' ? 'active' : ''} onClick={() => setMode('direct')}>Tin nhắn mới</button><button className={mode === 'group' ? 'active' : ''} onClick={() => setMode('group')}>Nhóm mới</button></div>
     {mode === 'group' && <label>Tên nhóm<input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={120} /></label>}
-    <label>Tìm người dùng<input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tên hoặc username" /></label>
+    <label>Tìm người dùng<input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tên hiển thị" /></label>
     {selected.length > 0 && <div className="selected-users">{selected.map((user) => <button key={user.userId} onClick={() => setSelected((current) => current.filter((item) => item.userId !== user.userId))}>{user.displayName} ×</button>)}</div>}
     <div className="search-results">{users.map((user) => <button key={user.userId} disabled={busy} onClick={() => void select(user)}><Avatar name={user.displayName} url={user.avatarUrl} /><span>{user.displayName}</span></button>)}</div>
     {mode === 'group' && <button className="primary" disabled={busy || !title.trim() || selected.length === 0} onClick={() => void create()}>Tạo nhóm ({selected.length + 1})</button>}
@@ -290,7 +291,7 @@ function AddParticipantsDialog({ conversation, onClose, onAdd }: { conversation:
   const existingUserIds = new Set(conversation.participants.map((participant) => participant.userId))
   useEffect(() => {
     if (!search.trim()) { setUsers([]); return }
-    const timeout = window.setTimeout(() => void messengerApi.searchUsers(search).then((result) => setUsers(result.items.filter((user) => !existingUserIds.has(user.userId)))).catch(() => setUsers([])), 250)
+    const timeout = window.setTimeout(() => void searchApi.profiles(search).then((result) => setUsers(result.items.filter((user) => !existingUserIds.has(user.userId)))).catch(() => setUsers([])), 250)
     return () => window.clearTimeout(timeout)
   }, [search, conversation.id])
   const add = async () => {
@@ -299,7 +300,7 @@ function AddParticipantsDialog({ conversation, onClose, onAdd }: { conversation:
     try { await onAdd(selected.map((user) => user.userId)); onClose() } finally { setBusy(false) }
   }
   return <Modal title="Thêm thành viên" onClose={onClose}>
-    <label>Tìm người dùng<input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tên hoặc username" /></label>
+    <label>Tìm người dùng<input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tên hiển thị" /></label>
     {selected.length > 0 && <div className="selected-users">{selected.map((user) => <button type="button" key={user.userId} onClick={() => setSelected((current) => current.filter((item) => item.userId !== user.userId))}>{user.displayName} ×</button>)}</div>}
     <div className="search-results">{users.map((user) => <button type="button" key={user.userId} disabled={busy} onClick={() => { setSelected((current) => current.some((item) => item.userId === user.userId) ? current : [...current, user]); setSearch('') }}><Avatar name={user.displayName} url={user.avatarUrl} /><span>{user.displayName}</span></button>)}</div>
     <button type="button" className="primary" disabled={busy || selected.length === 0} onClick={() => void add()}>Thêm {selected.length || ''} thành viên</button>

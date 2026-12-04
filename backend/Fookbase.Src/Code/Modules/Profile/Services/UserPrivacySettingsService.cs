@@ -10,7 +10,7 @@ namespace Fookbase.Api.Modules.Profile.Services;
 public sealed class UserPrivacySettingsService(
     UserPrivacySettingsRepository userPrivacySettingsRepository)
 {
-    public async Task<UserPrivacySettings> EnsureCreatedAsync(
+    internal async Task<UserPrivacySettings> EnsureCreatedAsync(
         Guid userId,
         CancellationToken cancellationToken = default)
     {
@@ -19,10 +19,7 @@ public sealed class UserPrivacySettingsService(
             includeDetails: false,
             cancellationToken: cancellationToken);
 
-        if (settings is not null)
-        {
-            return settings;
-        }
+        if (settings is not null) return settings;
 
         return await userPrivacySettingsRepository.InsertAsync(
             new UserPrivacySettings(userId, DateTimeOffset.UtcNow),
@@ -33,9 +30,8 @@ public sealed class UserPrivacySettingsService(
     public async Task<UserPrivacySettingsResponse> GetAsync(
         Guid userId,
         CancellationToken cancellationToken = default)
-            =>  UserPrivacySettingsMapper.ToPrivacySettingsResponse(
-                    await EnsureCreatedAsync(userId, cancellationToken)
-                );
+        => UserPrivacySettingsMapper.ToPrivacySettingsResponse(
+            await EnsureCreatedAsync(userId, cancellationToken));
 
     public async Task<UserPrivacySettingsResponse> UpdateAsync(
         Guid userId,
@@ -43,6 +39,7 @@ public sealed class UserPrivacySettingsService(
         CancellationToken cancellationToken = default)
     {
         var settings = await EnsureCreatedAsync(userId, cancellationToken);
+
         settings.Update(
             DateTimeOffset.UtcNow,
             request.DefaultPostPrivacy,

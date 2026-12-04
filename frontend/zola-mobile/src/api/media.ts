@@ -8,19 +8,14 @@ export interface MediaAsset {
   ownerUserId: string
   mediaType: string
   status: string
-  fileName: string
   contentType: string
-  declaredSizeBytes: number
-  actualSizeBytes: number | null
+  sizeBytes: number
   createdAtUtc: string
-  uploadExpiresAtUtc: string | null
-  uploadedAtUtc: string | null
   deletedAtUtc: string | null
   durationMs: number | null
   width: number | null
   height: number | null
   hasProcessedVideo: boolean
-  processedAtUtc: string | null
 }
 export interface PickedMedia { uri: string; name: string; mimeType: string; sizeBytes: number }
 export async function pickMedia(): Promise<PickedMedia | null> {
@@ -33,8 +28,8 @@ export async function pickMedia(): Promise<PickedMedia | null> {
   return { uri: asset.uri, name: asset.fileName || file.name, mimeType, sizeBytes };
 }
 export async function uploadMedia(file: PickedMedia): Promise<string> {
-  const intent = await apiRequest<{ mediaId: string; uploadUrl: string; uploadMethod: 'POST'; uploadParameters: Record<string, string> }>('/api/media/uploads', {
-    method: 'POST', body: JSON.stringify({ fileName: file.name, contentType: file.mimeType, sizeBytes: file.sizeBytes }),
+  const intent = await apiRequest<{ mediaId: string; uploadUrl: string; uploadMethod: 'POST'; uploadParameters: Record<string, string>; completionToken?: string }>('/api/media/uploads', {
+    method: 'POST', body: JSON.stringify({ contentType: file.mimeType, sizeBytes: file.sizeBytes }),
   });
   if (new URL(intent.uploadUrl).protocol !== 'https:') throw new Error('Máy chủ trả địa chỉ upload không an toàn.');
   const body = new FormData();
@@ -42,7 +37,10 @@ export async function uploadMedia(file: PickedMedia): Promise<string> {
   body.append('file', new File(file.uri), file.name);
   const response = await nativeFetch(intent.uploadUrl, { method: intent.uploadMethod, body });
   if (!response.ok) throw new Error('Tải media thất bại. Nội dung soạn vẫn được giữ.');
-  await apiRequest(`/api/media/${intent.mediaId}/complete`, { method: 'POST' });
+  await apiRequest(`/api/media/${intent.mediaId}/complete`, {
+    method: 'POST',
+    headers: intent.completionToken ? { 'X-Media-Upload-Token': intent.completionToken } : undefined,
+  });
   return intent.mediaId;
 }
 

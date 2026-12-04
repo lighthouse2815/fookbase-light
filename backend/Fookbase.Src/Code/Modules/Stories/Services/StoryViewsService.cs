@@ -104,7 +104,7 @@ public sealed class StoryViewsService(
         var items = page.Select(view =>
         {
             var profile = profiles.GetValueOrDefault(view.ViewerUserId) ??
-                new StoriesService.ProfileRow(view.ViewerUserId, "unknown", "Unknown", null);
+                new StoriesService.ProfileRow(view.ViewerUserId, "Người dùng", null);
             return StoriesMapper.ToViewerResponse(
                 profile,
                 view.ViewedAtUtc,

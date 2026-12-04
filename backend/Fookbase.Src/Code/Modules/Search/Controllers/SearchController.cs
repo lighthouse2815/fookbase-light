@@ -1,5 +1,7 @@
+using System.ComponentModel.DataAnnotations;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Search.DTOs.Requests;
 using Fookbase.Api.Modules.Search.Services;
@@ -11,11 +13,28 @@ namespace Fookbase.Api.Modules.Search.Controllers;
 
 [ApiController]
 [Authorize]
-[EnableRateLimiting("search")]
 [Route("api/search")]
 public sealed class SearchController(SearchService searchService) : ControllerBase
 {
+    [HttpGet("profiles")]
+    [HttpGet("/api/user-profiles/search")]
+    public async Task<IResult> SearchProfilesAsync(
+        string? query,
+        CancellationToken cancellationToken,
+        [Range(0, int.MaxValue, ErrorMessage = "Vị trí bắt đầu không được âm.")]
+        int offset = 0,
+        [Range(1, 25, ErrorMessage = "Số hồ sơ mỗi trang phải từ {1} đến {2}.")]
+        int limit = 20) =>
+        Results.Ok(
+            await searchService.SearchProfilesAsync(
+                query,
+                offset,
+                limit,
+                User.GetUserId(),
+                cancellationToken));
+
     [HttpGet]
+    [EnableRateLimiting("search")]
     public async Task<IActionResult> SearchAsync(
         [FromQuery] SearchRequest request,
         CancellationToken cancellationToken)
@@ -38,6 +57,7 @@ public sealed class SearchController(SearchService searchService) : ControllerBa
     }
 
     [HttpGet("suggestions")]
+    [EnableRateLimiting("search")]
     public async Task<IActionResult> SuggestionsAsync(
         [FromQuery] SearchSuggestionsRequest request,
         CancellationToken cancellationToken)

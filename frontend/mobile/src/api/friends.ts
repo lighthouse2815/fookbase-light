@@ -10,6 +10,13 @@ export interface PagedResponse<T> {
 export interface Friend {
   userId: string
   friendsSinceUtc: string
+  profile: ProfileSummary | null
+}
+
+interface ProfileSummary {
+  userId: string
+  displayName: string
+  avatarUrl: string
 }
 
 export interface FriendRequest {
@@ -19,6 +26,8 @@ export interface FriendRequest {
   status: string
   createdAtUtc: string
   respondedAtUtc: string | null
+  senderProfile: ProfileSummary | null
+  receiverProfile: ProfileSummary | null
 }
 
 export interface RelationshipStatus {
@@ -82,8 +91,8 @@ export const friendsApi = {
     apiRequest<PagedResponse<FriendRequest>>(`/api/friends/requests/outgoing${pageQuery(offset, limit)}`),
   getStatus: (userId: string) =>
     apiRequest<RelationshipStatus>(`/api/friends/status/${userId}`),
-  getMutualFriends: (userId: string, offset = 0, limit = 100) =>
-    apiRequest<MutualFriends>(`/api/friends/mutual/${userId}${pageQuery(offset, limit)}`),
+  getMutualFriends: (userId: string, offset = 0, limit = 100, init?: RequestInit, search?: string) =>
+    apiRequest<MutualFriends>(`/api/friends/mutual/${userId}${pageQuery(offset, limit)}${search ? `&search=${encodeURIComponent(search)}` : ''}`, init),
   getSuggestions: (cursor?: string, limit = 20, init?: RequestInit) => {
     const query = new URLSearchParams({ limit: String(limit) })
     if (cursor) query.set('cursor', cursor)
@@ -116,4 +125,5 @@ export interface MutualFriends {
   userIds: string[]
   offset: number
   limit: number
+  profiles: ProfileSummary[]
 }

@@ -10,7 +10,6 @@ using Fookbase.Api.Modules.Posts.DTOs.Responses;
 using Fookbase.Api.Modules.Posts.Domain.Enums;
 using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Posts.Services;
-using Fookbase.Api.Modules.Profile.Entities;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
 
@@ -55,7 +54,7 @@ public sealed class EventsRepository(FookbaseDbContextProvider dbContextProvider
            (item.HostType == EventHostType.PAGE && dbContext.PageMembers.Any(m => m.PageId == item.HostId && m.UserId == userId && (m.Role == PageRole.OWNER || m.Role == PageRole.ADMIN || m.Role == PageRole.EDITOR))))));
 
     internal Task<bool> IsBlockedAsync(Guid a, Guid b, CancellationToken ct) =>
-        dbContext.BlockedUsers.AsNoTracking().AnyAsync(x => (x.BlockerUserId == a && x.BlockedAccountId == b) || (x.BlockerUserId == b && x.BlockedAccountId == a), ct);
+        dbContext.BlockedUsers.AsNoTracking().AnyAsync(x => (x.BlockerUserId == a && x.BlockedUserId == b) || (x.BlockerUserId == b && x.BlockedUserId == a), ct);
 
     internal Task<EventParticipant?> FindRsvpForUpdateAsync(Guid id, Guid actor, CancellationToken ct) =>
         dbContext.EventParticipants.SingleOrDefaultAsync(x => x.EventId == id && x.UserId == actor, ct);
@@ -102,10 +101,6 @@ public sealed class EventsRepository(FookbaseDbContextProvider dbContextProvider
     internal IQueryable<Page> QueryPageHost(Event item) =>
         dbContext.Pages.AsNoTracking().Where(x => x.Id == item.HostId);
 
-    internal IQueryable<UserProfile> QueryUserHost(Event item) =>
-        dbContext.UserProfiles.AsNoTracking()
-            .Where(profile => profile.UserId == item.HostId);
-
     internal void AddEventParticipant(EventParticipant item) =>
         dbContext.EventParticipants.Add(item);
 
@@ -136,15 +131,15 @@ public sealed class EventsRepository(FookbaseDbContextProvider dbContextProvider
             from p in dbContext.EventParticipants.AsNoTracking()
             join profile in dbContext.UserProfiles.AsNoTracking() on p.UserId equals profile.UserId
             where p.EventId == id && !dbContext.BlockedUsers.Any(block =>
-                (block.BlockerUserId == actor && block.BlockedAccountId == p.UserId) ||
-                (block.BlockerUserId == p.UserId && block.BlockedAccountId == actor))
-            select new { p, Username = profile.User.UserName, profile.DisplayName };
+                (block.BlockerUserId == actor && block.BlockedUserId == p.UserId) ||
+                (block.BlockerUserId == p.UserId && block.BlockedUserId == actor))
+            select new { p, profile.DisplayName };
         if (after is not null)
             query = query.Where(x => x.p.RespondedAtUtc < after.Timestamp || x.p.RespondedAtUtc == after.Timestamp && x.p.UserId.CompareTo(after.Id) < 0);
         return query.OrderByDescending(x => x.p.RespondedAtUtc).ThenByDescending(x => x.p.UserId).Take(limit + 1)
-            .Select(x => new ParticipantRow(x.p, x.Username, x.DisplayName))
+            .Select(x => new ParticipantRow(x.p, x.DisplayName))
             .ToListAsync(ct);
     }
 
-    internal sealed record ParticipantRow(EventParticipant Participant, string? Username, string DisplayName);
+    internal sealed record ParticipantRow(EventParticipant Participant, string DisplayName);
 }

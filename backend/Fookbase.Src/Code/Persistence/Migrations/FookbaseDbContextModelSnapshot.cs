@@ -458,16 +458,15 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.Property<Guid>("BlockerUserId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("BlockedAccountId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("BlockedUserId");
+                    b.Property<Guid>("BlockedUserId")
+                        .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
-                    b.HasKey("BlockerUserId", "BlockedAccountId");
+                    b.HasKey("BlockerUserId", "BlockedUserId");
 
-                    b.HasIndex("BlockedAccountId");
+                    b.HasIndex("BlockedUserId");
 
                     b.ToTable("BlockedUsers", t =>
                         {
@@ -496,13 +495,11 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
-                    b.Property<Guid>("User1Id")
-                        .HasColumnType("uuid")
-                        .HasColumnName("UserId1");
+                    b.Property<Guid>("UserId1")
+                        .HasColumnType("uuid");
 
-                    b.Property<Guid>("User2Id")
-                        .HasColumnType("uuid")
-                        .HasColumnName("UserId2");
+                    b.Property<Guid>("UserId2")
+                        .HasColumnType("uuid");
 
                     b.HasKey("Id");
 
@@ -510,7 +507,7 @@ namespace Fookbase.Api.Persistence.Migrations
 
                     b.HasIndex("SenderUserId", "Status", "CreatedAtUtc");
 
-                    b.HasIndex(new[] { "User1Id", "User2Id" }, "UX_FriendRequests_PendingPair")
+                    b.HasIndex(new[] { "UserId1", "UserId2" }, "UX_FriendRequests_PendingPair")
                         .IsUnique()
                         .HasFilter("\"Status\" = 0");
 
@@ -532,12 +529,10 @@ namespace Fookbase.Api.Persistence.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("User1Id")
-                        .HasColumnType("uuid")
-                        .HasColumnName("UserId1");
+                        .HasColumnType("uuid");
 
                     b.Property<Guid>("User2Id")
-                        .HasColumnType("uuid")
-                        .HasColumnName("UserId2");
+                        .HasColumnType("uuid");
 
                     b.HasKey("Id");
 
@@ -550,7 +545,7 @@ namespace Fookbase.Api.Persistence.Migrations
 
                     b.ToTable("Friendships", t =>
                         {
-                            t.HasCheckConstraint("CK_Friendships_CanonicalPair", "\"UserId1\" < \"UserId2\"");
+                            t.HasCheckConstraint("CK_Friendships_CanonicalPair", "\"User1Id\" < \"User2Id\"");
                         });
                 });
 
@@ -1123,9 +1118,6 @@ namespace Fookbase.Api.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<long?>("ActualSizeBytes")
-                        .HasColumnType("bigint");
-
                     b.Property<string>("ContentType")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -1133,9 +1125,6 @@ namespace Fookbase.Api.Persistence.Migrations
 
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
-
-                    b.Property<long>("DeclaredSizeBytes")
-                        .HasColumnType("bigint");
 
                     b.Property<DateTimeOffset?>("DeletedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -1154,37 +1143,21 @@ namespace Fookbase.Api.Persistence.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
 
-                    b.Property<string>("OriginalFileName")
-                        .IsRequired()
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)");
-
                     b.Property<Guid>("OwnerUserId")
                         .HasColumnType("uuid");
 
-                    b.Property<string>("PosterObjectKey")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
+                    b.Property<string>("PosterUrl")
+                        .HasColumnType("text");
 
-                    b.Property<DateTimeOffset?>("ProcessedAtUtc")
-                        .HasColumnType("timestamp with time zone");
+                    b.Property<bool>("ProcessingFailed")
+                        .HasColumnType("boolean");
 
-                    b.Property<string>("ProcessedObjectKey")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint");
 
-                    b.Property<string>("ProcessingError")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)");
-
-                    b.Property<int>("Status")
-                        .HasColumnType("integer");
-
-                    b.Property<DateTimeOffset?>("UploadExpiresAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTimeOffset?>("UploadedAtUtc")
-                        .HasColumnType("timestamp with time zone");
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasColumnType("text");
 
                     b.Property<int?>("Width")
                         .HasColumnType("integer");
@@ -1196,95 +1169,7 @@ namespace Fookbase.Api.Persistence.Migrations
 
                     b.HasIndex("OwnerUserId", "CreatedAtUtc");
 
-                    b.HasIndex("Status", "CreatedAtUtc")
-                        .HasFilter("\"Status\" = 4");
-
-                    b.HasIndex("Status", "UploadExpiresAtUtc");
-
                     b.ToTable("MediaAssets");
-                });
-
-            modelBuilder.Entity("Fookbase.Api.Modules.Media.Entities.MediaProcessingJob", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<int>("AttemptCount")
-                        .HasColumnType("integer");
-
-                    b.Property<DateTimeOffset?>("CompletedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTimeOffset>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("LastError")
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)");
-
-                    b.Property<Guid>("MediaId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTimeOffset>("NextAttemptAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTimeOffset?>("StartedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<int>("Status")
-                        .HasColumnType("integer");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("MediaId")
-                        .IsUnique();
-
-                    b.HasIndex("Status", "NextAttemptAtUtc", "CreatedAtUtc");
-
-                    b.ToTable("MediaProcessingJobs");
-                });
-
-            modelBuilder.Entity("Fookbase.Api.Modules.Media.Entities.ObjectDeletion", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTimeOffset>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTimeOffset?>("FailedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("LastError")
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)");
-
-                    b.Property<Guid>("MediaId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTimeOffset>("NextAttemptAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("ObjectKey")
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
-
-                    b.Property<DateTimeOffset?>("ProcessedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<int>("RetryCount")
-                        .HasColumnType("integer");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("MediaId");
-
-                    b.HasIndex("ProcessedAtUtc", "FailedAtUtc", "NextAttemptAtUtc", "CreatedAtUtc");
-
-                    b.ToTable("ObjectDeletions");
                 });
 
             modelBuilder.Entity("Fookbase.Api.Modules.Messages.Entities.Conversation", b =>
@@ -2278,6 +2163,101 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.ToTable("PostStats");
                 });
 
+            modelBuilder.Entity("Fookbase.Api.Modules.Profile.Entities.UserPrivacySettings", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("BirthdayVisibility")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("DefaultPostPrivacy")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("FollowListVisibility")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("FriendListVisibility")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("FriendRequestPolicy")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("UserPrivacySettings");
+                });
+
+            modelBuilder.Entity("Fookbase.Api.Modules.Profile.Entities.UserProfile", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AvatarMediaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Bio")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid?>("CoverMediaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CurrentCity")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateOnly>("DateOfBirth")
+                        .HasColumnType("date");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Education")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<int>("Gender")
+                        .HasColumnType("integer")
+                        .HasDefaultValue(3);
+
+                    b.Property<string>("Hometown")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Website")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
+                    b.Property<string>("Workplace")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.HasKey("UserId");
+
+                    b.HasIndex("AvatarMediaId");
+
+                    b.HasIndex("CoverMediaId");
+
+                    b.ToTable("UserProfiles");
+                });
+
             modelBuilder.Entity("Fookbase.Api.Modules.Reels.Entities.ReelView", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2396,101 +2376,6 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.HasIndex("StoryId", "ViewedAtUtc", "ViewerUserId");
 
                     b.ToTable("StoryViews");
-                });
-
-            modelBuilder.Entity("Fookbase.Api.Modules.Profile.Entities.UserPrivacySettings", b =>
-                {
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uuid");
-
-                    b.Property<int>("BirthdayVisibility")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasDefaultValue(0);
-
-                    b.Property<DateTimeOffset>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<int>("DefaultPostPrivacy")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("FollowListVisibility")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("FriendListVisibility")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("FriendRequestPolicy")
-                        .HasColumnType("integer");
-
-                    b.Property<DateTimeOffset>("UpdatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.HasKey("UserId");
-
-                    b.ToTable("UserPrivacySettings");
-                });
-
-            modelBuilder.Entity("Fookbase.Api.Modules.Profile.Entities.UserProfile", b =>
-                {
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("AvatarMediaId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Bio")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<Guid?>("CoverMediaId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("CurrentCity")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)");
-
-                    b.Property<DateOnly>("DateOfBirth")
-                        .HasColumnType("date");
-
-                    b.Property<string>("DisplayName")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
-
-                    b.Property<string>("Education")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
-
-                    b.Property<int>("Gender")
-                        .HasColumnType("integer")
-                        .HasDefaultValue(3);
-
-                    b.Property<string>("Hometown")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)");
-
-                    b.Property<DateTimeOffset>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Website")
-                        .HasMaxLength(2048)
-                        .HasColumnType("character varying(2048)");
-
-                    b.Property<string>("Workplace")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
-
-                    b.HasKey("UserId");
-
-                    b.HasIndex("AvatarMediaId");
-
-                    b.HasIndex("CoverMediaId");
-
-                    b.ToTable("UserProfiles");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", b =>
@@ -2783,7 +2668,7 @@ namespace Fookbase.Api.Persistence.Migrations
                 {
                     b.HasOne("Fookbase.Api.Modules.Identity.Entities.User", "BlockedAccount")
                         .WithMany()
-                        .HasForeignKey("BlockedAccountId")
+                        .HasForeignKey("BlockedUserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
@@ -3023,28 +2908,6 @@ namespace Fookbase.Api.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
-                });
-
-            modelBuilder.Entity("Fookbase.Api.Modules.Media.Entities.MediaProcessingJob", b =>
-                {
-                    b.HasOne("Fookbase.Api.Modules.Media.Entities.MediaAsset", "Media")
-                        .WithOne("ProcessingJob")
-                        .HasForeignKey("Fookbase.Api.Modules.Media.Entities.MediaProcessingJob", "MediaId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Media");
-                });
-
-            modelBuilder.Entity("Fookbase.Api.Modules.Media.Entities.ObjectDeletion", b =>
-                {
-                    b.HasOne("Fookbase.Api.Modules.Media.Entities.MediaAsset", "Media")
-                        .WithMany("ObjectDeletions")
-                        .HasForeignKey("MediaId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("Media");
                 });
 
             modelBuilder.Entity("Fookbase.Api.Modules.Messages.Entities.Conversation", b =>
@@ -3569,6 +3432,42 @@ namespace Fookbase.Api.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Fookbase.Api.Modules.Profile.Entities.UserPrivacySettings", b =>
+                {
+                    b.HasOne("Fookbase.Api.Modules.Identity.Entities.User", "User")
+                        .WithOne("PrivacySettings")
+                        .HasForeignKey("Fookbase.Api.Modules.Profile.Entities.UserPrivacySettings", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Fookbase.Api.Modules.Profile.Entities.UserProfile", b =>
+                {
+                    b.HasOne("Fookbase.Api.Modules.Media.Entities.MediaAsset", "AvatarMedia")
+                        .WithMany()
+                        .HasForeignKey("AvatarMediaId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Fookbase.Api.Modules.Media.Entities.MediaAsset", "CoverMedia")
+                        .WithMany()
+                        .HasForeignKey("CoverMediaId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Fookbase.Api.Modules.Identity.Entities.User", "User")
+                        .WithOne("Profile")
+                        .HasForeignKey("Fookbase.Api.Modules.Profile.Entities.UserProfile", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("AvatarMedia");
+
+                    b.Navigation("CoverMedia");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("Fookbase.Api.Modules.Reels.Entities.ReelView", b =>
                 {
                     b.HasOne("Fookbase.Api.Modules.Posts.Entities.Post", "ReelPost")
@@ -3643,42 +3542,6 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.Navigation("Story");
 
                     b.Navigation("ViewerUser");
-                });
-
-            modelBuilder.Entity("Fookbase.Api.Modules.Profile.Entities.UserPrivacySettings", b =>
-                {
-                    b.HasOne("Fookbase.Api.Modules.Identity.Entities.User", "User")
-                        .WithOne("PrivacySettings")
-                        .HasForeignKey("Fookbase.Api.Modules.Profile.Entities.UserPrivacySettings", "UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("User");
-                });
-
-            modelBuilder.Entity("Fookbase.Api.Modules.Profile.Entities.UserProfile", b =>
-                {
-                    b.HasOne("Fookbase.Api.Modules.Media.Entities.MediaAsset", "AvatarMedia")
-                        .WithMany()
-                        .HasForeignKey("AvatarMediaId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
-                    b.HasOne("Fookbase.Api.Modules.Media.Entities.MediaAsset", "CoverMedia")
-                        .WithMany()
-                        .HasForeignKey("CoverMediaId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
-                    b.HasOne("Fookbase.Api.Modules.Identity.Entities.User", "User")
-                        .WithOne("Profile")
-                        .HasForeignKey("Fookbase.Api.Modules.Profile.Entities.UserProfile", "UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("AvatarMedia");
-
-                    b.Navigation("CoverMedia");
-
-                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
@@ -3757,13 +3620,6 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.Navigation("PrivacySettings");
 
                     b.Navigation("Profile");
-                });
-
-            modelBuilder.Entity("Fookbase.Api.Modules.Media.Entities.MediaAsset", b =>
-                {
-                    b.Navigation("ObjectDeletions");
-
-                    b.Navigation("ProcessingJob");
                 });
 
             modelBuilder.Entity("Fookbase.Api.Modules.Messages.Entities.Conversation", b =>

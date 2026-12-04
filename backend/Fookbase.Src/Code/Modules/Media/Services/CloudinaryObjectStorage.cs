@@ -1,20 +1,19 @@
 using Fookbase.Api.Modules.Media.Domain.Enums;
 using Fookbase.Api.Modules.Media.Abstractions;
 using Fookbase.Api.Modules.Media.DTOs.Responses;
-using System.Security.Cryptography;
-using System.Text;
 using CloudinaryDotNet;
 using CloudinaryDotNet.Actions;
 using Fookbase.Api.Modules.Media.Config;
-using Fookbase.Api.Modules.Media.Entities;
 
 namespace Fookbase.Api.Modules.Media.Services;
 
 internal sealed class CloudinaryObjectStorage(
     Cloudinary cloudinary,
-    CloudinaryOptions options,
-    IHttpClientFactory httpClientFactory) : IObjectStorage
+    CloudinaryOptions options) : IObjectStorage
 {
+    internal const string VideoTransformation = "ac_aac,vc_h264";
+    internal const string PosterTransformation = "c_limit,so_0,w_720";
+
     public Task<DirectUploadIntent> CreateDirectUploadIntentAsync(string objectKey, MediaType mediaType,
         TimeSpan expiry, CancellationToken cancellationToken = default)
     {
@@ -25,11 +24,21 @@ internal sealed class CloudinaryObjectStorage(
             ["public_id"] = objectKey,
             ["timestamp"] = timestamp,
             ["type"] = "authenticated",
+            ["allowed_formats"] = Path.GetExtension(objectKey).TrimStart('.'),
             ["overwrite"] = "false"
         };
-        var signatureSource = string.Join("&", fields.Select(item => $"{item.Key}={item.Value}"));
-        var signature = Convert.ToHexString(SHA256.HashData(
-            Encoding.UTF8.GetBytes(signatureSource + options.ApiSecret))).ToLowerInvariant();
+        if (mediaType == MediaType.VIDEO)
+        {
+            fields["eager"] = $"{VideoTransformation}/mp4|{PosterTransformation}/jpg";
+            fields["eager_async"] = "true";
+            if (!string.IsNullOrWhiteSpace(options.VideoWebhookUrl))
+            {
+                fields["eager_notification_url"] = options.VideoWebhookUrl;
+            }
+        }
+
+        var signature = cloudinary.Api.SignParameters(new SortedDictionary<string, object>(
+            fields.ToDictionary(pair => pair.Key, pair => (object)pair.Value), StringComparer.Ordinal));
         fields["api_key"] = options.ApiKey;
         fields["signature"] = signature;
         var resourceType = mediaType == MediaType.VIDEO ? "video" : "image";
@@ -37,58 +46,65 @@ internal sealed class CloudinaryObjectStorage(
             $"https://api.cloudinary.com/v1_1/{options.CloudName}/{resourceType}/upload", fields));
     }
 
-    public string CreateSignedGetUrl(string objectKey, MediaType mediaType) =>
-        (mediaType == MediaType.VIDEO ? cloudinary.Api.UrlVideoUp : cloudinary.Api.UrlImgUp)
-            .Secure(true).Type("authenticated").Signed(true)
-            .Format(Path.GetExtension(objectKey).TrimStart('.'))
-            .BuildUrl(objectKey);
-
     public Task<string> CreateSignedGetUrlAsync(string objectKey, MediaType mediaType,
-        CancellationToken cancellationToken = default) => Task.FromResult(CreateSignedGetUrl(objectKey, mediaType));
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(
+            (mediaType == MediaType.VIDEO ? cloudinary.Api.UrlVideoUp : cloudinary.Api.UrlImgUp)
+                .Secure(true).Type("authenticated").Signed(true)
+                .Format(Path.GetExtension(objectKey).TrimStart('.'))
+                .BuildUrl(objectKey));
 
     public async Task<StoredObjectInfo?> GetInfoAsync(string objectKey, MediaType mediaType,
         CancellationToken cancellationToken = default)
     {
         var result = await cloudinary.GetResourceAsync(new GetResourceParams(objectKey)
         {
-            ResourceType = ToResourceType(mediaType), Type = "authenticated"
+            ResourceType = ToResourceType(mediaType),
+            Type = "authenticated",
+            ImageMetadata = mediaType == MediaType.VIDEO
         }, cancellationToken);
         if (result.Error is not null) return null;
-        return new StoredObjectInfo(result.Bytes, mediaType,
-            string.Equals(result.Type, "authenticated", StringComparison.OrdinalIgnoreCase));
+        var authenticated = string.Equals(result.Type, "authenticated", StringComparison.OrdinalIgnoreCase);
+        var video = authenticated && mediaType == MediaType.VIDEO ? GetRenditions(result, objectKey) : null;
+        return new StoredObjectInfo(result.Bytes, authenticated, result.Format, video);
     }
 
-    public async Task<byte[]> ReadPrefixAsync(string objectKey, MediaType mediaType, int length,
-        CancellationToken cancellationToken = default)
+    private CloudVideoRenditions? GetRenditions(GetResourceResult result, string objectKey)
     {
-        using var request = new HttpRequestMessage(System.Net.Http.HttpMethod.Get, CreateSignedGetUrl(objectKey, mediaType));
-        request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(0, length - 1);
-        using var response = await httpClientFactory.CreateClient(nameof(CloudinaryObjectStorage))
-            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
-        return bytes.Length <= length ? bytes : bytes[..length];
+        var duration = (double?)result.JsonObj?["duration"] ?? (double?)result.JsonObj?["video"]?["duration"]
+            ?? (double?)result.JsonObj?["media_metadata"]?["duration"];
+        var variants = result.Derived;
+        if (variants is null ||
+            !variants.Any(variant => MatchesRendition(variant.Format, variant.Transformation, "mp4", VideoTransformation)) ||
+            !variants.Any(variant => MatchesRendition(variant.Format, variant.Transformation, "jpg", PosterTransformation)))
+        {
+            return null;
+        }
+
+        return CreateVideoRenditions(cloudinary, objectKey, result.Version, duration, result.Width, result.Height);
     }
 
-    public async Task DownloadToFileAsync(string objectKey, MediaType mediaType, string destinationPath,
-        CancellationToken cancellationToken = default)
+    internal static CloudVideoRenditions? CreateVideoRenditions(Cloudinary cloudinary, string objectKey,
+        string? version, double? duration, int? width, int? height)
     {
-        using var response = await httpClientFactory.CreateClient(nameof(CloudinaryObjectStorage))
-            .GetAsync(CreateSignedGetUrl(objectKey, mediaType), HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
-        await using var destination = File.Create(destinationPath);
-        await source.CopyToAsync(destination, cancellationToken);
+        if (duration is not (> 0 and < long.MaxValue / 1000d) || width is not > 0 || height is not > 0)
+        {
+            return null;
+        }
+
+        return new CloudVideoRenditions(
+            BuildRenditionUrl("mp4", VideoTransformation), BuildRenditionUrl("jpg", PosterTransformation),
+            Math.Max(1, checked((long)Math.Round(duration.Value * 1000))), width.Value, height.Value);
+
+        string BuildRenditionUrl(string format, string transformation) => cloudinary.Api.UrlVideoUp.Secure(true)
+            .Type("authenticated").Signed(true).Version(version)
+            .Transform(new Transformation().RawTransformation(transformation)).Format(format).BuildUrl(objectKey);
     }
 
-    public async Task UploadFileAsync(string objectKey, MediaType mediaType, string sourcePath, string contentType,
-        CancellationToken cancellationToken = default)
-    {
-        if (mediaType == MediaType.VIDEO)
-            await cloudinary.UploadAsync(new VideoUploadParams { File = new FileDescription(sourcePath), PublicId = objectKey, Type = "authenticated", Overwrite = true }, cancellationToken);
-        else
-            await cloudinary.UploadAsync(new ImageUploadParams { File = new FileDescription(sourcePath), PublicId = objectKey, Type = "authenticated", Overwrite = true }, cancellationToken);
-    }
+    internal static bool MatchesRendition(string? actualFormat, string? actualTransformation,
+        string format, string transformation) =>
+        actualFormat == format &&
+        (actualTransformation == transformation || actualTransformation == $"{transformation}/{format}");
 
     public async Task DeleteAsync(string objectKey, MediaType mediaType, CancellationToken cancellationToken = default)
     {
@@ -96,7 +112,10 @@ internal sealed class CloudinaryObjectStorage(
         {
             ResourceType = ToResourceType(mediaType), Type = "authenticated", Invalidate = true
         });
-        if (result.Error is not null) throw new InvalidOperationException(result.Error.Message);
+        if (result.Error is not null || result.Result is not ("ok" or "not found"))
+        {
+            throw new InvalidOperationException(result.Error?.Message ?? "Cloudinary did not confirm the deletion.");
+        }
     }
 
     private static ResourceType ToResourceType(MediaType mediaType) =>

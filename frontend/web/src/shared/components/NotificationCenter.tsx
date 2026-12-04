@@ -1,18 +1,26 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import type { AppNotification } from '../../api/notifications'
 import { useRealtime } from '../../realtime/useRealtime'
 import NotificationList from './NotificationList'
+import SystemAnnouncementDialog from './SystemAnnouncementDialog'
 import './notifications.css'
 
-export default function NotificationCenter({ onOpen, popover = false }: { onOpen?: () => void; popover?: boolean }) {
-  const { unreadNotificationCount, markAllNotificationsRead, isMarkingNotificationsRead, isLoadingNotifications, isLoadingMoreNotifications } = useRealtime()
+export default function NotificationCenter({ onOpen, onOpenAnnouncement, popover = false }: {
+  onOpen?: () => void
+  onOpenAnnouncement?: (notification: AppNotification) => void
+  popover?: boolean
+}) {
+  const { unreadNotificationCount, markNotificationRead, markAllNotificationsRead, isMarkingNotificationsRead, isLoadingNotifications, isLoadingMoreNotifications } = useRealtime()
   const [filter, setFilter] = useState<'all' | 'unread'>('all')
   const [menuOpen, setMenuOpen] = useState(false)
+  const [announcement, setAnnouncement] = useState<AppNotification | null>(null)
   const titleId = useId()
   const menuId = useId()
   const centerRef = useRef<HTMLElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const menuButtonRef = useRef<HTMLButtonElement>(null)
+  const unreadFilterRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (popover) centerRef.current?.focus({ preventScroll: true })
   }, [popover])
@@ -25,6 +33,18 @@ export default function NotificationCenter({ onOpen, popover = false }: { onOpen
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
   }, [menuOpen])
+
+  function openAnnouncement(notification: AppNotification) {
+    if (onOpenAnnouncement) {
+      onOpenAnnouncement(notification)
+      return
+    }
+    // The selected row leaves the unread filter after opening.
+    if (filter === 'unread') unreadFilterRef.current?.focus({ preventScroll: true })
+    markNotificationRead(notification.id)
+    setAnnouncement(notification)
+  }
+
   const Heading = popover ? 'h2' : 'h1'
   return <section ref={centerRef} tabIndex={popover ? -1 : undefined} role={popover ? 'dialog' : undefined} aria-labelledby={titleId} className={`notification-center flex min-h-0 flex-col outline-none ${popover ? 'notification-popover header-popover w-[min(25rem,calc(100vw-1rem))] rounded-2xl border border-border bg-surface shadow-2xl' : ''}`}>
     <div className="flex shrink-0 items-center justify-between gap-2 px-4 pt-3">
@@ -42,9 +62,10 @@ export default function NotificationCenter({ onOpen, popover = false }: { onOpen
       </div>
     </div>
     <div className="flex shrink-0 items-center gap-2 px-4 pb-2 pt-2" role="group" aria-label="Lọc thông báo">
-      {(['all', 'unread'] as const).map((value) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)} className={`notification-focus rounded-full border-0 px-3 py-2 text-sm font-semibold ${filter === value ? 'bg-primary/15 text-primary' : 'bg-transparent text-text hover:bg-surface-2'}`}>{value === 'all' ? 'Tất cả' : 'Chưa đọc'}</button>)}
+      {(['all', 'unread'] as const).map((value) => <button key={value} ref={value === 'unread' ? unreadFilterRef : undefined} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)} className={`notification-focus rounded-full border-0 px-3 py-2 text-sm font-semibold ${filter === value ? 'bg-primary/15 text-primary' : 'bg-transparent text-text hover:bg-surface-2'}`}>{value === 'all' ? 'Tất cả' : 'Chưa đọc'}</button>)}
       {popover && <Link to="/notifications" onClick={onOpen} className="notification-focus ml-auto rounded px-1 py-2 text-xs font-medium text-primary no-underline hover:underline">Xem tất cả</Link>}
     </div>
-    <NotificationList filter={filter} onOpen={onOpen} scrollable={popover} />
+    <NotificationList filter={filter} onOpen={onOpen} onOpenAnnouncement={openAnnouncement} scrollable={popover} />
+    {announcement && <SystemAnnouncementDialog notification={announcement} onClose={() => setAnnouncement(null)} />}
   </section>
 }

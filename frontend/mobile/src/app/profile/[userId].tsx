@@ -41,7 +41,6 @@ function profileDraft(profile: UserProfile) {
     education: profile.education ?? '',
     website: profile.website ?? '',
     dateOfBirth: profile.dateOfBirth ?? '',
-    birthdayVisibility: profile.birthdayVisibility === 'public' ? 2 : profile.birthdayVisibility === 'friends' ? 1 : 0,
   }
 }
 
@@ -63,21 +62,31 @@ export default function Profile() {
   const coverUrl = profile.coverUrl ? resolveProfileImageUrl(profile.coverUrl) : null
   const postItems = posts.data?.pages.flatMap(page => page.items) ?? []
 
-  const setImage = (slot: 'avatarMediaId' | 'coverMediaId') => action.mutate(async () => {
+  const setImage = (kind: 'avatar' | 'cover') => action.mutate(async () => {
     const file = await pickMedia(['images'])
-    if (file) await usersApi.updateCurrent({ [slot]: await uploadMedia(file) })
+    if (file) {
+      const mediaId = await uploadMedia(file)
+      const updateImage = kind === 'avatar' ? usersApi.updateAvatar : usersApi.updateCover
+      await updateImage(mediaId)
+    }
   })
 
   return <Screen style={profileStyles.screen}>
     <View style={[profileStyles.coverWrap, { backgroundColor: `${theme.primary}22` }]}>{coverUrl ? <Image source={{ uri: coverUrl }} contentFit="cover" style={profileStyles.cover} /> : <><View style={[profileStyles.coverGlow, { backgroundColor: `${theme.primary}30` }]} /><Icon name="sparkle" color={`${theme.primary}99`} size={44} /></>}</View>
-    <View style={profileStyles.identity}><View style={[profileStyles.avatarFrame, { borderColor: theme.card, backgroundColor: theme.card }]}><Avatar label={profile.displayName} uri={avatarUrl} size={108} /></View><View style={profileStyles.identityCopy}><Label title style={profileStyles.name} numberOfLines={2}>{profile.displayName}</Label>{profile.username && <Text style={{ color: theme.muted, fontSize: 13 }}>@{profile.username}</Text>}</View></View>
+    <View style={profileStyles.identity}>
+      <View style={[profileStyles.avatarFrame, { borderColor: theme.card, backgroundColor: theme.card }]}>
+        <Avatar label={profile.displayName} uri={avatarUrl} size={108} />
+      </View>
+      <Label title style={profileStyles.name} numberOfLines={2}>{profile.displayName}</Label>
+    </View>
     {profile.bio && <Text style={[profileStyles.bio, { color: theme.text }]}>{profile.bio}</Text>}
     <View style={[profileStyles.stats, { borderColor: theme.border, backgroundColor: theme.card }]}><View style={profileStyles.stat}><Text style={{ color: theme.text, fontSize: 16, fontWeight: '900' }}>{profile.followerCount.toLocaleString('vi-VN')}</Text><Text style={{ color: theme.muted, fontSize: 12 }}>người theo dõi</Text></View><View style={[profileStyles.statDivider, { backgroundColor: theme.border }]} /><View style={profileStyles.stat}><Text style={{ color: theme.text, fontSize: 16, fontWeight: '900' }}>{profile.followingCount.toLocaleString('vi-VN')}</Text><Text style={{ color: theme.muted, fontSize: 12 }}>đang theo dõi</Text></View><View style={[profileStyles.statDivider, { backgroundColor: theme.border }]} /><View style={profileStyles.stat}><Text style={{ color: theme.text, fontSize: 16, fontWeight: '900' }}>{postItems.length}</Text><Text style={{ color: theme.muted, fontSize: 12 }}>bài hiển thị</Text></View></View>
     {own ? <>
       <View style={styles.row}>
-        <Button title="Chỉnh sửa hồ sơ" secondary disabled={action.isPending} onPress={() => setDraft(draft ? null : profileDraft(profile))} />
-        <Button title="Đổi ảnh đại diện" compact secondary disabled={action.isPending} onPress={() => setImage('avatarMediaId')} />
-        <Button title="Đổi ảnh bìa" compact secondary disabled={action.isPending} onPress={() => setImage('coverMediaId')} />
+        <Button title="Chỉnh sửa hồ sơ" secondary disabled={action.isPending}
+          onPress={() => setDraft(draft ? null : profileDraft(profile))} />
+        <Button title="Đổi ảnh đại diện" compact secondary disabled={action.isPending} onPress={() => setImage('avatar')} />
+        <Button title="Đổi ảnh bìa" compact secondary disabled={action.isPending} onPress={() => setImage('cover')} />
       </View>
       {draft && <Card style={profileStyles.editCard}>
         <Field label="Tên hiển thị" maxLength={maximumDisplayNameLength} value={draft.displayName} onChangeText={displayName => setDraft({ ...draft, displayName })} editable={!action.isPending} />
@@ -85,19 +94,22 @@ export default function Profile() {
         {extraFields.map(([name, label, maxLength]) => <Field key={name} label={label} value={draft[name]} maxLength={maxLength}
           onChangeText={value => setDraft({ ...draft, [name]: value })} editable={!action.isPending} />)}
         <Field label="Ngày sinh (YYYY-MM-DD)" maxLength={10} value={draft.dateOfBirth} onChangeText={dateOfBirth => setDraft({ ...draft, dateOfBirth })} editable={!action.isPending} />
-        <Label muted>Hiển thị ngày sinh</Label>
-        <View style={styles.row}>{['Chỉ mình tôi', 'Bạn bè', 'Công khai'].map((label, value) =>
-          <Button key={label} title={label} compact secondary={draft.birthdayVisibility !== value} disabled={action.isPending}
-            onPress={() => setDraft({ ...draft, birthdayVisibility: value })} />
-        )}</View>
-        <Button title={action.isPending ? 'Đang lưu…' : 'Lưu thay đổi'} disabled={action.isPending || !draft.displayName.trim()} onPress={() => action.mutate(async () => {
-          await usersApi.updateCurrent({ ...draft, displayName: draft.displayName.trim(), dateOfBirth: draft.dateOfBirth.trim() || undefined })
-          setDraft(null)
-        })} />
+        <Button
+          title={action.isPending ? 'Đang lưu…' : 'Lưu thay đổi'}
+          disabled={action.isPending || !draft.displayName.trim() || !draft.dateOfBirth.trim()}
+          onPress={() => action.mutate(async () => {
+            await usersApi.updateCurrent({ ...draft, displayName: draft.displayName.trim(), dateOfBirth: draft.dateOfBirth.trim() })
+            setDraft(null)
+          })}
+        />
       </Card>}
     </> : <View style={profileStyles.actions}>{status.data?.status !== 'blocked' && <Button title={profile.isFollowing ? 'Đang theo dõi' : 'Theo dõi'} secondary={profile.isFollowing === true} disabled={action.isPending || status.isPending} onPress={() => action.mutate(() => profile.isFollowing ? usersApi.unfollow(userId) : usersApi.follow(userId))} />}{status.data && <FriendActions userId={userId} relationship={status.data} pending={action.isPending} run={work => action.mutate(work)} />}{status.data?.status !== 'blocked' && <Button secondary danger title="Chặn" disabled={action.isPending} onPress={() => Alert.alert('Chặn tài khoản?', 'Bạn sẽ không còn tương tác với tài khoản này.', [{ text: 'Hủy', style: 'cancel' }, { text: 'Chặn', style: 'destructive', onPress: () => action.mutate(() => friendsApi.block(userId)) }])} />}</View>}
     {status.error && <ErrorNotice error={status.error} retry={() => void status.refetch()} />}{action.error && <ErrorNotice error={action.error} />}
     <ProfileDetails details={profile} />
+    {(own || (status.data && status.data.status !== 'blocked')) && <View style={styles.row}>
+      <Button title="Bạn bè" secondary onPress={() => router.push({ pathname: '/friends', params: { userId } })} />
+      {!own && <Button title="Bạn chung" secondary onPress={() => router.push({ pathname: '/friends', params: { userId, tab: 'mutual' } })} />}
+    </View>}
     <Button title="Xem album ảnh" secondary onPress={() => router.push({ pathname: '/albums', params: { userId } })} />
     <View style={profileStyles.postHeading}><View><Label style={{ fontWeight: '900', fontSize: 19 }}>Bài viết</Label><Text style={{ color: theme.muted, fontSize: 12 }}>Những điều {own ? 'bạn' : profile.displayName} đã chia sẻ</Text></View>{own && <Button compact title="Viết bài" onPress={() => router.push('/posts/create')} />}</View>
     {posts.isPending && <Loading />}{postItems.map(post => <PostCard key={post.id} post={post} />)}{!posts.isPending && !posts.error && postItems.length === 0 && <Card tone="soft" style={profileStyles.empty}><Icon name="sparkle" color={theme.accent} size={23} /><Label style={{ fontWeight: '800' }}>Chưa có bài viết để hiển thị</Label><Text style={{ color: theme.muted, fontSize: 13, textAlign: 'center' }}>{own ? 'Hãy chia sẻ một điều nhỏ để bắt đầu dòng thời gian của bạn.' : 'Khi có bài viết công khai, chúng sẽ xuất hiện tại đây.'}</Text></Card>}{posts.error && <ErrorNotice error={posts.error} retry={() => void posts.refetch()} />}{posts.hasNextPage && <Button secondary title={posts.isFetchingNextPage ? 'Đang tải…' : 'Xem thêm bài viết'} disabled={posts.isFetchingNextPage} onPress={() => void posts.fetchNextPage()} />}
@@ -111,7 +123,6 @@ const profileStyles = StyleSheet.create({
   coverGlow: { position: 'absolute', width: 230, height: 230, borderRadius: 115, right: -62, top: -93 },
   identity: { alignItems: 'center', gap: 7, marginTop: -58, paddingHorizontal: 4 },
   avatarFrame: { padding: 3, borderWidth: 3, borderRadius: 62 },
-  identityCopy: { alignItems: 'center', gap: 2 },
   name: { fontSize: 25, lineHeight: 30, textAlign: 'center' },
   bio: { paddingHorizontal: 12, fontSize: 14, lineHeight: 21, textAlign: 'center' },
   stats: { minHeight: 62, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 10, paddingHorizontal: 7 },

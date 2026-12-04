@@ -256,7 +256,7 @@ public sealed class EventsService(
     private async Task<ApplicationError?> ValidateCoverAsync(Guid actor, Guid mediaId, CancellationToken ct)
     {
         var asset = await repository.FindCoverAssetAsync(mediaId, ct);
-        return asset is null || asset.OwnerUserId != actor || asset.MediaType != MediaType.IMAGE || asset.Status != MediaStatus.READY || asset.DeletedAtUtc is not null ? new ApplicationError("invalid_event_cover", "Event cover must be your ready image.", ApplicationErrorType.VALIDATION) : null;
+        return asset is null || asset.OwnerUserId != actor || asset.MediaType != MediaType.IMAGE || asset.DeletedAtUtc is not null ? new ApplicationError("invalid_event_cover", "Event cover must be your ready image.", ApplicationErrorType.VALIDATION) : null;
     }
     private async Task<List<Notification>> QueueParticipantNotificationsAsync(Event item, NotificationType type, CancellationToken ct)
     {

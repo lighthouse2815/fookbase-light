@@ -5,4 +5,5 @@ public sealed record UploadIntentResponse(
     string UploadUrl,
     string UploadMethod,
     IReadOnlyDictionary<string, string> UploadParameters,
-    DateTimeOffset ExpiresAtUtc);
+    DateTimeOffset ExpiresAtUtc,
+    string CompletionToken);

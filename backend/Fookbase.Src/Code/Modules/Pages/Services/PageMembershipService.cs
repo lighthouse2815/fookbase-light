@@ -6,7 +6,6 @@ using Fookbase.Api.Modules.Pages.DTOs.Responses;
 using Fookbase.Api.Modules.Pages.Entities;
 using Fookbase.Api.Modules.Pages.Mappers;
 using Fookbase.Api.Modules.Pages.Repositories;
-using Fookbase.Api.Modules.Profile.Common;
 using Fookbase.Api.Shared.Common;
 using Microsoft.EntityFrameworkCore;
 using static Fookbase.Api.Modules.Pages.Common.PageErrors;
@@ -45,7 +44,7 @@ public sealed class PageMembershipService(
                           join profile in repository.QueryUserProfiles() on member.UserId equals profile.UserId
                           orderby member.JoinedAtUtc descending, member.UserId descending
                           select new PageMemberResponse(
-                              member.UserId, PublicProfileHandle.From(profile.User.UserName), profile.DisplayName,
+                              member.UserId, string.Empty, profile.DisplayName,
                               PagesMapper.RoleName(member.Role), member.JoinedAtUtc))
             .Take(limit + 1)
             .ToListAsync(cancellationToken);
@@ -160,10 +159,10 @@ public sealed class PageMembershipService(
 
         member.ChangeRole(requestedRole, timeProvider.GetUtcNow());
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        var profile = await repository.QueryProfile(userId)
-            .Select(profile => new { Username = profile.User.UserName, profile.DisplayName })
+        var displayName = await repository.QueryProfile(userId)
+            .Select(profile => profile.DisplayName)
             .SingleAsync(cancellationToken);
-        return ApplicationResult<PageMemberResponse>.Success(PagesMapper.ToMemberResponse(member, PublicProfileHandle.From(profile.Username), profile.DisplayName));
+        return ApplicationResult<PageMemberResponse>.Success(PagesMapper.ToMemberResponse(member, string.Empty, displayName));
     }
 
     public async Task<ApplicationResult> RemoveMemberAsync(Guid actorUserId, Guid pageId, Guid userId,

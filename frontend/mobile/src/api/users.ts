@@ -1,4 +1,5 @@
 import { apiRequest } from './client'
+import type { Friend, PagedResponse } from './friends'
 import { getApiBaseUrl } from '../config/env'
 
 export const maximumDisplayNameLength = 20
@@ -10,12 +11,11 @@ interface Birthday {
 
 export interface UserProfile {
   userId: string
-  username: string
   displayName: string
   bio: string | null
-  avatarUrl: string | null
-  coverUrl: string | null
-  dateOfBirth: string | null
+  avatarUrl: string
+  coverUrl: string
+  dateOfBirth?: string | null
   currentCity: string | null
   createdAt: string
   followerCount: number
@@ -23,8 +23,6 @@ export interface UserProfile {
   isFollowing: boolean | null
   isFollowedBy: boolean | null
   friendshipState: string | null
-  birthday?: Birthday | null
-  birthdayVisibility?: 'onlyme' | 'friends' | 'public' | null
   hometown?: string | null
   workplace?: string | null
   education?: string | null
@@ -52,42 +50,40 @@ export interface UserFollow {
   followedAtUtc: string
 }
 
-export interface UserFriend {
-  userId: string
-  friendsSinceUtc: string
+export type UserFriend = Friend
+
+function patchCurrentProfile(path: string, details: UpdateUserProfileDetails | { mediaId: string }) {
+  return apiRequest<UserProfile>(path, {
+    method: 'PATCH',
+    body: JSON.stringify(details),
+  })
 }
 
 export const usersApi = {
   getById: (userId: string) => apiRequest<UserProfile>(`/api/user-profiles/${userId}`),
-  search: (query = '', offset = 0, limit = 20) => {
-    const params = new URLSearchParams({ offset: String(offset), limit: String(limit) })
-    if (query.trim()) params.set('query', query.trim())
-
-    return apiRequest<UserSearchResponse>(`/api/user-profiles/search?${params.toString()}`)
-  },
   getCurrent: () => apiRequest<UserProfile>('/api/user-profiles/me'),
-  updateCurrent: (details: UpdateUserProfileDetails) =>
-    apiRequest<UserProfile>('/api/user-profiles/me', {
-      method: 'PATCH',
-      body: JSON.stringify(details),
-    }),
+  updateCurrent: (details: UpdateUserProfileDetails) => patchCurrentProfile('/api/user-profiles/me', details),
+  updateAvatar: (mediaId: string) => patchCurrentProfile('/api/user-profiles/me/avatar', { mediaId }),
+  updateCover: (mediaId: string) => patchCurrentProfile('/api/user-profiles/me/cover', { mediaId }),
   follow: (userId: string) =>
     apiRequest<void>(`/api/users/${userId}/follow`, { method: 'POST' }),
   unfollow: (userId: string) =>
     apiRequest<void>(`/api/users/${userId}/follow`, { method: 'DELETE' }),
-  getFollowers: (userId: string, cursor?: string, limit = 20) => {
+  getFollowers: (userId: string, cursor?: string, limit = 20, init?: RequestInit, search?: string) => {
     const query = new URLSearchParams({ limit: String(limit) })
     if (cursor) query.set('cursor', cursor)
-    return apiRequest<CursorPageResponse<UserFollow>>(`/api/users/${userId}/followers?${query.toString()}`)
+    if (search) query.set('search', search)
+    return apiRequest<CursorPageResponse<UserFollow>>(`/api/users/${userId}/followers?${query.toString()}`, init)
   },
-  getFollowing: (userId: string, cursor?: string, limit = 20) => {
+  getFollowing: (userId: string, cursor?: string, limit = 20, init?: RequestInit, search?: string) => {
     const query = new URLSearchParams({ limit: String(limit) })
     if (cursor) query.set('cursor', cursor)
-    return apiRequest<CursorPageResponse<UserFollow>>(`/api/users/${userId}/following?${query.toString()}`)
+    if (search) query.set('search', search)
+    return apiRequest<CursorPageResponse<UserFollow>>(`/api/users/${userId}/following?${query.toString()}`, init)
   },
-  getFriends: (userId: string, offset = 0, limit = 20) =>
-    apiRequest<{ items: UserFriend[]; offset: number; limit: number; total: number }>(
-      `/api/users/${userId}/friends?offset=${offset}&limit=${limit}`,
+  getFriends: (userId: string, offset = 0, limit = 20, init?: RequestInit, search?: string) =>
+    apiRequest<PagedResponse<UserFriend>>(
+      `/api/users/${userId}/friends?offset=${offset}&limit=${limit}${search ? `&search=${encodeURIComponent(search)}` : ''}`, init,
     ),
 }
 
@@ -96,21 +92,11 @@ export const birthdaysApi = {
   getUpcoming: (days = 7) => apiRequest<BirthdayFriend[]>(`/api/birthdays/upcoming?days=${days}`),
 }
 
-export interface UserSearchResponse {
-  items: UserProfile[]
-  offset: number
-  limit: number
-  total: number
-}
-
 export interface UpdateUserProfileDetails {
-  displayName?: string | null
+  displayName: string
+  dateOfBirth: string
   bio?: string | null
-  dateOfBirth?: string | null
   currentCity?: string | null
-  avatarMediaId?: string | null
-  coverMediaId?: string | null
-  birthdayVisibility?: number | null
   hometown?: string | null
   workplace?: string | null
   education?: string | null

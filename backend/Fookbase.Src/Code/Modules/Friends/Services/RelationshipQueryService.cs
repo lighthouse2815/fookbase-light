@@ -1,49 +1,55 @@
-using Fookbase.Api.Modules.Friends.Domain.ValueObjects;
+using Fookbase.Api.Modules.Friends.Common;
 using Fookbase.Api.Modules.Friends.DTOs.Responses;
 using Fookbase.Api.Modules.Friends.Repositories;
-using Fookbase.Api.Shared.Common;
-using Microsoft.EntityFrameworkCore;
+using Fookbase.Api.Modules.Profile.Domain.Enums;
+using Fookbase.Api.Modules.Profile.Repositories;
+using Volo.Abp.Domain.Repositories;
 
 namespace Fookbase.Api.Modules.Friends.Services;
 
-public sealed class RelationshipQueryService(FriendsRepository repository)
+public sealed class RelationshipQueryService(
+    FriendRequestRepository friendRequestRepository,
+    FriendshipRepository friendshipRepository,
+    UserBlockRepository userBlockRepository,
+    UserFollowRepository userFollowRepository,
+    UserProfileRepository userProfileRepository,
+    UserPrivacySettingsRepository userPrivacySettingsRepository)
 {
-    public async Task<ApplicationResult<RelationshipStatusResponse>> GetStatusAsync(
+    public async Task<RelationshipStatusResponse> GetStatusAsync(
         Guid actorUserId,
         Guid otherUserId,
         CancellationToken cancellationToken = default)
     {
         if (actorUserId == otherUserId)
         {
-            return ApplicationResult<RelationshipStatusResponse>.Success(
-                new RelationshipStatusResponse(otherUserId, "self"));
+            return new RelationshipStatusResponse(otherUserId, "self");
         }
 
         var pair = UserPair.Create(actorUserId, otherUserId);
-        if (await repository.IsBlockedAsync(actorUserId, otherUserId, cancellationToken))
+        if (await userBlockRepository.IsBlockedAsync(actorUserId, otherUserId, cancellationToken))
         {
-            return ApplicationResult<RelationshipStatusResponse>.Success(
-                new RelationshipStatusResponse(otherUserId, "blocked"));
+            return new RelationshipStatusResponse(otherUserId, "blocked");
         }
 
-        if (await repository.FriendshipExistsAsync(pair, cancellationToken))
+        if (await friendshipRepository.AnyAsync(UserPair.MatchesFriendship(pair), cancellationToken))
         {
-            return ApplicationResult<RelationshipStatusResponse>.Success(
-                new RelationshipStatusResponse(otherUserId, "friends"));
+            return new RelationshipStatusResponse(otherUserId, "friends");
         }
 
-        var pendingRequest = await repository.FindPendingRequestAsync(pair, cancellationToken);
+        using var trackingScope = friendRequestRepository.DisableTracking();
+        var pendingRequest = await friendRequestRepository.FindAsync(
+            UserPair.MatchesPendingFriendRequest(pair),
+            includeDetails: false,
+            cancellationToken: cancellationToken);
         if (pendingRequest is null)
         {
-            return ApplicationResult<RelationshipStatusResponse>.Success(
-                new RelationshipStatusResponse(otherUserId, "none"));
+            return new RelationshipStatusResponse(otherUserId, "none");
         }
 
         var status = pendingRequest.SenderUserId == actorUserId
             ? "request_sent"
             : "request_received";
-        return ApplicationResult<RelationshipStatusResponse>.Success(
-            new RelationshipStatusResponse(otherUserId, status, pendingRequest.Id));
+        return new RelationshipStatusResponse(otherUserId, status, pendingRequest.Id);
     }
 
     public async Task<IReadOnlyDictionary<Guid, RelationshipStatusResponse>> GetStatusesAsync(
@@ -63,9 +69,9 @@ public sealed class RelationshipQueryService(FriendsRepository repository)
             return statuses;
         }
 
-        var pendingRequests = await repository.QueryPendingRequests(actorUserId, relationshipUserIds)
-            .Select(request => new { request.Id, request.SenderUserId, request.ReceiverUserId })
-            .ToListAsync(cancellationToken);
+        var pendingRequests = await friendRequestRepository.LoadPendingRequestRowsAsync(
+            actorUserId, relationshipUserIds, cancellationToken);
+
         foreach (var request in pendingRequests)
         {
             var otherUserId = request.SenderUserId == actorUserId
@@ -77,13 +83,15 @@ public sealed class RelationshipQueryService(FriendsRepository repository)
                 request.Id);
         }
 
-        var friendUserIds = await repository.LoadFriendUserIdsAsync(actorUserId, relationshipUserIds, cancellationToken);
+        var friendUserIds = await friendshipRepository.LoadFriendUserIdsAsync(
+            actorUserId, relationshipUserIds, cancellationToken);
         foreach (var friendUserId in friendUserIds)
         {
             statuses[friendUserId] = new RelationshipStatusResponse(friendUserId, "friends");
         }
 
-        var blockedUserIds = await repository.LoadBlockedUserIdsAsync(actorUserId, relationshipUserIds, cancellationToken);
+        var blockedUserIds = await userBlockRepository.LoadBlockedUserIdsAsync(
+            actorUserId, relationshipUserIds, cancellationToken);
         foreach (var blockedUserId in blockedUserIds)
         {
             statuses[blockedUserId] = new RelationshipStatusResponse(blockedUserId, "blocked");
@@ -96,10 +104,45 @@ public sealed class RelationshipQueryService(FriendsRepository repository)
         Guid userId,
         CancellationToken cancellationToken = default)
     {
-        var friendUserIds = await repository.LoadAllFriendUserIdsAsync(userId, cancellationToken);
-        var blockedUserIds = await repository.LoadAllBlockedUserIdsAsync(userId, cancellationToken);
-        var followedUserIds = await repository.LoadFollowedUserIdsAsync(userId, cancellationToken);
+        var friendUserIds = await friendshipRepository.LoadAllFriendUserIdsAsync(userId, cancellationToken);
+        var blockedUserIds = await userBlockRepository.LoadAllBlockedUserIdsAsync(userId, cancellationToken);
+        var followedUserIds = await userFollowRepository.LoadFollowedUserIdsAsync(userId, cancellationToken);
 
         return new RelationshipAccessSnapshot(friendUserIds, blockedUserIds, followedUserIds);
+    }
+
+    internal async Task<bool> CanViewRelationshipListAsync(
+        Guid viewerUserId,
+        Guid ownerUserId,
+        bool isFollowList,
+        CancellationToken cancellationToken)
+    {
+        var hasActiveProfile = await userProfileRepository.AnyAsync(
+            profile => profile.UserId == ownerUserId && profile.User.IsActive,
+            cancellationToken);
+        if (!hasActiveProfile)
+        {
+            return false;
+        }
+
+        if (viewerUserId == ownerUserId)
+        {
+            return true;
+        }
+
+        if (await userBlockRepository.IsBlockedAsync(viewerUserId, ownerUserId, cancellationToken))
+        {
+            return false;
+        }
+
+        var visibility = await userPrivacySettingsRepository.FindRelationshipListVisibilityAsync(
+            ownerUserId, isFollowList, cancellationToken) ?? RelationshipListVisibility.PUBLIC;
+        return visibility switch
+        {
+            RelationshipListVisibility.PUBLIC => true,
+            RelationshipListVisibility.FRIENDS => await friendshipRepository.AnyAsync(
+                UserPair.MatchesFriendship(UserPair.Create(viewerUserId, ownerUserId)), cancellationToken),
+            _ => false
+        };
     }
 }

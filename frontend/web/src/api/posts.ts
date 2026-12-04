@@ -12,6 +12,7 @@ export interface PostDisplayIdentity {
 export interface ContentMention {
   userId: string
   username: string
+  displayName?: string | null
   startIndex: number
   length: number
 }

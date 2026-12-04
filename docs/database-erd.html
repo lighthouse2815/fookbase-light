@@ -2602,7 +2602,7 @@
       "label": "Chặn người dùng",
       "purpose": "Lưu quan hệ chặn có chiều: BlockerUserId là người chặn, BlockedUserId là tài khoản bị chặn. CreatedAtUtc ghi thời điểm chặn.",
       "module": "friends",
-      "note": "PK ghép (BlockerUserId, BlockedUserId); cả hai cột đồng thời là FK tới AspNetUsers. Cột database BlockedUserId được ánh xạ từ property BlockedAccountId. CHECK yêu cầu hai người khác nhau."
+      "note": "PK ghép (BlockerUserId, BlockedUserId); cả hai cột đồng thời là FK tới AspNetUsers. CHECK yêu cầu hai người khác nhau."
     },
     "Posts": {
       "name": "Posts",
@@ -6955,11 +6955,11 @@
 {
   "title": "Hồ sơ cá nhân và quyền riêng tư",
   "purpose": "Users cung cấp hồ sơ công khai, cập nhật thông tin cá nhân, cài đặt quyền riêng tư, lịch sinh nhật bạn bè và các API quan hệ trên trang cá nhân.",
-  "scope": "Hai bảng thuộc module là UserProfiles và UserPrivacySettings. Xác thực do Identity cung cấp; media gọi Media và Photos; quan hệ bạn bè, theo dõi và chặn dùng FriendsService. Đổi avatar hoặc ảnh bìa có thể tạo bài viết qua Posts.",
+  "scope": "Hai bảng thuộc module là UserProfiles và UserPrivacySettings. Xác thực do Identity cung cấp; media gọi Media và Photos; quan hệ bạn bè, theo dõi và chặn dùng module Friends. Đổi avatar hoặc ảnh bìa có thể tạo bài viết qua Posts.",
   "groups": [
     {"id": "profiles", "name": "Hồ sơ cá nhân", "description": "Xem, tìm kiếm, cập nhật hồ sơ và lấy ảnh đại diện hoặc ảnh bìa."},
     {"id": "privacy", "name": "Quyền riêng tư và sinh nhật", "description": "Thiết lập quyền hiển thị và xem sinh nhật của bạn bè đủ điều kiện."},
-    {"id": "relationships", "name": "Quan hệ trên trang cá nhân", "description": "Theo dõi và xem danh sách quan hệ; các thao tác được xử lý bởi FriendsService."}
+    {"id": "relationships", "name": "Quan hệ trên trang cá nhân", "description": "Theo dõi và xem danh sách quan hệ; các thao tác được xử lý bởi module Friends."}
   ],
   "actors": [
     {"id": "guest", "name": "Khách", "role": "Được xem và tìm kiếm hồ sơ, lấy avatar hoặc ảnh bìa qua các API công khai."},
@@ -6969,42 +6969,33 @@
   "rules": [
     {"text": "API xem và tìm kiếm hồ sơ chỉ lấy tài khoản đang hoạt động. Khi người xem đã đăng nhập, hồ sơ bị chặn theo một trong hai chiều bị loại khỏi kết quả.", "source": "Services/UserProfileService.cs"},
     {"text": "Tìm kiếm theo tên hiển thị, không phân biệt hoa thường; offset không âm và limit từ 1 đến 50. Không có query thì trả danh sách được phép xem.", "source": "Services/UserProfileService.cs"},
-    {"text": "Cập nhật hồ sơ là PATCH: trường null giữ giá trị hiện tại; chuỗi tùy chọn được chuẩn hóa. Ngày sinh không được ở tương lai; Website phải là HTTP hoặc HTTPS.", "source": "DTOs/Requests/UpdateUserProfileRequest.cs"},
+    {"text": "PATCH hồ sơ yêu cầu tên hiển thị từ 1 đến 20 ký tự sau khi bỏ khoảng trắng ở hai đầu và ngày sinh hợp lệ theo định dạng YYYY-MM-DD. Trường tùy chọn có giá trị null giữ giá trị hiện tại. Chuỗi tùy chọn được chuẩn hóa. Ngày sinh không được ở tương lai. Website phải là HTTP hoặc HTTPS.", "source": "DTOs/Requests/UpdateUserProfileRequest.cs"},
     {"text": "Avatar và ảnh bìa phải là media ảnh hợp lệ của chính người dùng. Thay ảnh đồng bộ tham chiếu media, album hệ thống và bài viết cập nhật ảnh trong giao dịch.", "source": "Services/UserProfileService.cs"},
     {"text": "Quyền riêng tư mặc định: bài viết PUBLIC, lời mời EVERYONE, danh sách bạn bè và theo dõi PUBLIC. Cài đặt được tạo khi chưa tồn tại; PATCH chỉ thay các giá trị được cung cấp.", "source": "Domain/Entities/UserPrivacySettings.cs"},
     {"text": "Ngày sinh đầy đủ chỉ trả cho chủ hồ sơ. Người xem đã đăng nhập có thể nhận tháng/ngày theo PUBLIC hoặc FRIENDS; mặc định BirthdayVisibility là ONLY_ME.", "source": "Services/UserProfileService.cs"},
     {"text": "Sinh nhật chỉ lấy từ bạn bè hoạt động, có ngày sinh, không đặt ONLY_ME và không bị chặn. Upcoming mặc định 7 ngày, cho phép 1 đến 30 ngày, không gồm hôm nay; ngày 29/2 được quy về ngày cuối tháng 2 khi cần.", "source": "Services/UserProfileService.cs"},
-    {"text": "Theo dõi và xem danh sách quan hệ tuân thủ chặn hai chiều và quyền PUBLIC, FRIENDS hoặc ONLY_ME. Chủ danh sách được xem danh sách của mình.", "source": "../Friends/Services/FriendsService.cs"}
+    {"text": "Theo dõi và xem danh sách quan hệ tuân thủ chặn hai chiều và quyền PUBLIC, FRIENDS hoặc ONLY_ME. Chủ danh sách được xem danh sách của mình.", "source": "../Friends/Services/RelationshipQueryService.cs"}
   ],
   "usecases": [
     {
       "id": "UC-US-01", "name": "Xem hồ sơ", "group": "profiles",
       "goal": "Xem hồ sơ của bản thân hoặc người dùng khác.", "actor": "Khách hoặc người dùng; chủ hồ sơ cho API me",
       "preconditions": "Hồ sơ và tài khoản đang hoạt động; API me yêu cầu đăng nhập. Người xem đã đăng nhập không bị chặn với chủ hồ sơ.",
-      "steps": ["Gọi users/{userId} hoặc users/me.", "Hệ thống truy vấn hồ sơ, số lượng theo dõi và trạng thái quan hệ của người xem.", "Trả thông tin công khai; chỉ chủ hồ sơ nhận ngày sinh đầy đủ và cài đặt hiển thị sinh nhật."],
+      "steps": ["Gọi user-profiles/{userId} hoặc user-profiles/me.", "Hệ thống truy vấn hồ sơ, số lượng theo dõi và trạng thái quan hệ của người xem.", "Trả tên hiển thị và thông tin công khai của hồ sơ. Chủ hồ sơ và người được phép xem sinh nhật nhận ngày sinh đầy đủ, gồm cả năm."],
       "alternatives": ["Hồ sơ không tồn tại, tài khoản không hoạt động hoặc bị chặn: trả không tìm thấy.", "Không đủ quyền xem sinh nhật: dữ liệu sinh nhật được ẩn; thông tin hồ sơ còn lại vẫn có thể được trả."],
       "postconditions": "Trả hồ sơ phù hợp với người xem; không thay đổi dữ liệu.",
-      "endpoints": ["GET /api/users/{userId:guid}", "GET /api/users/me"],
+      "endpoints": ["GET /api/user-profiles/{userId:guid}", "GET /api/user-profiles/me"],
       "tables": ["UserProfiles", "AspNetUsers", "UserFollows", "Friendships", "FriendRequests", "BlockedUsers"],
       "sources": ["Controllers/UserProfileController.cs", "Services/UserProfileService.cs"]
     },
     {
-      "id": "UC-US-02", "name": "Tìm kiếm hồ sơ", "group": "profiles",
-      "goal": "Tìm người dùng theo tên hiển thị.", "actor": "Khách hoặc người dùng", "preconditions": "offset không âm; limit từ 1 đến 50.",
-      "steps": ["Gửi query, offset và limit đến users/search.", "Hệ thống lọc tên hiển thị, tài khoản hoạt động và điều kiện chặn; sắp xếp theo tên.", "Trả trang hồ sơ cùng offset, limit và tổng số kết quả."],
-      "alternatives": ["Phân trang không hợp lệ: trả lỗi.", "Query trống: bỏ điều kiện tên. Không có kết quả: trả danh sách rỗng."],
-      "postconditions": "Trả danh sách hồ sơ được phép xem; không thay đổi dữ liệu.",
-      "endpoints": ["GET /api/users/search"], "tables": ["UserProfiles", "AspNetUsers", "BlockedUsers", "UserFollows", "Friendships", "FriendRequests"],
-      "sources": ["Controllers/UserProfileController.cs", "Services/UserProfileService.cs"]
-    },
-    {
       "id": "UC-US-03", "name": "Cập nhật hồ sơ", "group": "profiles",
-      "goal": "Thay đổi thông tin cá nhân, avatar, ảnh bìa hoặc quyền hiển thị sinh nhật.", "actor": "Chủ hồ sơ đã đăng nhập",
+      "goal": "Thay đổi thông tin cá nhân, ảnh đại diện hoặc ảnh bìa.", "actor": "Chủ hồ sơ đã đăng nhập",
       "preconditions": "Hồ sơ tồn tại; thông tin hợp lệ; media mới là ảnh thuộc người dùng, sẵn sàng sử dụng và chưa bị xóa.",
-      "steps": ["Gửi các trường cần thay đổi đến PATCH users/me.", "Hệ thống kiểm tra ngày sinh, độ dài, Website và media.", "Cập nhật hồ sơ và tham chiếu media; thêm ảnh vào album hệ thống. Nếu avatar hoặc ảnh bìa thay đổi, tạo bài viết với quyền riêng tư mặc định.", "Commit giao dịch và trả hồ sơ đã cập nhật."],
+      "steps": ["Gửi tên hiển thị, ngày sinh và các trường cần thay đổi đến PATCH user-profiles/me.", "Hệ thống kiểm tra ngày sinh, độ dài, Website và media.", "Cập nhật hồ sơ và tham chiếu media; thêm ảnh vào album hệ thống. Nếu avatar hoặc ảnh bìa thay đổi, tạo bài viết với quyền riêng tư mặc định.", "Commit giao dịch và trả hồ sơ đã cập nhật."],
       "alternatives": ["Ngày sinh tương lai, Website hoặc media không hợp lệ: trả lỗi validation.", "Hồ sơ không tồn tại: trả không tìm thấy. Đồng bộ dữ liệu phụ thất bại: rollback giao dịch.", "Trường null giữ nguyên; gửi lại cùng media không tạo bài viết cập nhật ảnh mới."],
       "postconditions": "Hồ sơ và các dữ liệu liên quan được cập nhật nhất quán; UpdatedAt được ghi lại.",
-      "endpoints": ["PATCH /api/users/me"], "tables": [
+      "endpoints": ["PATCH /api/user-profiles/me"], "tables": [
                                               "UserProfiles",
                                               "MediaAssets",
                                               "UserPrivacySettings",
@@ -7017,12 +7008,12 @@
     },
     {
       "id": "UC-US-04", "name": "Xem avatar và ảnh bìa", "group": "profiles",
-      "goal": "Nhận URL đọc của ảnh đại diện hoặc ảnh bìa đã gắn media.", "actor": "Khách hoặc người dùng", "preconditions": "Hồ sơ có AvatarMediaId hoặc CoverMediaId; media được phép đọc.",
-      "steps": ["Gọi users/{userId}/avatar hoặc users/{userId}/cover.", "Hệ thống lấy media ID từ hồ sơ, nhờ MediaService tạo URL đọc và trả redirect đến URL đó."],
-      "alternatives": ["Không có media ID hoặc không tạo được URL đọc: trả 404.", "Endpoint này lấy media trực tiếp; điều kiện chặn của API xem hồ sơ không được áp dụng tại đây."],
-      "postconditions": "Client được chuyển hướng tới media hợp lệ; không thay đổi hồ sơ.",
-      "endpoints": ["GET /api/users/{userId:guid}/avatar", "GET /api/users/{userId:guid}/cover"], "tables": ["UserProfiles", "AspNetUsers", "MediaAssets"],
-      "sources": ["Controllers/UserProfileController.cs", "Services/UserProfileService.cs", "../Media/Services/MediaService.cs"]
+      "goal": "Tải ảnh đại diện và ảnh bìa trực tiếp từ Cloudinary.", "actor": "Khách hoặc người dùng",
+      "steps": ["Lấy hồ sơ để nhận avatarUrl và coverUrl.", "Client tải ảnh từ URL Cloudinary trong response."],
+      "alternatives": ["Hồ sơ thiếu ảnh hợp lệ: dùng URL Cloudinary của ảnh mặc định."],
+      "postconditions": "Client hiển thị ảnh hồ sơ; dữ liệu hồ sơ giữ nguyên.",
+      "endpoints": ["GET /api/user-profiles/{userId:guid}"], "tables": ["UserProfiles", "AspNetUsers", "MediaAssets"],
+      "sources": ["Controllers/UserProfileController.cs", "Services/UserProfileService.cs", "Repositories/UserProfileRepository.cs", "Common/ProfileImageUrls.cs"]
     },
     {
       "id": "UC-US-05", "name": "Xem quyền riêng tư", "group": "privacy",
@@ -7053,34 +7044,34 @@
     {
       "id": "UC-US-08", "name": "Theo dõi người dùng", "group": "relationships",
       "goal": "Tạo quan hệ theo dõi một chiều trên trang cá nhân.", "actor": "Người dùng đã đăng nhập", "preconditions": "Đích khác bản thân, có tài khoản hoạt động và hồ sơ; không bị chặn ở cả hai chiều.",
-      "steps": ["Gọi POST users/{userId}/follow.", "FriendsService kiểm tra đích và điều kiện chặn, tạo UserFollow trong giao dịch.", "Nếu hai người chưa là bạn, gửi thông báo theo dõi qua Notifications sau commit."],
+      "steps": ["Gọi POST users/{userId}/follow.", "UserFollowService kiểm tra đích và điều kiện chặn, tạo UserFollow trong giao dịch.", "Nếu hai người chưa là bạn, gửi thông báo theo dõi qua Notifications sau commit."],
       "alternatives": ["Đã theo dõi: trả thành công mà không tạo trùng.", "Tự theo dõi, đích không đủ điều kiện hoặc bị chặn: từ chối."], "postconditions": "Quan hệ theo dõi được tạo; không tự tạo quan hệ bạn bè.",
       "endpoints": ["POST /api/users/{userId:guid}/follow"], "tables": ["UserFollows", "AspNetUsers", "UserProfiles", "Friendships", "BlockedUsers", "Notifications"],
-      "sources": ["Controllers/UserRelationshipsController.cs", "../Friends/Services/FriendsService.cs"]
+      "sources": ["../Friends/Controllers/UserFollowController.cs", "../Friends/Services/UserFollowService.cs"]
     },
     {
       "id": "UC-US-09", "name": "Bỏ theo dõi người dùng", "group": "relationships",
       "goal": "Xóa quan hệ theo dõi do chính người dùng tạo.", "actor": "Người dùng đã đăng nhập", "preconditions": "Đích khác bản thân.",
-      "steps": ["Gọi DELETE users/{userId}/follow.", "FriendsService khóa cặp người dùng và xóa quan hệ theo dõi của người gọi nếu tồn tại."],
+      "steps": ["Gọi DELETE users/{userId}/follow.", "UserFollowService khóa cặp người dùng và xóa quan hệ theo dõi của người gọi nếu tồn tại."],
       "alternatives": ["Chưa theo dõi: thao tác vẫn thành công.", "Đích là bản thân: từ chối."], "postconditions": "Không còn theo dõi theo chiều người gọi đến đích; các quan hệ khác giữ nguyên.",
       "endpoints": ["DELETE /api/users/{userId:guid}/follow"], "tables": ["UserFollows"],
-      "sources": ["Controllers/UserRelationshipsController.cs", "../Friends/Services/FriendsService.cs"]
+      "sources": ["../Friends/Controllers/UserFollowController.cs", "../Friends/Services/UserFollowService.cs"]
     },
     {
       "id": "UC-US-10", "name": "Xem danh sách theo dõi", "group": "relationships",
       "goal": "Xem người theo dõi hoặc người được theo dõi của một tài khoản.", "actor": "Người dùng đã đăng nhập", "preconditions": "Chủ danh sách hoạt động, có hồ sơ; không bị chặn; được phép theo FollowListVisibility. limit từ 1 đến 100.",
-      "steps": ["Gọi users/{userId}/followers hoặc following với cursor và limit.", "FriendsService kiểm tra quyền PUBLIC, FRIENDS hoặc chủ danh sách; xác minh cursor theo người xem, chủ danh sách và loại danh sách.", "Lọc hồ sơ đủ điều kiện, sắp xếp theo thời điểm theo dõi và trả trang cùng NextCursor."],
+      "steps": ["Gọi users/{userId}/followers hoặc following với cursor và limit.", "UserFollowService kiểm tra quyền PUBLIC, FRIENDS hoặc chủ danh sách; xác minh cursor theo người xem, chủ danh sách và loại danh sách.", "Lọc hồ sơ đủ điều kiện, sắp xếp theo thời điểm theo dõi và trả trang cùng NextCursor."],
       "alternatives": ["Không được phép xem hoặc đích không hợp lệ: trả không tìm thấy.", "Cursor hoặc limit không hợp lệ: từ chối. Không có quan hệ: trả trang rỗng."], "postconditions": "Trả danh sách được phép xem; không thay đổi quan hệ.",
       "endpoints": ["GET /api/users/{userId:guid}/followers", "GET /api/users/{userId:guid}/following"], "tables": ["UserFollows", "UserProfiles", "AspNetUsers", "UserPrivacySettings", "Friendships", "BlockedUsers"],
-      "sources": ["Controllers/UserRelationshipsController.cs", "../Friends/Services/FriendsService.cs", "../Friends/DTOs/Requests/FollowPageRequest.cs"]
+      "sources": ["../Friends/Controllers/UserFollowController.cs", "../Friends/Services/UserFollowService.cs", "../Friends/DTOs/Requests/FollowPageRequest.cs"]
     },
     {
       "id": "UC-US-11", "name": "Xem bạn bè trên hồ sơ", "group": "relationships",
       "goal": "Xem danh sách bạn bè của một tài khoản theo cài đặt hiển thị.", "actor": "Người dùng đã đăng nhập", "preconditions": "Chủ danh sách hoạt động và có hồ sơ; không bị chặn; có quyền theo FriendListVisibility. offset không âm, limit từ 1 đến 100.",
-      "steps": ["Gọi users/{userId}/friends với offset và limit.", "FriendsService kiểm tra quyền hiển thị, lấy quan hệ Friendship và trả trang danh sách bạn bè."],
+      "steps": ["Gọi users/{userId}/friends với offset và limit.", "FriendshipService kiểm tra quyền hiển thị, lấy quan hệ Friendship và trả trang danh sách bạn bè."],
       "alternatives": ["Không được phép xem hoặc đích không hợp lệ: trả không tìm thấy.", "Phân trang không hợp lệ: trả lỗi validation."], "postconditions": "Trả trang bạn bè phù hợp với quyền của người xem.",
       "endpoints": ["GET /api/users/{userId:guid}/friends"], "tables": ["Friendships", "AspNetUsers", "UserProfiles", "UserPrivacySettings", "BlockedUsers"],
-      "sources": ["Controllers/UserRelationshipsController.cs", "../Friends/Services/FriendsService.cs", "../Friends/DTOs/Requests/FriendPageRequest.cs"]
+      "sources": ["../Friends/Controllers/FriendshipController.cs", "../Friends/Services/FriendshipService.cs", "../Friends/DTOs/Requests/FriendPageRequest.cs"]
     }
   ]
 }
@@ -7103,12 +7094,12 @@
   ],
   "rules": [
     {"text": "Mọi endpoint Friends yêu cầu đăng nhập. Không gửi lời mời, hủy kết bạn hoặc chặn chính mình; trạng thái với bản thân được trả là self.", "source": "Controllers/FriendsController.cs"},
-    {"text": "Cặp người dùng được chuẩn hóa theo thứ tự ID. Mỗi cặp chỉ có một lời mời PENDING và một Friendship; thay đổi quan hệ dùng giao dịch cùng khóa theo cặp để tránh xử lý đồng thời bị trùng.", "source": "Services/FriendsService.cs"},
-    {"text": "Gửi lời mời bị từ chối khi đã là bạn, đã có lời mời PENDING ở bất kỳ chiều nào, bị chặn hai chiều hoặc không thỏa chính sách FRIENDS_OF_FRIENDS của người nhận.", "source": "Services/FriendsService.cs"},
+    {"text": "Cặp người dùng được chuẩn hóa theo thứ tự ID. Mỗi cặp chỉ có một lời mời PENDING và một Friendship; thay đổi quan hệ dùng giao dịch cùng khóa theo cặp để tránh xử lý đồng thời bị trùng.", "source": "Services/FriendRequestService.cs"},
+    {"text": "Gửi lời mời bị từ chối khi đã là bạn, đã có lời mời PENDING ở bất kỳ chiều nào, bị chặn hai chiều hoặc không thỏa chính sách FRIENDS_OF_FRIENDS của người nhận.", "source": "Services/FriendRequestService.cs"},
     {"text": "Chỉ người nhận được chấp nhận hoặc từ chối; chỉ người gửi được hủy. Các thao tác này yêu cầu trạng thái PENDING và lưu RespondedAtUtc.", "source": "Domain/Entities/FriendRequest.cs"},
-    {"text": "Chấp nhận lời mời tạo Friendship và bảo đảm có theo dõi ở cả hai chiều. Hủy kết bạn chỉ xóa Friendship, không tự xóa theo dõi.", "source": "Services/FriendsService.cs"},
-    {"text": "Chặn là quan hệ có hướng, nhưng hạn chế tương tác xét cả hai chiều. Chặn xóa Friendship, xóa theo dõi hai chiều và hủy lời mời PENDING. Bỏ chặn không khôi phục các quan hệ đã xóa.", "source": "Services/FriendsService.cs"},
-    {"text": "Gửi và chấp nhận lời mời lưu một Notification chung cùng giao dịch. Chuông và API bạn bè dùng cùng ID và trạng thái đã đọc; sau commit mới phát realtime. Migration giữ khả năng xử lý ID thông báo cũ.", "source": "Services/FriendsService.cs"},
+    {"text": "Chấp nhận lời mời tạo Friendship và bảo đảm có theo dõi ở cả hai chiều. Hủy kết bạn chỉ xóa Friendship, không tự xóa theo dõi.", "source": "Services/FriendRequestService.cs"},
+    {"text": "Chặn là quan hệ có hướng, nhưng hạn chế tương tác xét cả hai chiều. Chặn xóa Friendship, xóa theo dõi hai chiều và hủy lời mời PENDING. Bỏ chặn không khôi phục các quan hệ đã xóa.", "source": "Services/UserBlockService.cs"},
+    {"text": "Gửi và chấp nhận lời mời lưu một Notification chung cùng giao dịch. Chuông và API bạn bè dùng cùng ID và trạng thái đã đọc; sau commit mới phát realtime. Migration giữ khả năng xử lý ID thông báo cũ.", "source": "Services/FriendRequestService.cs"},
     {"text": "Danh sách dùng offset/limit, mặc định 20 và tối đa 100. Gợi ý dùng cursor gắn với người xem, limit tối đa theo cấu hình và không vượt 50; loại bản thân, bạn hiện tại, cặp đang chờ và người bị chặn.", "source": "Services/FriendSuggestionService.cs"}
   ],
   "usecases": [
@@ -7119,7 +7110,7 @@
       "alternatives": ["Tự gửi, đã là bạn, đã có lời mời đang chờ, bị chặn hoặc chính sách FRIENDS_OF_FRIENDS không được thỏa: từ chối.", "Hai yêu cầu ngược chiều đồng thời: chỉ một lời mời PENDING được tạo."],
       "postconditions": "Có một lời mời đang chờ và thông báo đã lưu; chưa tạo quan hệ bạn bè.",
       "endpoints": ["POST /api/friends/requests/{userId:guid}"], "tables": ["FriendRequests", "Friendships", "BlockedUsers", "UserPrivacySettings", "Notifications", "AspNetUsers"],
-      "sources": ["Controllers/FriendsController.cs", "Services/FriendsService.cs", "Domain/Entities/FriendRequest.cs"]
+      "sources": ["Controllers/FriendRequestController.cs", "Services/FriendRequestService.cs", "Domain/Entities/FriendRequest.cs"]
     },
     {
       "id": "UC-FR-02", "name": "Chấp nhận lời mời", "group": "requests",
@@ -7128,7 +7119,7 @@
       "alternatives": ["Không phải người nhận, lời mời đã xử lý, bị chặn hoặc đã là bạn: từ chối.", "Lời mời không tồn tại: trả không tìm thấy. Chấp nhận đồng thời không tạo trùng Friendship."],
       "postconditions": "Hai người là bạn và theo dõi nhau; lời mời đã ACCEPTED; người gửi có thông báo chấp nhận.",
       "endpoints": ["POST /api/friends/requests/{requestId:guid}/accept"], "tables": ["FriendRequests", "Friendships", "UserFollows", "BlockedUsers", "Notifications"],
-      "sources": ["Controllers/FriendsController.cs", "Services/FriendsService.cs", "Domain/Entities/FriendRequest.cs"]
+      "sources": ["Controllers/FriendRequestController.cs", "Services/FriendRequestService.cs", "Domain/Entities/FriendRequest.cs"]
     },
     {
       "id": "UC-FR-03", "name": "Từ chối lời mời", "group": "requests",
@@ -7137,7 +7128,7 @@
       "alternatives": ["Không phải người nhận: từ chối quyền. Lời mời không tồn tại hoặc không còn PENDING: trả lỗi."],
       "postconditions": "Lời mời được giữ lại với trạng thái DECLINED; không tạo bạn bè hoặc theo dõi.",
       "endpoints": ["POST /api/friends/requests/{requestId:guid}/decline"], "tables": ["FriendRequests"],
-      "sources": ["Controllers/FriendsController.cs", "Services/FriendsService.cs", "Domain/Entities/FriendRequest.cs"]
+      "sources": ["Controllers/FriendRequestController.cs", "Services/FriendRequestService.cs", "Domain/Entities/FriendRequest.cs"]
     },
     {
       "id": "UC-FR-04", "name": "Hủy lời mời đã gửi", "group": "requests",
@@ -7146,7 +7137,7 @@
       "alternatives": ["Không phải người gửi, lời mời không tồn tại hoặc đã xử lý: trả lỗi."],
       "postconditions": "Lời mời không còn chờ; bản ghi vẫn được giữ với trạng thái CANCELLED.",
       "endpoints": ["DELETE /api/friends/requests/{requestId:guid}"], "tables": ["FriendRequests"],
-      "sources": ["Controllers/FriendsController.cs", "Services/FriendsService.cs", "Domain/Entities/FriendRequest.cs"]
+      "sources": ["Controllers/FriendRequestController.cs", "Services/FriendRequestService.cs", "Domain/Entities/FriendRequest.cs"]
     },
     {
       "id": "UC-FR-05", "name": "Xem lời mời đang chờ", "group": "requests",
@@ -7155,7 +7146,7 @@
       "alternatives": ["Phân trang không hợp lệ: trả lỗi. Không còn lời mời đang chờ: trả danh sách rỗng."],
       "postconditions": "Trả lời mời của chính người gọi; không cập nhật trạng thái.",
       "endpoints": ["GET /api/friends/requests/incoming", "GET /api/friends/requests/outgoing"], "tables": ["FriendRequests"],
-      "sources": ["Controllers/FriendsController.cs", "Services/FriendsService.cs", "DTOs/Requests/FriendPageRequest.cs"]
+      "sources": ["Controllers/FriendRequestController.cs", "Services/FriendRequestService.cs", "DTOs/Requests/FriendPageRequest.cs"]
     },
     {
       "id": "UC-FR-06", "name": "Xem bạn bè của mình", "group": "friendships",
@@ -7164,7 +7155,7 @@
       "alternatives": ["Phân trang không hợp lệ: trả lỗi. Chưa có bạn: trả trang rỗng."],
       "postconditions": "Trả danh sách bạn bè và tổng số; không thay đổi quan hệ.",
       "endpoints": ["GET /api/friends"], "tables": ["Friendships"],
-      "sources": ["Controllers/FriendsController.cs", "Services/FriendsService.cs"]
+      "sources": ["Controllers/FriendshipController.cs", "Services/FriendshipService.cs"]
     },
     {
       "id": "UC-FR-07", "name": "Hủy kết bạn", "group": "friendships",
@@ -7173,7 +7164,7 @@
       "alternatives": ["Tự hủy kết bạn hoặc không có Friendship tương ứng: trả lỗi."],
       "postconditions": "Không còn Friendship; các UserFollow hiện có vẫn được giữ.",
       "endpoints": ["DELETE /api/friends/{userId:guid}"], "tables": ["Friendships"],
-      "sources": ["Controllers/FriendsController.cs", "Services/FriendsService.cs"]
+      "sources": ["Controllers/FriendshipController.cs", "Services/FriendshipService.cs"]
     },
     {
       "id": "UC-FR-08", "name": "Chặn người dùng", "group": "blocking",
@@ -7182,7 +7173,7 @@
       "alternatives": ["Đã chặn theo chiều này: trả thành công mà không tạo trùng.", "Đích là bản thân: từ chối."],
       "postconditions": "Có quan hệ chặn; bạn bè và theo dõi hai chiều đã bị gỡ; lời mời đang chờ đã bị hủy.",
       "endpoints": ["POST /api/friends/blocks/{userId:guid}"], "tables": ["BlockedUsers", "Friendships", "UserFollows", "FriendRequests", "AspNetUsers"],
-      "sources": ["Controllers/FriendsController.cs", "Services/FriendsService.cs"]
+      "sources": ["Controllers/UserBlockController.cs", "Services/UserBlockService.cs"]
     },
     {
       "id": "UC-FR-09", "name": "Bỏ chặn người dùng", "group": "blocking",
@@ -7191,7 +7182,7 @@
       "alternatives": ["Chưa chặn: thao tác vẫn thành công. Đích là bản thân: từ chối.", "Nếu đích vẫn chặn người gọi thì hạn chế chặn hai chiều vẫn áp dụng."],
       "postconditions": "Chặn theo chiều người gọi được gỡ; không khôi phục bạn bè, theo dõi hoặc lời mời cũ.",
       "endpoints": ["DELETE /api/friends/blocks/{userId:guid}"], "tables": ["BlockedUsers"],
-      "sources": ["Controllers/FriendsController.cs", "Services/FriendsService.cs"]
+      "sources": ["Controllers/UserBlockController.cs", "Services/UserBlockService.cs"]
     },
     {
       "id": "UC-FR-10", "name": "Xem danh sách đã chặn", "group": "blocking",
@@ -7200,7 +7191,7 @@
       "alternatives": ["Phân trang không hợp lệ: trả lỗi. Chưa chặn ai: trả danh sách rỗng."],
       "postconditions": "Trả danh sách chặn của chính người gọi; không sửa dữ liệu.",
       "endpoints": ["GET /api/friends/blocks"], "tables": ["BlockedUsers"],
-      "sources": ["Controllers/FriendsController.cs", "Services/FriendsService.cs"]
+      "sources": ["Controllers/UserBlockController.cs", "Services/UserBlockService.cs"]
     },
     {
       "id": "UC-FR-11", "name": "Xem thông báo chưa đọc", "group": "notifications",
@@ -7209,7 +7200,7 @@
       "alternatives": ["Phân trang không hợp lệ: trả lỗi. Không có thông báo chưa đọc: trả trang rỗng."],
       "postconditions": "Trả thông báo chưa đọc; thao tác xem không tự đánh dấu đã đọc.",
       "endpoints": ["GET /api/friends/notifications/unread"], "tables": ["Notifications", "FriendRequests"],
-      "sources": ["Controllers/FriendsController.cs", "Services/FriendsService.cs"]
+      "sources": ["Controllers/FriendsController.cs", "Services/FriendRequestService.cs"]
     },
     {
       "id": "UC-FR-12", "name": "Đánh dấu thông báo đã đọc", "group": "notifications",
@@ -7218,7 +7209,7 @@
       "alternatives": ["Thông báo không tồn tại hoặc không thuộc người gọi: trả không tìm thấy.", "Đã đọc: giữ thời điểm đọc đầu tiên và vẫn thành công."],
       "postconditions": "Thông báo đã đọc; không còn xuất hiện trong danh sách unread.",
       "endpoints": ["POST /api/friends/notifications/{notificationId:guid}/read"], "tables": ["Notifications"],
-      "sources": ["Controllers/FriendsController.cs", "Services/FriendsService.cs", "../Notifications/Domain/Entities/Notification.cs"]
+      "sources": ["Controllers/FriendsController.cs", "Services/FriendRequestService.cs", "../Notifications/Domain/Entities/Notification.cs"]
     },
     {
       "id": "UC-FR-13", "name": "Xem trạng thái quan hệ", "group": "friendships",
@@ -7227,7 +7218,7 @@
       "alternatives": ["Không có quan hệ: trả none. Lời mời được phân biệt request_sent hoặc request_received theo người gọi."],
       "postconditions": "Trả self, blocked, friends, request_sent, request_received hoặc none; kèm requestId khi có lời mời đang chờ.",
       "endpoints": ["GET /api/friends/status/{userId:guid}"], "tables": ["BlockedUsers", "Friendships", "FriendRequests"],
-      "sources": ["Controllers/FriendsController.cs", "Services/FriendsService.cs"]
+      "sources": ["Controllers/FriendsController.cs", "Services/RelationshipQueryService.cs"]
     },
     {
       "id": "UC-FR-14", "name": "Xem bạn chung", "group": "friendships",
@@ -7236,7 +7227,7 @@
       "alternatives": ["Đích là bản thân hoặc phân trang sai: trả lỗi. Không có bạn chung: trả danh sách rỗng.", "API này tính trực tiếp giao các Friendship; không áp dụng FriendListVisibility như API danh sách trên hồ sơ."],
       "postconditions": "Trả ID bạn chung và tổng số; không cập nhật quan hệ.",
       "endpoints": ["GET /api/friends/mutual/{userId:guid}"], "tables": ["Friendships"],
-      "sources": ["Controllers/FriendsController.cs", "Services/FriendsService.cs"]
+      "sources": ["Controllers/FriendshipController.cs", "Services/FriendshipService.cs"]
     },
     {
       "id": "UC-FR-15", "name": "Xem gợi ý kết bạn", "group": "friendships",
@@ -8640,7 +8631,7 @@
       "goal": "Dùng ảnh đã upload cho avatar hoặc cover và cập nhật tham chiếu hồ sơ.",
       "preconditions": "Ảnh IMAGE thuộc người gọi, READY, chưa xóa; hồ sơ tồn tại và request Users hợp lệ.",
       "steps": [
-        "Gửi AvatarMediaId hoặc CoverMediaId đến PATCH users/me.",
+        "Gửi AvatarMediaId hoặc CoverMediaId đến PATCH user-profiles/me.",
         "UserProfileService kiểm tra ảnh qua ValidateProfileImageAsync.",
         "Trong giao dịch của Users, cập nhật trực tiếp UserProfiles.AvatarMediaId/CoverMediaId; thêm ảnh vào album hệ thống và tạo bài thông báo khi ảnh thay đổi.",
         "Commit và trả hồ sơ đã cập nhật."
@@ -8652,7 +8643,7 @@
       ],
       "postconditions": "UserProfiles giữ ID ảnh hiện tại; album hệ thống và bài thông báo được cập nhật trong cùng giao dịch.",
       "endpoints": [
-        "PATCH /api/users/me"
+        "PATCH /api/user-profiles/me"
       ],
       "tables": [
         "MediaAssets",
@@ -9463,7 +9454,7 @@
       ],
       "postconditions": "Ảnh hợp lệ có mặt trong lịch sử avatar; album tạo khi cần, chỉ có một PROFILE_PICTURES đang hoạt động cho chủ sở hữu.",
       "endpoints": [
-        "PATCH /api/users/me"
+        "PATCH /api/user-profiles/me"
       ],
       "tables": [
         "PhotoAlbums",
@@ -9501,7 +9492,7 @@
       ],
       "postconditions": "Ảnh bìa được lưu trong album hệ thống khi hợp lệ; không có API tạo COVER_PHOTOS trực tiếp.",
       "endpoints": [
-        "PATCH /api/users/me"
+        "PATCH /api/user-profiles/me"
       ],
       "tables": [
         "PhotoAlbums",
@@ -9919,7 +9910,7 @@
       "sources": [
         "Controllers/StoriesController.cs",
         "Services/StoriesService.cs",
-        "../Friends/Services/FriendsService.cs",
+        "../Friends/Services/RelationshipQueryService.cs",
         "DTOs/Responses/StoryTrayResponse.cs",
         "DTOs/Responses/StoryTrayAuthorResponse.cs"
       ]
@@ -9962,7 +9953,7 @@
       "sources": [
         "Controllers/StoriesController.cs",
         "Services/StoriesService.cs",
-        "../Friends/Services/FriendsService.cs",
+        "../Friends/Services/RelationshipQueryService.cs",
         "DTOs/Responses/StoryResponse.cs"
       ]
     },
@@ -10078,7 +10069,7 @@
         "Controllers/StoriesController.cs",
         "Services/StoriesService.cs",
         "Domain/Entities/StoryView.cs",
-        "../Friends/Services/FriendsService.cs"
+        "../Friends/Services/RelationshipQueryService.cs"
       ]
     },
     {
@@ -10501,7 +10492,7 @@
         "Services/ReelsService.cs",
         "Services/ReelMediaQuery.cs",
         "../Posts/Services/PostVisibility.cs",
-        "../Friends/Services/FriendsService.cs"
+        "../Friends/Services/RelationshipQueryService.cs"
       ]
     },
     {
@@ -11249,7 +11240,7 @@
         "Nhóm thiếu/đã xóa: 404 group_not_found; sai vai trò: 403 group_forbidden.",
         "Request không hợp lệ: 400; media không READY/không phải ảnh hoặc không thuộc người gọi: lỗi Media.",
         "RemoveCover ưu tiên null nhưng media gửi kèm vẫn được validate; cùng media không tạo bài mới.",
-        "Tạo bài thông báo thất bại: 409 group_cover_post_failed, rollback; lỗi đồng bộ media cũng rollback."
+        "Giao dịch rollback nếu tạo bài thông báo hoặc đồng bộ metadata phát sinh lỗi."
       ],
       "postconditions": "Thông tin/cover đổi; ảnh mới có thể có thêm bài thông báo; gỡ cover không xóa tệp.",
       "endpoints": [
@@ -11917,7 +11908,7 @@
         "Services/GroupsService.cs",
         "Services/GroupPostAccessService.cs",
         "../Posts/Services/PostsService.cs",
-        "../Friends/Services/FriendsService.cs"
+        "../Friends/Services/RelationshipQueryService.cs"
       ],
       "support": [
         "posts"
@@ -12034,7 +12025,7 @@
         "Controllers/GroupsController.cs",
         "Services/GroupsService.cs",
         "../Posts/Services/PostsService.cs",
-        "../Friends/Services/FriendsService.cs",
+        "../Friends/Services/RelationshipQueryService.cs",
         "DTOs/Responses/GroupFeedItemResponse.cs"
       ],
       "support": [
@@ -16404,6 +16395,15 @@
         "Services/SearchService.cs",
         "DTOs/Requests/SearchRequest.cs"
       ]
+    },
+    {
+      "id": "UC-SE-09", "name": "Tìm hồ sơ để chọn người", "group": "search-types",
+      "goal": "Tìm người dùng theo tên hiển thị.", "actor": "Người dùng đã đăng nhập", "preconditions": "Offset không âm. Limit từ 1 đến 25.",
+      "steps": ["Gửi query, offset và limit đến /api/search/profiles.", "Hệ thống lọc theo tên hiển thị và loại người dùng bị chặn ở cả hai chiều. Kết quả được sắp theo tên, sau đó theo ID.", "Trả trang hồ sơ cùng offset, limit và tổng số kết quả."],
+      "alternatives": ["Offset âm hoặc limit ngoài phạm vi: trả 400 VALIDATION_FAILED.", "Query trống: bỏ điều kiện tên. Không có kết quả: trả danh sách rỗng."],
+      "postconditions": "Trả danh sách hồ sơ được phép xem; không thay đổi dữ liệu.",
+      "endpoints": ["GET /api/search/profiles", "GET /api/user-profiles/search (tương thích ứng dụng cũ)"], "tables": ["UserProfiles", "MediaAssets", "BlockedUsers", "UserFollows", "Friendships", "FriendRequests"],
+      "sources": ["Controllers/SearchController.cs", "Services/SearchService.cs", "Repositories/SearchRepository.cs"]
     },
     {
       "id": "UC-SE-03",

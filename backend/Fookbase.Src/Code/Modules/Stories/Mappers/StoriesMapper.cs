@@ -18,12 +18,14 @@ internal static partial class StoriesMapper
         Story story, StoryAuthorResponse author, StoryMediaResponse media, bool isViewed, bool canManage,
         int? viewerCount, int reactionCount, string? viewerReaction);
 
+    [MapValue(nameof(StoryAuthorResponse.Username), "")]
     internal static partial StoryAuthorResponse ToAuthorResponse(StoriesService.ProfileRow profile);
 
     [MapProperty(nameof(MediaAsset.Id), nameof(StoryMediaResponse.MediaId))]
     internal static partial StoryMediaResponse ToMediaResponse(
         MediaAsset asset, string contentType, string accessPath, string? posterAccessPath);
 
+    [MapValue(nameof(StoryViewerResponse.Username), "")]
     internal static partial StoryViewerResponse ToViewerResponse(
         StoriesService.ProfileRow profile, DateTimeOffset viewedAtUtc, string? reactionType);
 

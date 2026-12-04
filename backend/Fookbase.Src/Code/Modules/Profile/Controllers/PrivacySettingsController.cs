@@ -13,11 +13,18 @@ public sealed class PrivacySettingsController(UserPrivacySettingsService privacy
 {
     [HttpGet]
     public async Task<IResult> GetAsync(CancellationToken cancellationToken) =>
-        Results.Ok(await privacySettingsService.GetAsync(User.GetUserId(), cancellationToken));
+        Results.Ok(
+            await privacySettingsService.GetAsync(
+                User.GetUserId(),
+                cancellationToken));
 
     [HttpPatch]
     public async Task<IResult> UpdateAsync(
         UpdatePrivacySettingsRequest request,
         CancellationToken cancellationToken) =>
-        Results.Ok(await privacySettingsService.UpdateAsync(User.GetUserId(), request, cancellationToken));
+            Results.Ok(
+                await privacySettingsService.UpdateAsync(
+                    User.GetUserId(),
+                    request,
+                    cancellationToken));
 }

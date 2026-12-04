@@ -1,7 +1,11 @@
-using Fookbase.Api.Shared.Common;
-using Fookbase.Api.Modules.Friends.DTOs.Requests;
+using System.ComponentModel.DataAnnotations;
+using Fookbase.Api.Modules.Friends.Common;
+using Fookbase.Api.Modules.Friends.DTOs.Responses;
+using Fookbase.Api.Modules.Friends.Mappers;
 using Fookbase.Api.Modules.Friends.Services;
 using Fookbase.Api.Modules.Identity.Common;
+using Fookbase.Api.Modules.Notifications.Services;
+using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -11,173 +15,67 @@ namespace Fookbase.Api.Modules.Friends.Controllers;
 [Authorize]
 [Route("api/friends")]
 public sealed class FriendsController(
-    FriendsService service,
-    RelationshipQueryService relationships,
-    FriendSuggestionService suggestionService) : ControllerBase
+    NotificationService notificationService,
+    RelationshipQueryService relationshipQueryService,
+    FriendSuggestionService friendSuggestionService) : ControllerBase
 {
-    [HttpPost("requests/{userId:guid}")]
-    public async Task<IResult> SendRequestAsync(
-        Guid userId,
-        CancellationToken cancellationToken)
-    {
-        var actorUserId = User.GetUserId();
-
-        var result = await service.SendRequestAsync(actorUserId, userId, cancellationToken);
-        return result.Succeeded
-            ? Results.Created($"/api/friends/requests/{result.Value!.Id}", result.Value)
-            : result.Error!.ToHttpResult();
-    }
-
-    [HttpPost("requests/{requestId:guid}/accept")]
-    public async Task<IResult> AcceptRequestAsync(
-        Guid requestId,
-        CancellationToken cancellationToken)
-    {
-        var actorUserId = User.GetUserId();
-
-        var result = await service.AcceptRequestAsync(actorUserId, requestId, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
-    }
-
-    [HttpPost("requests/{requestId:guid}/decline")]
-    public Task<IResult> DeclineRequestAsync(
-        Guid requestId,
-        CancellationToken cancellationToken) =>
-        ExecuteCommandAsync(
-            actorUserId => service.DeclineRequestAsync(actorUserId, requestId, cancellationToken));
-
-    [HttpDelete("requests/{requestId:guid}")]
-    public Task<IResult> CancelRequestAsync(
-        Guid requestId,
-        CancellationToken cancellationToken) =>
-        ExecuteCommandAsync(
-            actorUserId => service.CancelRequestAsync(actorUserId, requestId, cancellationToken));
-
-    [HttpDelete("{userId:guid}")]
-    public Task<IResult> UnfriendAsync(
-        Guid userId,
-        CancellationToken cancellationToken) =>
-        ExecuteCommandAsync(
-            actorUserId => service.UnfriendAsync(actorUserId, userId, cancellationToken));
-
-    [HttpPost("blocks/{userId:guid}")]
-    public Task<IResult> BlockAsync(
-        Guid userId,
-        CancellationToken cancellationToken) =>
-        ExecuteCommandAsync(
-            actorUserId => service.BlockAsync(actorUserId, userId, cancellationToken));
-
-    [HttpDelete("blocks/{userId:guid}")]
-    public Task<IResult> UnblockAsync(
-        Guid userId,
-        CancellationToken cancellationToken) =>
-        ExecuteCommandAsync(
-            actorUserId => service.UnblockAsync(actorUserId, userId, cancellationToken));
-
-    [HttpGet]
-    public async Task<IResult> GetFriendsAsync(
-        [FromQuery] FriendPageRequest request,
-        CancellationToken cancellationToken)
-    {
-        var actorUserId = User.GetUserId();
-
-        var result = await service.GetFriendsAsync(actorUserId, request.Offset, request.Limit, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
-    }
-
-    [HttpGet("requests/incoming")]
-    public async Task<IResult> GetIncomingRequestsAsync(
-        [FromQuery] FriendPageRequest request,
-        CancellationToken cancellationToken)
-    {
-        var actorUserId = User.GetUserId();
-
-        var result = await service.GetIncomingRequestsAsync(actorUserId, request.Offset, request.Limit, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
-    }
-
-    [HttpGet("requests/outgoing")]
-    public async Task<IResult> GetOutgoingRequestsAsync(
-        [FromQuery] FriendPageRequest request,
-        CancellationToken cancellationToken)
-    {
-        var actorUserId = User.GetUserId();
-
-        var result = await service.GetOutgoingRequestsAsync(actorUserId, request.Offset, request.Limit, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
-    }
-
-    [HttpGet("blocks")]
-    public async Task<IResult> GetBlockedUsersAsync(
-        [FromQuery] FriendPageRequest request,
-        CancellationToken cancellationToken)
-    {
-        var actorUserId = User.GetUserId();
-
-        var result = await service.GetBlockedUsersAsync(actorUserId, request.Offset, request.Limit, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
-    }
-
     [HttpGet("notifications/unread")]
     public async Task<IResult> GetUnreadNotificationsAsync(
-        [FromQuery] FriendPageRequest request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        [Range(0, int.MaxValue, ErrorMessage = "Vị trí bắt đầu phải không âm.")]
+        int offset = 0,
+        [Range(1, 100, ErrorMessage = "Số kết quả phải từ {1} đến {2}.")]
+        int limit = 20)
     {
-        var actorUserId = User.GetUserId();
-
-        var result = await service.GetUnreadNotificationsAsync(actorUserId, request.Offset, request.Limit, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        var (items, total) = await notificationService.GetUnreadFriendRequestNotificationsAsync(
+            User.GetUserId(), offset, limit, cancellationToken);
+        return Results.Ok(new PagedResponse<FriendNotificationResponse>(
+            items.Select(FriendNotificationMapper.ToNotificationResponse).ToList(),
+            offset,
+            limit,
+            total));
     }
 
     [HttpPost("notifications/{notificationId:guid}/read")]
-    public Task<IResult> MarkNotificationReadAsync(
+    public async Task<IResult> MarkNotificationReadAsync(
         Guid notificationId,
-        CancellationToken cancellationToken) =>
-        ExecuteCommandAsync(
-            actorUserId => service.MarkNotificationReadAsync(actorUserId, notificationId, cancellationToken));
+        CancellationToken cancellationToken)
+    {
+        if (!await notificationService.MarkFriendRequestNotificationReadAsync(
+                User.GetUserId(), notificationId, cancellationToken))
+        {
+            throw new BusinessException(FriendsOperationErrors.NOTIFICATION_NOT_FOUND);
+        }
+
+        return Results.NoContent();
+    }
 
     [HttpGet("status/{userId:guid}")]
     public async Task<IResult> GetStatusAsync(
         Guid userId,
         CancellationToken cancellationToken)
     {
-        var actorUserId = User.GetUserId();
-
-        var result = await relationships.GetStatusAsync(actorUserId, userId, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
-    }
-
-    [HttpGet("mutual/{userId:guid}")]
-    public async Task<IResult> GetMutualFriendsAsync(
-        Guid userId,
-        [FromQuery] FriendPageRequest request,
-        CancellationToken cancellationToken)
-    {
-        var actorUserId = User.GetUserId();
-
-        var result = await service.GetMutualFriendsAsync(
-            actorUserId,
-            userId,
-            request.Offset,
-            request.Limit,
-            cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(
+            await relationshipQueryService.GetStatusAsync(
+                User.GetUserId(),
+                userId,
+                cancellationToken));
     }
 
     [HttpGet("suggestions")]
     public async Task<IResult> GetSuggestionsAsync(
-        [FromQuery] FriendSuggestionPageRequest request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        [ValidFriendSuggestionCursor(ErrorMessage = "Con trỏ gợi ý kết bạn không hợp lệ.")]
+        string? cursor = null,
+        [Range(1, 50, ErrorMessage = "Số kết quả phải từ {1} đến {2}.")]
+        [FriendSuggestionPageLimit]
+        int? limit = null)
     {
-        var actorUserId = User.GetUserId();
-
-        var result = await suggestionService.GetSuggestionsAsync(actorUserId, request.Cursor, request.Limit, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
-    }
-
-    private async Task<IResult> ExecuteCommandAsync(Func<Guid, Task<ApplicationResult>> command)
-    {
-        var result = await command(User.GetUserId());
-        return result.Succeeded ? Results.NoContent() : result.Error!.ToHttpResult();
+        return Results.Ok(
+            await friendSuggestionService.GetSuggestionsAsync(
+                User.GetUserId(),
+                cursor,
+                limit,
+                cancellationToken));
     }
 }

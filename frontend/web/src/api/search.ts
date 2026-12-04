@@ -1,4 +1,5 @@
 import { apiRequest } from './client'
+import type { UserProfile } from './users'
 import type { Post } from './posts'
 
 export type SearchType = 'all' | 'people' | 'groups' | 'pages' | 'posts' | 'reels' | 'events'
@@ -105,7 +106,25 @@ export interface SearchSuggestions {
   pages: SearchPage[]
 }
 
+export type UserProfileSummary = Pick<UserProfile, 'userId' | 'displayName' | 'avatarUrl'> & {
+  isFollowing: boolean
+  friendshipState: string
+}
+
+export interface UserSearchResponse {
+  items: UserProfileSummary[]
+  offset: number
+  limit: number
+  total: number
+}
+
 export const searchApi = {
+  profiles: (query = '', offset = 0, limit = 20) => {
+    const params = new URLSearchParams({ offset: String(offset), limit: String(limit) })
+    if (query.trim()) params.set('query', query.trim())
+
+    return apiRequest<UserSearchResponse>(`/api/search/profiles?${params.toString()}`)
+  },
   search: (q: string, type: SearchType = 'all', cursor?: string, limit = 20, init?: RequestInit) => {
     const params = new URLSearchParams({ q: q.trim(), type, limit: String(limit) })
     if (cursor) params.set('cursor', cursor)

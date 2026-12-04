@@ -5,7 +5,6 @@ using Fookbase.Api.Modules.Notifications.Entities;
 using Fookbase.Api.Modules.Pages.Domain.Enums;
 using Fookbase.Api.Modules.Pages.Entities;
 using Fookbase.Api.Modules.Posts.Domain.Enums;
-using Fookbase.Api.Modules.Profile.Entities;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
 
@@ -57,8 +56,8 @@ public sealed class NotificationsRepository(FookbaseDbContextProvider dbContextP
     internal IQueryable<Notification> QueryVisibleNotifications(Guid recipientUserId, DateTimeOffset now)
     {
         var blockedUserIds = dbContext.BlockedUsers
-            .Where(block => block.BlockerUserId == recipientUserId || block.BlockedAccountId == recipientUserId)
-            .Select(block => block.BlockerUserId == recipientUserId ? block.BlockedAccountId : block.BlockerUserId);
+            .Where(block => block.BlockerUserId == recipientUserId || block.BlockedUserId == recipientUserId)
+            .Select(block => block.BlockerUserId == recipientUserId ? block.BlockedUserId : block.BlockerUserId);
         var friendUserIds = dbContext.Friendships
             .Where(friendship => friendship.User1Id == recipientUserId || friendship.User2Id == recipientUserId)
             .Select(friendship => friendship.User1Id == recipientUserId ? friendship.User2Id : friendship.User1Id);
@@ -174,10 +173,6 @@ public sealed class NotificationsRepository(FookbaseDbContextProvider dbContextP
             .Where(request => groupJoinRequestIds.Contains(request.Id))
             .ToDictionaryAsync(request => request.Id, request => request.GroupId, cancellationToken);
 
-    internal IQueryable<UserProfile> QueryProfiles(Guid[] actorUserIds) =>
-        dbContext.UserProfiles.AsNoTracking()
-            .Where(profile => actorUserIds.Contains(profile.UserId));
-
     internal IQueryable<PageRoleInvitation> QueryPageRoleInvitations() =>
         dbContext.PageRoleInvitations.AsNoTracking();
 
@@ -188,6 +183,6 @@ public sealed class NotificationsRepository(FookbaseDbContextProvider dbContextP
         QueryFriendRequestNotifications(recipientUserId).Where(notification =>
             dbContext.FriendRequests.Any(request => request.Id == notification.EntityId) &&
             !dbContext.BlockedUsers.Any(block =>
-                (block.BlockerUserId == recipientUserId && block.BlockedAccountId == notification.ActorUserId) ||
-                (block.BlockedAccountId == recipientUserId && block.BlockerUserId == notification.ActorUserId)));
+                (block.BlockerUserId == recipientUserId && block.BlockedUserId == notification.ActorUserId) ||
+                (block.BlockedUserId == recipientUserId && block.BlockerUserId == notification.ActorUserId)));
 }

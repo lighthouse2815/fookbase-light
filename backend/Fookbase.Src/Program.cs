@@ -48,7 +48,6 @@ using Fookbase.Api.Modules.Identity.Repositories;
 using Fookbase.Api.Modules.Identity.Services;
 using Fookbase.Api.Modules.Media.Entities;
 using Fookbase.Api.Modules.Media.Abstractions;
-using Fookbase.Api.Modules.Media.Background;
 using Fookbase.Api.Modules.Media.Config;
 using Fookbase.Api.Modules.Media.HealthChecks;
 using Fookbase.Api.Modules.Media.Repositories;
@@ -199,7 +198,6 @@ if (outputCacheEnabled)
     builder.Services.AddSingleton(cacheVersions);
     builder.Services.AddScoped<CacheInvalidationInterceptor>();
     builder.Services.AddSingleton<PostStatsReadCache>();
-    builder.Services.AddSingleton<AuthorDisplayCache>();
     builder.Services.AddSingleton<AdBannerReadCache>();
     builder.Services.AddKeyedHybridCache(CacheVersions.ReadCacheServiceKey, options =>
     {
@@ -266,17 +264,24 @@ builder.Services.AddScoped<UserPrivacySettingsRepository>(
     Program.CreateAbpRepository<UserPrivacySettings, UserPrivacySettingsRepository>);
 builder.Services.AddScoped<UserProfileService>();
 builder.Services.AddScoped<UserPrivacySettingsService>();
+builder.Services.AddScoped<BirthdayService>();
 
 // Friends
 builder.Services.AddScoped<FriendSuggestionsRepository>(
     Program.CreateAbpRepository<UserProfile, FriendSuggestionsRepository>);
-builder.Services.AddScoped<FriendsRepository>(Program.CreateAbpRepository<FriendRequest, FriendsRepository>);
+builder.Services.AddScoped<FriendRequestRepository>(Program.CreateAbpRepository<FriendRequest, FriendRequestRepository>);
+builder.Services.AddScoped<FriendshipRepository>(Program.CreateAbpRepository<Friendship, FriendshipRepository>);
+builder.Services.AddScoped<UserBlockRepository>();
+builder.Services.AddScoped<UserFollowRepository>();
 var friendSuggestionOptions = builder.Configuration.GetSection(FriendSuggestionOptions.SectionName)
     .Get<FriendSuggestionOptions>() ?? new FriendSuggestionOptions();
 friendSuggestionOptions.Validate();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton(friendSuggestionOptions);
-builder.Services.AddScoped<FriendsService>();
+builder.Services.AddScoped<FriendRequestService>();
+builder.Services.AddScoped<FriendshipService>();
+builder.Services.AddScoped<UserBlockService>();
+builder.Services.AddScoped<UserFollowService>();
 builder.Services.AddScoped<RelationshipQueryService>();
 builder.Services.AddScoped<FriendSuggestionService>();
 
@@ -393,17 +398,10 @@ builder.Services.AddSingleton(_ =>
     client.Api.SignatureAlgorithm = SignatureAlgorithm.SHA256;
     return client;
 });
-builder.Services.AddHttpClient();
 builder.Services.AddScoped<IObjectStorage, CloudinaryObjectStorage>();
-builder.Services.AddSingleton<IVideoProcessor, FfmpegVideoProcessor>();
 builder.Services.AddScoped<MediaService>();
 builder.Services.AddScoped<MediaReadService>();
-builder.Services.AddHostedService<PendingUploadCleanupWorker>();
-builder.Services.AddHostedService<ObjectDeletionWorker>();
-if (mediaOptions.VideoProcessingEnabled)
-{
-    builder.Services.AddHostedService<VideoProcessingWorker>();
-}
+builder.Services.AddMemoryCache();
 
 // Reels
 builder.Services.AddScoped<ReelsRepository>(Program.CreateAbpRepository<Post, ReelsRepository>);

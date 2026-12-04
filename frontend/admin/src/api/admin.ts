@@ -13,7 +13,7 @@ export interface AdminUser {
   id: string
   email: string
   username: string
-  avatarUrl?: string | null
+  avatarUrl: string | null
   isActive: boolean
   createdAt: string
   roles: string[]
@@ -24,7 +24,7 @@ export interface AdminUser {
 
 export interface AdminUserProfile {
   displayName: string
-  avatarUrl: string | null
+  avatarUrl: string
   bio: string | null
   currentCity: string | null
   hometown: string | null
@@ -139,7 +139,7 @@ export const adminApi = {
     return apiRequest<PagedResponse<AdminUser>>(`/api/admin/users?${params.toString()}`)
   },
   getUserProfile: (userId: string, signal: AbortSignal) =>
-    apiRequest<AdminUserProfile>(`/api/users/${encodeURIComponent(userId)}`, { signal }),
+    apiRequest<AdminUserProfile>(`/api/user-profiles/${encodeURIComponent(userId)}`, { signal }),
   getUserHistory: (userId: string, cursor?: string, signal?: AbortSignal) => {
     const params = cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''
     return apiRequest<ModerationHistoryPage>(`/api/admin/users/${encodeURIComponent(userId)}/moderation-history${params}`, { signal })

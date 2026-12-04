@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../../api/client'
 import { friendsApi } from '../../api/friends'
 import type { Friend, FriendRequest, FriendSuggestion } from '../../api/friends'
-import { resolveProfileImageUrl, usersApi } from '../../api/users'
-import type { UserProfile } from '../../api/users'
+import { resolveProfileImageUrl } from '../../api/users'
 import { usePreferences } from '../../preferences'
 import { Mascot } from 'page-mascot'
 
 type FriendsView = 'home' | 'requests' | 'suggestions' | 'all'
-type CardPerson = Pick<UserProfile, 'userId' | 'username' | 'displayName' | 'avatarUrl'>
+type CardPerson = Pick<FriendSuggestion['profile'], 'userId' | 'displayName' | 'avatarUrl'>
 
 const navigation: Array<{ id: FriendsView; label: string; icon: string }> = [
   { id: 'home', label: 'Trang chủ', icon: '👥' },
@@ -17,6 +17,11 @@ const navigation: Array<{ id: FriendsView; label: string; icon: string }> = [
   { id: 'suggestions', label: 'Gợi ý', icon: '✦' },
   { id: 'all', label: 'Tất cả bạn bè', icon: '👤' },
 ]
+
+const followLinks = [
+  { tab: 'followers', label: 'followersTitle', icon: '↓' },
+  { tab: 'following', label: 'following', icon: '↑' },
+] as const
 
 function Avatar({ person, className = '' }: { person: CardPerson; className?: string }) {
   const initials = person.displayName.slice(0, 2).toUpperCase()
@@ -72,11 +77,11 @@ function FriendCard({
 
 export default function ExplorePage() {
   const { t } = usePreferences()
+  const queryClient = useQueryClient()
   const [view, setView] = useState<FriendsView>('home')
   const [requests, setRequests] = useState<FriendRequest[]>([])
   const [suggestions, setSuggestions] = useState<FriendSuggestion[]>([])
   const [friends, setFriends] = useState<Friend[]>([])
-  const [profiles, setProfiles] = useState<Record<string, CardPerson>>({})
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [updatingId, setUpdatingId] = useState<string | null>(null)
@@ -89,23 +94,12 @@ export default function ExplorePage() {
       friendsApi.getSuggestions(undefined, 36),
       friendsApi.getFriends(0, 60),
     ])
-      .then(async ([incoming, suggested, friendPage]) => {
-        const userIds = new Set([
-          ...incoming.items.map((request) => request.senderUserId),
-          ...friendPage.items.map((friend) => friend.userId),
-        ])
-        const results = await Promise.allSettled([...userIds].map((userId) => usersApi.getById(userId)))
+      .then(([incoming, suggested, friendPage]) => {
         if (!isCurrent) return
 
-        const nextProfiles: Record<string, CardPerson> = {}
-        suggested.items.forEach((suggestion) => { nextProfiles[suggestion.profile.userId] = suggestion.profile })
-        results.forEach((result) => {
-          if (result.status === 'fulfilled') nextProfiles[result.value.userId] = result.value
-        })
         setRequests(incoming.items)
         setSuggestions(suggested.items)
         setFriends(friendPage.items)
-        setProfiles(nextProfiles)
       })
       .catch((loadError: unknown) => {
         if (isCurrent) setError(loadError instanceof ApiError ? loadError.message : t('unableLoadFriends'))
@@ -120,8 +114,10 @@ export default function ExplorePage() {
     setError(null)
     try {
       if (action === 'accept') {
-        const friend = await friendsApi.acceptRequest(request.id)
+        const accepted = await friendsApi.acceptRequest(request.id)
+        const friend = { ...accepted, profile: accepted.profile ?? request.senderProfile }
         setFriends((current) => current.some((item) => item.userId === friend.userId) ? current : [friend, ...current])
+        void queryClient.invalidateQueries({ queryKey: ['relationship-directory'] })
       } else {
         await friendsApi.declineRequest(request.id)
       }
@@ -148,7 +144,7 @@ export default function ExplorePage() {
 
   const showRequests = view === 'home' || view === 'requests'
   const showSuggestions = view === 'home' || view === 'suggestions'
-  const friendProfiles = friends.map((friend) => profiles[friend.userId]).filter((profile): profile is CardPerson => Boolean(profile))
+  const friendProfiles = friends.flatMap((friend) => friend.profile ? [friend.profile] : [])
 
   return (
     <div className="flex min-h-[calc(100vh-56px)] bg-bg">
@@ -172,6 +168,12 @@ export default function ExplorePage() {
               {item.label}
             </button>
           ))}
+          {followLinks.map(({ tab, label, icon }) => (
+            <Link key={tab} to={`/profile?section=friends&tab=${tab}`} className="flex items-center gap-3 rounded-lg px-4 py-3 text-[15px] font-semibold text-text-muted no-underline hover:bg-surface-2">
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-surface-2 text-sm" aria-hidden="true">{icon}</span>
+              {t(label)}
+            </Link>
+          ))}
           <Link to="/birthdays" className="flex items-center gap-3 rounded-lg px-4 py-3 text-[15px] font-semibold text-text-muted no-underline hover:bg-surface-2">
             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-surface-2" aria-hidden="true">🎁</span>
             Sinh nhật
@@ -179,7 +181,7 @@ export default function ExplorePage() {
         </nav>
       </aside>
 
-      <main className="min-w-0 flex-1 px-4 py-6 md:px-7 xl:px-7">
+      <div className="min-w-0 flex-1 px-4 py-6 md:px-7">
         {error && <div className="mb-4 flex items-center justify-between rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger"><span>{error}</span><button type="button" onClick={() => setError(null)} aria-label="Đóng thông báo">×</button></div>}
         <div className="mb-4 flex items-center justify-between xl:hidden">
           <div className="flex items-center gap-3">
@@ -194,6 +196,7 @@ export default function ExplorePage() {
         </div>
         <nav aria-label="Bộ lọc bạn bè" className="mb-4 flex flex-wrap gap-2 xl:hidden">
           {navigation.map((item) => <button key={item.id} type="button" onClick={() => setView(item.id)} aria-pressed={view === item.id} className={`rounded-full px-3 py-2 text-sm font-semibold ${view === item.id ? 'bg-primary text-white' : 'bg-surface text-text hover:bg-surface-2'}`}>{item.label}</button>)}
+          {followLinks.map(({ tab, label }) => <Link key={tab} to={`/profile?section=friends&tab=${tab}`} className="rounded-full bg-surface px-3 py-2 text-sm font-semibold text-text no-underline hover:bg-surface-2">{t(label)}</Link>)}
           <Link to="/birthdays" className="rounded-full bg-surface px-3 py-2 text-sm font-semibold text-text no-underline hover:bg-surface-2">Sinh nhật</Link>
         </nav>
         {isLoading ? <p className="py-10 text-center text-text-muted">Đang tải bạn bè...</p> : <>
@@ -204,7 +207,7 @@ export default function ExplorePage() {
             </div>
             {requests.length > 0 ? <div className="grid auto-cols-[164px] grid-flow-col gap-2 overflow-x-auto pb-5">
               {requests.map((request) => {
-                const person = profiles[request.senderUserId]
+                const person = request.senderProfile
                 return person ? <FriendCard key={request.id} person={person} detail="Có thể bạn quen" primaryLabel="Xác nhận" secondaryLabel="Xóa" onPrimary={() => void updateRequest(request, 'accept')} onSecondary={() => void updateRequest(request, 'decline')} isUpdating={updatingId === request.id} /> : null
               })}
             </div> : <p className="rounded-xl bg-surface px-4 py-6 text-sm text-text-muted">Bạn không có lời mời kết bạn mới.</p>}
@@ -227,7 +230,7 @@ export default function ExplorePage() {
             </div> : <p className="rounded-xl bg-surface px-4 py-6 text-sm text-text-muted">Bạn chưa có bạn bè nào.</p>}
           </section>}
         </>}
-      </main>
+      </div>
     </div>
   )
 }

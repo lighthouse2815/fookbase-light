@@ -5,16 +5,11 @@ public sealed record MediaResponse(
     Guid OwnerUserId,
     string MediaType,
     string Status,
-    string FileName,
     string ContentType,
-    long DeclaredSizeBytes,
-    long? ActualSizeBytes,
+    long SizeBytes,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset? UploadExpiresAtUtc,
-    DateTimeOffset? UploadedAtUtc,
     DateTimeOffset? DeletedAtUtc,
     long? DurationMs,
     int? Width,
     int? Height,
-    bool HasProcessedVideo,
-    DateTimeOffset? ProcessedAtUtc);
+    bool HasProcessedVideo);

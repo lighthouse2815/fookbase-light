@@ -34,7 +34,7 @@ export default function TextWithReferences({ content, mentions = [], className, 
     }
     nodes.push(
       <Link key={`mention-${mention.startIndex}-${mention.userId}`} to={`/profile/${mention.userId}`} className="font-medium text-primary no-underline hover:underline">
-        {renderText(content.slice(mention.startIndex, mention.startIndex + mention.length))}
+        {renderText(mention.displayName?.trim() || 'Người dùng')}
       </Link>,
     )
     position = mention.startIndex + mention.length

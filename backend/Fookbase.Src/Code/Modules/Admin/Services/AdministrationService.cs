@@ -5,6 +5,8 @@ using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Identity.DTOs.Responses;
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Identity.Entities;
+using Fookbase.Api.Modules.Profile.Common;
+using Fookbase.Api.Modules.Profile.Repositories;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,6 +14,7 @@ namespace Fookbase.Api.Modules.Admin.Services;
 
 public sealed class AdministrationService(
     AdminRepository repository,
+    UserProfileRepository userProfiles,
     UserManager<User> userManager)
 {
     public Task<int> CountUsersAsync(CancellationToken cancellationToken = default) =>
@@ -62,10 +65,12 @@ public sealed class AdministrationService(
                         .Select(item => item.RoleName)
                         .Order(StringComparer.OrdinalIgnoreCase)
                         .ToArray());
+        var profiles = await userProfiles.LoadAuthorIdentitiesAsync(userIds, cancellationToken);
         var responses = items
             .Select(user => AdminMapper.ToUserResponse(
                 user,
                 rolesByUserId.GetValueOrDefault(user.Id, []),
+                profiles.GetValueOrDefault(user.Id)?.AvatarUrl ?? ProfileImageUrls.DefaultAvatar(),
                 moderationStates.GetValueOrDefault(user.Id)))
             .ToArray();
 
@@ -118,9 +123,11 @@ public sealed class AdministrationService(
             }
         }
 
+        var profiles = await userProfiles.LoadAuthorIdentitiesAsync([user.Id], cancellationToken);
         var response = AdminMapper.ToUserResponse(
             user,
-            (await userManager.GetRolesAsync(user)).Order(StringComparer.OrdinalIgnoreCase).ToArray());
+            (await userManager.GetRolesAsync(user)).Order(StringComparer.OrdinalIgnoreCase).ToArray(),
+            profiles.GetValueOrDefault(user.Id)?.AvatarUrl ?? ProfileImageUrls.DefaultAvatar());
         return ApplicationResult<AdminUserResponse>.Success(response);
     }
 

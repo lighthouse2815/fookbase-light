@@ -2,12 +2,9 @@ import { useState } from 'react'
 import type { AdminUser } from './api/admin'
 import { apiBaseUrl } from './api/client'
 
-export function AccountAvatar({ user }: { user: Pick<AdminUser, 'id' | 'avatarUrl' | 'username'> }) {
+export function AccountAvatar({ user }: { user: Pick<AdminUser, 'avatarUrl' | 'username'> }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
-  // Older admin responses omit avatarUrl, but still serve profile avatars.
-  const avatarPath = user.avatarUrl === undefined
-    ? `/api/users/${encodeURIComponent(user.id)}/avatar`
-    : user.avatarUrl
+  const avatarPath = user.avatarUrl
   const src = avatarPath?.startsWith('/') ? `${apiBaseUrl}${avatarPath}` : avatarPath
 
   return <span className="avatar account-avatar" aria-hidden="true">

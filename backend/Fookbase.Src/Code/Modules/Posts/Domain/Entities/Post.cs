@@ -17,6 +17,7 @@ namespace Fookbase.Api.Modules.Posts.Entities;
 [Index(nameof(PostType), nameof(AuthorUserId), nameof(CreatedAtUtc), nameof(Id))]
 public sealed class Post : Entity
 {
+    public const string AvatarUpdatedPostContent = "đã cập nhật ảnh đại diện.";
     public const string CoverUpdatedPostContent = "đã cập nhật ảnh bìa.";
 
     public Guid Id { get; private set; }
@@ -121,7 +122,7 @@ public sealed class Post : Entity
     }
 
     public static bool IsProfileMediaUpdateContent(string content) =>
-        content is "đã cập nhật ảnh đại diện." or "đã cập nhật ảnh bìa.";
+        content is AvatarUpdatedPostContent or CoverUpdatedPostContent;
 
     public void SetPinned(bool isPinned)
     {

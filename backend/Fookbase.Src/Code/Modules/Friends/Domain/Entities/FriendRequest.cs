@@ -1,25 +1,20 @@
 using Volo.Abp.Domain.Entities;
-using System.ComponentModel.DataAnnotations;
-using System.ComponentModel.DataAnnotations.Schema;
+using Fookbase.Api.Modules.Friends.Common;
 using Fookbase.Api.Modules.Friends.Domain.Enums;
-using Fookbase.Api.Modules.Friends.Domain.ValueObjects;
 using Fookbase.Api.Modules.Identity.Entities;
 using Fookbase.Api.Persistence.Annotations;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Friends.Entities;
 
-[Index(nameof(User1Id), nameof(User2Id), IsUnique = true, Name = "UX_FriendRequests_PendingPair")]
-[IndexFilter("\"Status\" = 0", nameof(User1Id), nameof(User2Id))]
+[Index(nameof(UserId1), nameof(UserId2), IsUnique = true, Name = "UX_FriendRequests_PendingPair")]
+[IndexFilter("\"Status\" = 0", nameof(UserId1), nameof(UserId2))]
 [Index(nameof(ReceiverUserId), nameof(Status), nameof(CreatedAtUtc))]
 [Index(nameof(SenderUserId), nameof(Status), nameof(CreatedAtUtc))]
 [CheckConstraint("CK_FriendRequests_DifferentUsers", "\"SenderUserId\" <> \"ReceiverUserId\"")]
 [CheckConstraint("CK_FriendRequests_CanonicalPair", "\"UserId1\" < \"UserId2\"")]
-public sealed class FriendRequest : Entity
+public sealed class FriendRequest : Entity<Guid>
 {
-    [Key]
-    public Guid Id { get; private set; }
-
     public Guid SenderUserId { get; private set; }
 
     [DeleteBehavior(DeleteBehavior.Restrict)]
@@ -30,11 +25,9 @@ public sealed class FriendRequest : Entity
     [DeleteBehavior(DeleteBehavior.Restrict)]
     public User ReceiverUser { get; private set; } = null!;
 
-    [Column("UserId1")]
-    public Guid User1Id { get; private set; }
+    public Guid UserId1 { get; private set; }
 
-    [Column("UserId2")]
-    public Guid User2Id { get; private set; }
+    public Guid UserId2 { get; private set; }
 
     public FriendRequestStatus Status { get; private set; }
 
@@ -47,33 +40,22 @@ public sealed class FriendRequest : Entity
     public FriendRequest(
         Guid senderUserId,
         Guid receiverUserId,
-        DateTimeOffset createdAtUtc)
+        DateTimeOffset createdAtUtc) : base(Guid.NewGuid())
     {
         var pair = UserPair.Create(senderUserId, receiverUserId);
-        Id = Guid.NewGuid();
         SenderUserId = senderUserId;
         ReceiverUserId = receiverUserId;
-        User1Id = pair.UserId1;
-        User2Id = pair.UserId2;
+        UserId1 = pair.UserId1;
+        UserId2 = pair.UserId2;
         Status = FriendRequestStatus.PENDING;
         CreatedAtUtc = createdAtUtc;
     }
-
-    public override object[] GetKeys() => [Id];
 
     public void Accept(Guid actorUserId, DateTimeOffset respondedAtUtc)
     {
         EnsureReceiver(actorUserId);
         EnsurePending();
         Status = FriendRequestStatus.ACCEPTED;
-        RespondedAtUtc = respondedAtUtc;
-    }
-
-    public void Decline(Guid actorUserId, DateTimeOffset respondedAtUtc)
-    {
-        EnsureReceiver(actorUserId);
-        EnsurePending();
-        Status = FriendRequestStatus.DECLINED;
         RespondedAtUtc = respondedAtUtc;
     }
 

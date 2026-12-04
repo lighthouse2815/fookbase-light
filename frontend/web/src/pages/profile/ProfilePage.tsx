@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../../api/client'
-import { authApi } from '../../api/auth'
 import { friendsApi } from '../../api/friends'
 import type { BlockedUser, Friend, FriendRequest, FriendSuggestion, PagedResponse } from '../../api/friends'
 import { mediaApi } from '../../api/media'
 import { postsApi } from '../../api/posts'
 import type { Post as ApiPost } from '../../api/posts'
-import { maximumDisplayNameLength, resolveProfileImageUrl, usersApi } from '../../api/users'
-import type { UserProfile } from '../../api/users'
+import { privacyApi } from '../../api/privacy'
+import { resolveProfileImageUrl, usersApi } from '../../api/users'
+import type { CurrentUserProfile, UserProfile } from '../../api/users'
 import { useAuth } from '../../auth/useAuth'
 import { formatNumber } from '../../shared/formatNumber'
 import { usePreferences } from '../../preferences'
@@ -17,6 +17,8 @@ import PaginationControls from '../../shared/components/PaginationControls'
 import LivePostCard from '../feed/components/LivePostCard'
 import NewPostBox from '../feed/components/NewPostBox'
 import { Mascot } from 'page-mascot'
+import ProfileEditor, { type ProfileEditorView } from './ProfileEditor'
+import RelationshipDirectory from './RelationshipDirectory'
 
 type ProfileTab = 'posts' | 'about' | 'friends' | 'photos'
 
@@ -33,7 +35,7 @@ const emptyFriendPage: PagedResponse<Friend> = {
   total: 0,
 }
 
-function getInitials(profile: UserProfile | undefined) {
+function getInitials(profile: Pick<UserProfile, 'displayName'> | null | undefined) {
   if (!profile) return '?'
 
   return profile.displayName
@@ -45,32 +47,40 @@ function getInitials(profile: UserProfile | undefined) {
     .toUpperCase()
 }
 
-function getProfileName(profile: UserProfile | undefined, userId: string) {
+function getProfileName(profile: Pick<UserProfile, 'displayName'> | null | undefined, userId: string) {
   return profile?.displayName || `User ${userId.slice(0, 8)}`
 }
 
 export default function ProfilePage() {
-  const { session, changePassword } = useAuth()
+  const { session } = useAuth()
+  const queryClient = useQueryClient()
   const { language, t } = usePreferences()
   const locale = language === 'vi' ? 'vi-VN' : 'en-US'
   const tabs: { id: ProfileTab; label: string }[] = [
     { id: 'posts', label: t('posts') }, { id: 'about', label: t('about') },
     { id: 'friends', label: t('friends') }, { id: 'photos', label: t('photos') },
   ]
-  const [tab, setTab] = useState<ProfileTab>('posts')
+  const [params, setParams] = useSearchParams()
+  const tab = tabs.find((item) => item.id === params.get('section'))?.id ?? 'posts'
+  const setTab = (id: ProfileTab) => {
+    const next = new URLSearchParams(params)
+    if (id === 'posts') next.delete('section')
+    else next.set('section', id)
+    if (id !== 'friends') next.delete('tab')
+    setParams(next, { preventScrollReset: true })
+  }
   const [friends, setFriends] = useState<PagedResponse<Friend>>(emptyFriendPage)
   const [incomingRequests, setIncomingRequests] = useState<FriendRequest[]>([])
   const [outgoingRequests, setOutgoingRequests] = useState<FriendRequest[]>([])
   const [blockedUsers, setBlockedUsers] = useState<BlockedUser[]>([])
   const [friendSuggestions, setFriendSuggestions] = useState<FriendSuggestion[]>([])
-  const [friendProfiles, setFriendProfiles] = useState<Record<string, UserProfile>>({})
+  const [blockedProfiles, setBlockedProfiles] = useState<Record<string, UserProfile>>({})
   const [isRelationshipsLoading, setIsRelationshipsLoading] = useState(true)
-  const [isLoadingMoreFriends, setIsLoadingMoreFriends] = useState(false)
   const [isSuggestionsLoading, setIsSuggestionsLoading] = useState(false)
   const [relationshipError, setRelationshipError] = useState<string | null>(null)
   const [suggestionsError, setSuggestionsError] = useState<string | null>(null)
   const [actionId, setActionId] = useState<string | null>(null)
-  const [profile, setProfile] = useState<UserProfile | null>(null)
+  const [profile, setProfile] = useState<CurrentUserProfile | null>(null)
   const [profileError, setProfileError] = useState<string | null>(null)
   const [profilePosts, setProfilePosts] = useState<ApiPost[]>([])
   const [profilePostsTotal, setProfilePostsTotal] = useState(0)
@@ -79,33 +89,14 @@ export default function ProfilePage() {
   const [isProfilePostsLoading, setIsProfilePostsLoading] = useState(true)
   const [isLoadingMoreProfilePosts, setIsLoadingMoreProfilePosts] = useState(false)
   const [profilePostsPageError, setProfilePostsPageError] = useState<string | null>(null)
-  const [loadMoreFriendsError, setLoadMoreFriendsError] = useState<string | null>(null)
-  const [isProfileEditing, setIsProfileEditing] = useState(false)
-  const [isAccountSecurityOpen, setIsAccountSecurityOpen] = useState(false)
-  const accountSecurity = useQuery({
-    queryKey: ['auth', 'security'],
-    queryFn: ({ signal }) => authApi.security({ signal }),
-    enabled: isAccountSecurityOpen,
+  const [profileEditorView, setProfileEditorView] = useState<ProfileEditorView | null>(null)
+  const [profilePhotoError, setProfilePhotoError] = useState<string | null>(null)
+  const [profileMediaUpload, setProfileMediaUpload] = useState<{ kind: 'avatar' | 'cover'; progress: number } | null>(null)
+  const privacy = useQuery({
+    queryKey: ['privacy', 'current'],
+    queryFn: ({ signal }) => privacyApi.get({ signal, cache: 'no-store' }),
     staleTime: 0,
   })
-  const hasPassword = accountSecurity.data?.hasPassword
-  const [displayNameDraft, setDisplayNameDraft] = useState('')
-  const [bioDraft, setBioDraft] = useState('')
-  const [cityDraft, setCityDraft] = useState('')
-  const [hometownDraft, setHometownDraft] = useState('')
-  const [workplaceDraft, setWorkplaceDraft] = useState('')
-  const [educationDraft, setEducationDraft] = useState('')
-  const [websiteDraft, setWebsiteDraft] = useState('')
-  const [birthdayDraft, setBirthdayDraft] = useState('')
-  const [birthdayVisibilityDraft, setBirthdayVisibilityDraft] = useState('0')
-  const [profileMediaUpload, setProfileMediaUpload] = useState<{ kind: 'avatar' | 'cover'; progress: number } | null>(null)
-  const [currentPasswordDraft, setCurrentPasswordDraft] = useState('')
-  const [newPasswordDraft, setNewPasswordDraft] = useState('')
-  const [confirmPasswordDraft, setConfirmPasswordDraft] = useState('')
-  const [accountSecurityError, setAccountSecurityError] = useState<string | null>(null)
-  const [accountSecurityNotice, setAccountSecurityNotice] = useState<string | null>(null)
-  const [isChangingPassword, setIsChangingPassword] = useState(false)
-  const [isResendingVerification, setIsResendingVerification] = useState(false)
   const avatarInputRef = useRef<HTMLInputElement>(null)
   const coverInputRef = useRef<HTMLInputElement>(null)
   const isMountedRef = useRef(false)
@@ -116,6 +107,14 @@ export default function ProfilePage() {
   const bio = profile?.bio ?? ''
   const location = profile?.currentCity ?? t('notSet')
   const joinedDate = profile ? new Date(profile.createdAt).toLocaleDateString(locale) : '—'
+  const dateOfBirth = profile?.dateOfBirth
+    ? new Date(profile.dateOfBirth).toLocaleDateString(locale, { timeZone: 'UTC' })
+    : null
+  const profilePrivacy = privacy.isSuccess && privacy.fetchStatus === 'idle' ? privacy.data : null
+  const friendListVisibility = profilePrivacy?.friendListVisibility
+  const showFriendList = friendListVisibility === 'public' || friendListVisibility === 'friends'
+  const showFriendCount = showFriendList && !isRelationshipsLoading && !relationshipError
+  const showBirthday = profilePrivacy?.birthdayVisibility === 'public' || profilePrivacy?.birthdayVisibility === 'friends'
 
   const loadProfilePosts = useCallback(async (
     userId: string,
@@ -195,12 +194,7 @@ export default function ProfilePage() {
         friendsApi.getOutgoingRequests(),
         friendsApi.getBlockedUsers(),
       ])
-      const profileIds = [...new Set([
-        ...friendsPage.items.map((friend) => friend.userId),
-        ...incomingPage.items.map((request) => request.senderUserId),
-        ...outgoingPage.items.map((request) => request.receiverUserId),
-        ...blockedPage.items.map((blockedUser) => blockedUser.userId),
-      ])]
+      const profileIds = [...new Set(blockedPage.items.map((blockedUser) => blockedUser.userId))]
       const profileResults = await Promise.allSettled(
         profileIds.map((userId) => usersApi.getById(userId)),
       )
@@ -216,7 +210,7 @@ export default function ProfilePage() {
       setIncomingRequests(incomingPage.items)
       setOutgoingRequests(outgoingPage.items)
       setBlockedUsers(blockedPage.items)
-      setFriendProfiles(profiles)
+      setBlockedProfiles(profiles)
     } catch (error) {
       setRelationshipError(
         error instanceof ApiError ? error.message : t('unableLoadFriends'),
@@ -303,6 +297,7 @@ export default function ProfilePage() {
 
     try {
       await action()
+      void queryClient.invalidateQueries({ queryKey: ['relationship-directory'] })
       await loadRelationships()
     } catch (error) {
       setRelationshipError(
@@ -346,6 +341,7 @@ export default function ProfilePage() {
       } else {
         await usersApi.follow(suggestion.profile.userId)
       }
+      void queryClient.invalidateQueries({ queryKey: ['relationship-directory'] })
       if (isMountedRef.current) {
         cancelPendingSuggestionLoad()
         setFriendSuggestions((current) => current.map((item) => item.profile.userId === suggestion.profile.userId
@@ -365,68 +361,9 @@ export default function ProfilePage() {
     setFriendSuggestions((current) => current.filter((item) => item.profile.userId !== userId))
   }
 
-  const loadMoreFriends = async () => {
-    setIsLoadingMoreFriends(true)
-    setLoadMoreFriendsError(null)
-
-    try {
-      const page = await friendsApi.getFriends(friends.items.length, 20)
-      const profileResults = await Promise.allSettled(
-        page.items.map((friend) => usersApi.getById(friend.userId)),
-      )
-      const profiles: Record<string, UserProfile> = {}
-      profileResults.forEach((result, index) => {
-        if (result.status === 'fulfilled') profiles[page.items[index].userId] = result.value
-      })
-
-      setFriends((currentFriends) => ({
-        ...page,
-        items: [
-          ...currentFriends.items,
-          ...page.items.filter((friend) => !currentFriends.items.some((item) => item.userId === friend.userId)),
-        ],
-      }))
-      setFriendProfiles((currentProfiles) => ({ ...currentProfiles, ...profiles }))
-    } catch (error) {
-      setLoadMoreFriendsError(error instanceof ApiError ? error.message : t('unableLoadMoreFriends'))
-    } finally {
-      setIsLoadingMoreFriends(false)
-    }
-  }
-
-  const openProfileEditor = () => {
-    setDisplayNameDraft(profile?.displayName ?? '')
-    setBioDraft(profile?.bio ?? '')
-    setCityDraft(profile?.currentCity ?? '')
-    setHometownDraft(profile?.hometown ?? '')
-    setWorkplaceDraft(profile?.workplace ?? '')
-    setEducationDraft(profile?.education ?? '')
-    setWebsiteDraft(profile?.website ?? '')
-    setBirthdayDraft(profile?.dateOfBirth ?? '')
-    setBirthdayVisibilityDraft(profile?.birthdayVisibility === 'friends' ? '1' : profile?.birthdayVisibility === 'public' ? '2' : '0')
-    setIsProfileEditing(true)
-  }
-
-  const saveProfile = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    setProfileError(null)
-
-    try {
-      setProfile(await usersApi.updateCurrent({
-        displayName: displayNameDraft,
-        bio: bioDraft,
-        currentCity: cityDraft,
-        hometown: hometownDraft,
-        workplace: workplaceDraft,
-        education: educationDraft,
-        website: websiteDraft,
-        dateOfBirth: birthdayDraft || null,
-        birthdayVisibility: Number(birthdayVisibilityDraft),
-      }))
-      setIsProfileEditing(false)
-    } catch (error) {
-      setProfileError(error instanceof ApiError ? error.message : t('unableUpdateProfile'))
-    }
+  const openProfileEditor = (view: ProfileEditorView) => {
+    setProfilePhotoError(null)
+    setProfileEditorView(view)
   }
 
   const createProfilePost = async (
@@ -444,29 +381,31 @@ export default function ProfilePage() {
   }
 
   const uploadProfileMedia = async (kind: 'avatar' | 'cover', file: File) => {
+    if (!profile || profileMediaUpload) return
+
     const allowedTypes = ['image/jpeg', 'image/png', 'image/webp']
     if (!allowedTypes.includes(file.type) || file.size > 20 * 1024 * 1024) {
-      setProfileError(t('invalidProfilePhoto'))
+      setProfilePhotoError(t('invalidProfilePhoto'))
       return
     }
 
-    setProfileError(null)
+    setProfilePhotoError(null)
     setProfileMediaUpload({ kind, progress: 0 })
 
     try {
       const mediaId = await mediaApi.uploadFile(file, (progress) => {
         setProfileMediaUpload({ kind, progress })
       })
-      const updatedProfile = await usersApi.updateCurrent(
-        kind === 'avatar' ? { avatarMediaId: mediaId } : { coverMediaId: mediaId },
-      )
+      const updatedProfile = kind === 'avatar'
+        ? await usersApi.updateAvatar(mediaId)
+        : await usersApi.updateCover(mediaId)
       setProfile(updatedProfile)
       await Promise.all([
         loadProfilePosts(updatedProfile.userId),
         loadProfilePhotos(updatedProfile.userId),
       ])
     } catch (error) {
-      setProfileError(error instanceof ApiError ? error.message : t('unableUpdateProfilePhoto'))
+      setProfilePhotoError(error instanceof ApiError ? error.message : t('unableUpdateProfilePhoto'))
     } finally {
       setProfileMediaUpload(null)
     }
@@ -478,48 +417,22 @@ export default function ProfilePage() {
     if (file) void uploadProfileMedia(kind, file)
   }
 
-  const updatePassword = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    setAccountSecurityError(null)
-    setAccountSecurityNotice(null)
-    setIsChangingPassword(true)
-
-    try {
-      await changePassword({
-        currentPassword: currentPasswordDraft,
-        newPassword: newPasswordDraft,
-        confirmPassword: confirmPasswordDraft,
-      })
-      setCurrentPasswordDraft('')
-      setNewPasswordDraft('')
-      setConfirmPasswordDraft('')
-      setAccountSecurityNotice(t('passwordChanged'))
-    } catch (error) {
-      setAccountSecurityError(error instanceof ApiError ? error.message : t('unableChangePassword'))
-    } finally {
-      setIsChangingPassword(false)
-    }
-  }
-
-  const resendVerificationEmail = async () => {
-    setAccountSecurityError(null)
-    setAccountSecurityNotice(null)
-    setIsResendingVerification(true)
-
-    try {
-      await authApi.resendEmailVerification()
-      setAccountSecurityNotice(t('verificationResent'))
-    } catch (error) {
-      setAccountSecurityError(error instanceof ApiError ? error.message : t('unableResendVerification'))
-    } finally {
-      setIsResendingVerification(false)
-    }
-  }
-
   return (
     <div className="min-h-screen bg-bg" style={{ animation: 'fade-in 0.25s ease both' }}>
       <input ref={avatarInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => selectProfileMedia('avatar', event)} />
       <input ref={coverInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => selectProfileMedia('cover', event)} />
+      {profile && profileEditorView && (
+        <ProfileEditor
+          profile={profile}
+          initials={initials}
+          initialView={profileEditorView}
+          uploading={profileMediaUpload}
+          photoError={profilePhotoError}
+          onChoosePhoto={(kind) => (kind === 'avatar' ? avatarInputRef : coverInputRef).current?.click()}
+          onProfileUpdated={setProfile}
+          onClose={() => setProfileEditorView(null)}
+        />
+      )}
       {/* ── Top Section: Cover + Header + Tabs ─────────────────────── */}
       <div className="bg-surface border-b border-border shadow-sm">
         {/* 1. Cover photo area: Full-width dark gradient banner */}
@@ -588,10 +501,10 @@ export default function ProfilePage() {
 
                   {/* Stats row: followers, following, posts - inline with dot separators */}
                   <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 text-[14px] text-text-muted mt-2.5">
-                    <span>
-                      <strong className="font-semibold text-text">{formatNumber(friends.total)}</strong> {t('friendsCount')}
-                    </span>
-                    <span className="text-text-light font-bold">•</span>
+                    {showFriendCount && <>
+                      <span><strong className="font-semibold text-text">{formatNumber(friends.total)}</strong> {t('friendsCount')}</span>
+                      <span className="text-text-light font-bold">•</span>
+                    </>}
                     <span>
                       <strong className="font-semibold text-text">{formatNumber(profilePostsTotal)}</strong> {t('posts').toLowerCase()}
                     </span>
@@ -613,21 +526,12 @@ export default function ProfilePage() {
                   {/* Edit profile button: bg-surface-2 text-text rounded-lg, not a pill button */}
                   <button
                     type="button"
-                    onClick={openProfileEditor}
-                    className="px-4 py-2 bg-surface-2 hover:bg-surface-hover text-text rounded-lg font-semibold text-sm flex items-center gap-1.5 transition-colors cursor-pointer border border-border"
+                    onClick={() => openProfileEditor('overview')}
+                    disabled={!profile || profileMediaUpload !== null}
+                    className="px-4 py-2 bg-surface-2 hover:bg-surface-hover text-text rounded-lg font-semibold text-sm flex items-center gap-1.5 transition-colors cursor-pointer border border-border disabled:opacity-60"
                   >
                     <span>✎</span>
                     <span>{t('editProfile')}</span>
-                  </button>
-
-                  {/* More options button */}
-                  <button
-                    type="button"
-                    title={t('accountSecurity')}
-                    onClick={() => setIsAccountSecurityOpen((current) => !current)}
-                    className="h-9 bg-surface-2 hover:bg-surface-hover text-text rounded-lg font-semibold text-sm flex items-center justify-center px-3 transition-colors cursor-pointer border border-border"
-                  >
-                    <span>⌄</span>
                   </button>
                 </div>
               </div>
@@ -635,75 +539,7 @@ export default function ProfilePage() {
           </div>
 
           {profileError && <p className="mb-3 rounded-lg bg-[#e41e3f]/10 border border-[#e41e3f]/40 px-3 py-2 text-sm text-[#ff8a9b]">{profileError}</p>}
-          {isProfileEditing && (
-            <form onSubmit={(event) => void saveProfile(event)} className="mb-4 grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-border bg-surface-2/60 p-4">
-              <label className="flex flex-col gap-1 text-sm text-text">{t('displayName')}
-                <input maxLength={maximumDisplayNameLength} value={displayNameDraft} onChange={(event) => setDisplayNameDraft(event.target.value)} required className="rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none" />
-              </label>
-              <label className="flex flex-col gap-1 text-sm text-text">{t('currentCity')}
-                <input value={cityDraft} onChange={(event) => setCityDraft(event.target.value)} className="rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none" />
-              </label>
-              <label className="flex flex-col gap-1 text-sm text-text">Quê quán<input value={hometownDraft} onChange={(event) => setHometownDraft(event.target.value)} className="rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none" /></label>
-              <label className="flex flex-col gap-1 text-sm text-text">Nơi làm việc<input value={workplaceDraft} onChange={(event) => setWorkplaceDraft(event.target.value)} className="rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none" /></label>
-              <label className="flex flex-col gap-1 text-sm text-text">Học vấn<input value={educationDraft} onChange={(event) => setEducationDraft(event.target.value)} className="rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none" /></label>
-              <label className="flex flex-col gap-1 text-sm text-text">Website<input type="url" value={websiteDraft} onChange={(event) => setWebsiteDraft(event.target.value)} className="rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none" /></label>
-              <label className="flex flex-col gap-1 text-sm text-text">Ngày sinh<input type="date" value={birthdayDraft} onChange={(event) => setBirthdayDraft(event.target.value)} className="rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none" /></label>
-              <label className="flex flex-col gap-1 text-sm text-text">Hiển thị ngày sinh<select value={birthdayVisibilityDraft} onChange={(event) => setBirthdayVisibilityDraft(event.target.value)} className="rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none"><option value="0">Chỉ mình tôi</option><option value="1">Bạn bè</option><option value="2">Công khai</option></select></label>
-              <label className="sm:col-span-2 flex flex-col gap-1 text-sm text-text">{t('bio')}
-                <textarea value={bioDraft} onChange={(event) => setBioDraft(event.target.value)} rows={3} className="rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none resize-y" />
-              </label>
-              <div className="sm:col-span-2 flex justify-end gap-2">
-                <button type="button" onClick={() => setIsProfileEditing(false)} className="px-3 py-2 rounded-lg bg-surface hover:bg-surface-hover border border-border text-text text-sm cursor-pointer">{t('cancel')}</button>
-                <button className="px-3 py-2 rounded-lg bg-primary hover:bg-primary-dark border-none text-white text-sm cursor-pointer">{t('saveProfile')}</button>
-              </div>
-            </form>
-          )}
-
-          {isAccountSecurityOpen && (
-            <section className="mb-4 rounded-xl border border-border bg-surface-2/60 p-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h2 className="font-heading text-lg font-bold text-text">{t('accountSecurity')}</h2>
-                  <p className="mt-1 text-sm text-text-muted">{t('managePasswordSecurity')}</p>
-                </div>
-                {!session!.user.emailConfirmed && (
-                  <button type="button" onClick={() => void resendVerificationEmail()} disabled={isResendingVerification} className="rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-semibold text-primary-light disabled:opacity-60">
-                    {isResendingVerification ? t('sending') : t('resendVerificationEmail')}
-                  </button>
-                )}
-              </div>
-
-              {!session!.user.emailConfirmed && <p className="mt-3 rounded-lg border border-[#e7b65b]/35 bg-[#e7b65b]/10 px-3 py-2 text-sm text-[#f4cf86]">{t('emailNotVerified')}</p>}
-              {accountSecurityError && <p role="alert" className="mt-3 rounded-lg border border-[#e41e3f]/40 bg-[#e41e3f]/10 px-3 py-2 text-sm text-[#ff8a9b]">{accountSecurityError}</p>}
-              {accountSecurityNotice && <p role="status" className="mt-3 rounded-lg border border-primary/35 bg-primary/10 px-3 py-2 text-sm text-primary-light">{accountSecurityNotice}</p>}
-
-              {typeof hasPassword !== 'boolean' && (
-                accountSecurity.isFetching ? <p role="status" className="mt-3 text-sm text-text-muted">{t('loading')}</p> : (
-                  <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
-                    <p role="alert">{t('unableLoadPasswordStatus')}</p>
-                    <button type="button" className="font-semibold text-primary" onClick={() => void accountSecurity.refetch()}>{t('retry')}</button>
-                  </div>
-                )
-              )}
-              {hasPassword === false && (
-                <Link to="/settings/security" className="mt-4 inline-block rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white no-underline">{t('setPassword')}</Link>
-              )}
-              {hasPassword === true && <form onSubmit={(event) => void updatePassword(event)} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <label className="flex flex-col gap-1 text-sm text-text">{t('currentPassword')}
-                  <input required autoComplete="current-password" type="password" value={currentPasswordDraft} onChange={(event) => setCurrentPasswordDraft(event.target.value)} className="rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none" />
-                </label>
-                <label className="flex flex-col gap-1 text-sm text-text">{t('newPassword')}
-                  <input required minLength={8} autoComplete="new-password" type="password" value={newPasswordDraft} onChange={(event) => setNewPasswordDraft(event.target.value)} className="rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none" />
-                </label>
-                <label className="flex flex-col gap-1 text-sm text-text">{t('confirmNewPassword')}
-                  <input required minLength={8} autoComplete="new-password" type="password" value={confirmPasswordDraft} onChange={(event) => setConfirmPasswordDraft(event.target.value)} className="rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none" />
-                </label>
-                <div className="sm:col-span-3 flex justify-end">
-                  <button disabled={isChangingPassword} className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white disabled:opacity-60">{isChangingPassword ? t('saving') : t('changePassword')}</button>
-                </div>
-              </form>}
-            </section>
-          )}
+          {!profileEditorView && profilePhotoError && <p role="alert" className="mb-3 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">{profilePhotoError}</p>}
 
           {/* 4. Tabs below: Posts | About | Friends | Photos */}
           <div className="border-t border-border mt-2" />
@@ -757,7 +593,7 @@ export default function ProfilePage() {
 
               <div className="flex flex-col gap-3">
                 {isProfilePostsLoading && <p className="text-sm text-text-muted">{t('loadingPosts')}</p>}
-                {!isProfilePostsLoading && profilePosts.length === 0 && <p className="text-sm text-text-muted">{t('noPostsYet')}</p>}
+                {!isProfilePostsLoading && profilePosts.length === 0 && <p className="text-center text-sm text-text-muted">{t('noPostsYet')}</p>}
                 {profile && profilePosts.map((post) => (
                   <LivePostCard
                     key={post.id}
@@ -794,8 +630,9 @@ export default function ProfilePage() {
                 </p>
                 <button
                   type="button"
-                  onClick={openProfileEditor}
-                  className="w-full py-2 px-3 bg-surface-2 hover:bg-surface-hover text-text text-sm font-semibold rounded-lg transition-colors cursor-pointer border-none"
+                  onClick={() => openProfileEditor('bio')}
+                  disabled={!profile || profileMediaUpload !== null}
+                  className="w-full py-2 px-3 bg-surface-2 hover:bg-surface-hover text-text text-sm font-semibold rounded-lg transition-colors cursor-pointer border-none disabled:opacity-60"
                 >
                   {t('editBio')}
                 </button>
@@ -812,16 +649,21 @@ export default function ProfilePage() {
                     <span className="text-text-muted text-base shrink-0">📅</span>
                     <span>{t('joined')} <strong className="font-semibold text-text">{joinedDate}</strong></span>
                   </div>
-                  <div className="flex items-center gap-3 text-text">
-                    <span className="text-text-muted text-base shrink-0">👥</span>
+                  {showFriendCount && <div className="flex items-center gap-3 text-text">
+                    <span aria-hidden="true" className="text-base shrink-0">👥</span>
                     <span><strong className="font-semibold text-text">{formatNumber(friends.total)}</strong> {t('friendsCount')}</span>
-                  </div>
+                  </div>}
+                  {showBirthday && dateOfBirth && <div className="flex items-center gap-3 text-text">
+                    <span aria-hidden="true" className="text-base shrink-0">🎂</span>
+                    <span>{t('dateOfBirth')} <strong className="font-semibold text-text">{dateOfBirth}</strong></span>
+                  </div>}
                 </div>
 
                 <button
                   type="button"
-                  onClick={openProfileEditor}
-                  className="w-full py-2 px-3 bg-surface-2 hover:bg-surface-hover text-text text-sm font-semibold rounded-lg transition-colors cursor-pointer border-none mt-1"
+                  onClick={() => openProfileEditor('details')}
+                  disabled={!profile || profileMediaUpload !== null}
+                  className="w-full py-2 px-3 bg-surface-2 hover:bg-surface-hover text-text text-sm font-semibold rounded-lg transition-colors cursor-pointer border-none mt-1 disabled:opacity-60"
                 >
                   {t('editDetails')}
                 </button>
@@ -851,19 +693,16 @@ export default function ProfilePage() {
                 <div className="flex items-center justify-between">
                   <div>
                     <h2 className="font-heading font-bold text-[18px] text-text">{t('friends')}</h2>
-                    <p className="text-xs text-text-muted">{formatNumber(friends.total)} {t('friendsCount')}</p>
+                    {showFriendCount && <p className="text-xs text-text-muted">{formatNumber(friends.total)} {t('friendsCount')}</p>}
+                    {friendListVisibility === 'onlyMe' && <p className="text-sm text-text-muted">{t('friendListNotPublic')}</p>}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setTab('friends')}
-                    className="text-primary hover:underline text-sm font-medium cursor-pointer border-none bg-transparent"
-                  >
+                  <Link to="/profile?section=friends" preventScrollReset className="text-primary hover:underline text-sm font-medium">
                     {t('seeAllFriends')}
-                  </button>
+                  </Link>
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+                {showFriendList && <div className="grid grid-cols-3 gap-2">
                   {friends.items.slice(0, 6).map((friend) => {
-                    const profile = friendProfiles[friend.userId]
+                    const profile = friend.profile
 
                     return (
                       <div key={friend.userId} className="flex flex-col items-center text-center group">
@@ -885,7 +724,7 @@ export default function ProfilePage() {
                   {!isRelationshipsLoading && friends.items.length === 0 && !relationshipError && (
                     <p className="col-span-3 text-xs text-text-muted">{t('noFriendsYet')}</p>
                   )}
-                </div>
+                </div>}
               </div>
             </div>
           </div>
@@ -909,7 +748,7 @@ export default function ProfilePage() {
                 {profile?.workplace && <p className="text-sm text-text">💼 Làm việc tại {profile.workplace}</p>}
                 {profile?.education && <p className="text-sm text-text">🎓 Học tại {profile.education}</p>}
                 {profile?.website && <a href={profile.website} target="_blank" rel="noopener noreferrer" className="text-sm text-primary">🔗 {profile.website}</a>}
-                {profile?.birthday && <p className="text-sm text-text">🎂 {profile.birthday.day}/{profile.birthday.month}</p>}
+                {dateOfBirth && <p className="text-sm text-text"><span aria-hidden="true">🎂</span> {t('dateOfBirth')} <strong>{dateOfBirth}</strong></p>}
                 <div className="flex items-start gap-3">
                   <span className="text-xl">📅</span>
                   <div>
@@ -929,13 +768,20 @@ export default function ProfilePage() {
         )}
 
         {/* ── Friends Tab ── */}
+        {tab === 'friends' && session && (
+          <RelationshipDirectory
+            userId={session.user.id}
+            viewerUserId={session.user.id}
+            heading="h2"
+            onUnfriend={(userId) => void runRelationshipAction(userId, () => friendsApi.unfriend(userId))}
+            pendingUnfriendUserId={actionId}
+          />
+        )}
+
         {tab === 'friends' && (
-          <div className="bg-surface rounded-xl card-shadow border border-border p-6 flex flex-col gap-5">
+          <section className="mt-4 flex flex-col gap-5 rounded-xl border border-border bg-surface p-4 card-shadow sm:p-6">
             <div className="flex items-center justify-between border-b border-border pb-3">
-              <div>
-                <h2 className="font-heading font-bold text-xl text-text">{t('friends')}</h2>
-                <p className="text-sm text-text-muted">{formatNumber(friends.total)} {t('friendsCount')}</p>
-              </div>
+              <h2 className="font-heading font-bold text-xl text-text">{t('manageRelationships')}</h2>
               <button
                 type="button"
                 onClick={() => {
@@ -978,7 +824,6 @@ export default function ProfilePage() {
                       </Link>
                       <div className="min-w-0 flex-1">
                         <Link to={`/profile/${suggestionProfile.userId}`} className="block truncate text-sm font-semibold text-text no-underline hover:underline">{suggestionProfile.displayName}</Link>
-                        <p className="truncate text-xs text-text-muted">@{suggestionProfile.username}</p>
                         <p className="mt-1 text-xs text-text-muted">{suggestion.mutualFriendCount} {t('mutualFriends')}</p>
                         <div className="mt-2 flex flex-wrap gap-2">
                           {suggestion.relationshipStatus === 'none' && <button type="button" onClick={() => void addSuggestedFriend(suggestion)} disabled={actionId !== null} className="rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-60">{isAdding ? t('sending') : t('addFriend')}</button>}
@@ -997,14 +842,13 @@ export default function ProfilePage() {
                 <h3 className="font-heading font-bold text-lg text-text">{t('friendRequests')}</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {incomingRequests.map((request) => {
-                    const profile = friendProfiles[request.senderUserId]
+                    const profile = request.senderProfile
                     const isPending = actionId === request.id
 
                     return (
                       <div key={request.id} className="flex items-center justify-between gap-3 p-3 rounded-lg bg-surface-2/60 border border-border">
                         <div className="min-w-0">
                           <Link to={`/profile/${request.senderUserId}`} className="block font-semibold text-text text-sm truncate hover:underline no-underline">{getProfileName(profile, request.senderUserId)}</Link>
-                          <p className="text-xs text-text-muted truncate">@{profile?.username ?? request.senderUserId.slice(0, 8)}</p>
                         </div>
                         <div className="flex gap-2 shrink-0">
                           <button
@@ -1036,14 +880,13 @@ export default function ProfilePage() {
                 <h3 className="font-heading font-bold text-lg text-text">{t('sentRequests')}</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {outgoingRequests.map((request) => {
-                    const profile = friendProfiles[request.receiverUserId]
+                    const profile = request.receiverProfile
                     const isPending = actionId === request.id
 
                     return (
                       <div key={request.id} className="flex items-center justify-between gap-3 p-3 rounded-lg bg-surface-2/60 border border-border">
                         <div className="min-w-0">
                           <Link to={`/profile/${request.receiverUserId}`} className="block font-semibold text-text text-sm truncate hover:underline no-underline">{getProfileName(profile, request.receiverUserId)}</Link>
-                          <p className="text-xs text-text-muted truncate">@{profile?.username ?? request.receiverUserId.slice(0, 8)}</p>
                         </div>
                         <button
                           type="button"
@@ -1065,14 +908,13 @@ export default function ProfilePage() {
                 <h3 className="font-heading font-bold text-lg text-text">{t('blockedUsers')}</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {blockedUsers.map((blockedUser) => {
-                    const profile = friendProfiles[blockedUser.userId]
+                    const profile = blockedProfiles[blockedUser.userId]
                     const isPending = actionId === blockedUser.userId
 
                     return (
                       <div key={blockedUser.userId} className="flex items-center justify-between gap-3 rounded-lg bg-surface-2/60 border border-border p-3">
                         <div className="min-w-0">
                           <Link to={`/profile/${blockedUser.userId}`} className="block font-semibold text-sm text-text truncate hover:underline no-underline">{getProfileName(profile, blockedUser.userId)}</Link>
-                          <p className="text-xs text-text-muted truncate">@{profile?.username ?? blockedUser.userId.slice(0, 8)}</p>
                         </div>
                         <button type="button" onClick={() => void runRelationshipAction(blockedUser.userId, () => friendsApi.unblock(blockedUser.userId))} disabled={isPending} className="px-3 py-1.5 rounded-lg bg-surface border border-border text-text text-xs cursor-pointer disabled:opacity-60">{t('unblock')}</button>
                       </div>
@@ -1082,50 +924,7 @@ export default function ProfilePage() {
               </section>
             )}
 
-            {!isRelationshipsLoading && friends.items.length === 0 && !relationshipError && (
-              <p className="text-sm text-text-muted">{t('noFriendsYet')}</p>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {friends.items.map((friend) => {
-                const profile = friendProfiles[friend.userId]
-                const isPending = actionId === friend.userId
-
-                return (
-                  <div
-                    key={friend.userId}
-                    className="flex items-center justify-between p-3 rounded-lg bg-surface-2/60 border border-border hover:bg-surface-2 transition-colors"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-14 h-14 rounded-lg overflow-hidden flex items-center justify-center font-bold text-white text-lg bg-primary">
-                        {profile?.avatarUrl ? (
-                          <img src={resolveProfileImageUrl(profile.avatarUrl)} alt="" className="w-full h-full object-cover" />
-                        ) : getInitials(profile)}
-                      </div>
-                      <div>
-                        <Link to={`/profile/${friend.userId}`} className="block font-semibold text-text text-sm hover:underline no-underline">
-                          {getProfileName(profile, friend.userId)}
-                        </Link>
-                        <p className="text-xs text-text-muted">@{profile?.username ?? friend.userId.slice(0, 8)}</p>
-                        <p className="text-xs text-text-light mt-0.5">
-                          {t('friendsSince')} {new Date(friend.friendsSinceUtc).toLocaleDateString(locale)}
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void runRelationshipAction(friend.userId, () => friendsApi.unfriend(friend.userId))}
-                      disabled={isPending}
-                      className="px-3 py-1.5 bg-surface-2 hover:bg-surface-hover disabled:opacity-60 text-text rounded-lg text-xs font-semibold border border-border cursor-pointer transition-colors"
-                    >
-                      {isPending ? t('updating') : t('unfriend')}
-                    </button>
-                  </div>
-                )
-              })}
-            </div>
-            <PaginationControls hasMore={friends.items.length < friends.total} isLoading={isLoadingMoreFriends} error={loadMoreFriendsError} label={t('loadMoreFriends')} onLoadMore={() => void loadMoreFriends()} />
-          </div>
+          </section>
         )}
 
         {/* ── Photos Tab ── */}

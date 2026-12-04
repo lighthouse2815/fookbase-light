@@ -1,16 +1,16 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { usersApi, type UserProfile } from '../api/users'
+import { searchApi, type UserProfileSummary } from '../api/search'
 import { useAuth } from '../auth/AuthProvider'
 import { Button, ErrorNotice, Field, Label, Loading } from './ui'
 
-export function UserPicker({ onSelect, disabled }: { onSelect: (user: UserProfile) => void; disabled?: boolean }) {
+export function UserPicker({ onSelect, disabled }: { onSelect: (user: UserProfileSummary) => void; disabled?: boolean }) {
   const { session } = useAuth()
   const [input, setInput] = useState('')
   const [term, setTerm] = useState('')
   const users = useQuery({
     queryKey: ['user-picker', session?.user.id, term],
-    queryFn: () => usersApi.search(term, 0, 10),
+    queryFn: () => searchApi.profiles(term, 0, 10),
     enabled: term.length >= 2,
   })
   const items = users.data?.items.filter(user => user.userId !== session?.user.id) ?? []

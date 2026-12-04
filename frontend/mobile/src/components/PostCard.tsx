@@ -25,7 +25,6 @@ export function PostCard({ post, detail = false, managePagePost = false, removeG
   const hasSaved = post.viewerHasSaved ?? saved.data?.viewerHasSaved;
   const action = useMutation({ mutationFn: (fn: () => Promise<unknown>) => fn(), onSuccess: () => cache.invalidateQueries() });
   const authorName = post.displayAuthor?.name ?? 'Thành viên Fookbase';
-  const handle = post.displayAuthor?.username ? `@${post.displayAuthor.username}` : 'fookbase';
   const avatarUrl = post.displayAuthor?.avatarUrl ? resolveProfileImageUrl(post.displayAuthor.avatarUrl) : null;
   const profileUserId = post.authorUserId ?? (post.displayAuthor?.type === 'user' ? post.displayAuthor.id : null);
   const own = post.authorUserId === session?.user.id;
@@ -37,7 +36,7 @@ export function PostCard({ post, detail = false, managePagePost = false, removeG
   const privacyLabel = post.privacy === 'friends' ? 'Bạn bè' : post.privacy === 'onlyMe' ? 'Chỉ mình tôi' : 'Công khai';
   return <Card style={[postStyles.card, { borderBottomColor: t.border }]}>
     <View style={postStyles.header}>
-      <Pressable accessibilityRole={authorPath ? 'button' : undefined} accessibilityLabel={authorPath ? `Xem ${authorName}` : undefined} disabled={!authorPath} onPress={() => { if (authorPath) router.push(authorPath); }} style={({ pressed }) => [postStyles.author, { opacity: pressed && authorPath ? 0.72 : 1 }]}><Avatar label={authorName} uri={avatarUrl} size={46} /><View style={{ flex: 1, gap: 1 }}><Label style={{ fontSize: 15, fontWeight: '800' }}>{authorName}</Label><Text style={{ color: t.muted, fontSize: 12 }}>{handle} · {new Date(post.createdAtUtc).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {privacyLabel}</Text></View></Pressable>
+      <Pressable accessibilityRole={authorPath ? 'button' : undefined} accessibilityLabel={authorPath ? `Xem ${authorName}` : undefined} disabled={!authorPath} onPress={() => { if (authorPath) router.push(authorPath); }} style={({ pressed }) => [postStyles.author, { opacity: pressed && authorPath ? 0.72 : 1 }]}><Avatar label={authorName} uri={avatarUrl} size={46} /><View style={{ flex: 1, gap: 1 }}><Label style={{ fontSize: 15, fontWeight: '800' }}>{authorName}</Label><Text style={{ color: t.muted, fontSize: 12 }}>{new Date(post.createdAtUtc).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {privacyLabel}</Text></View></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="Tùy chọn bài viết" hitSlop={8} onPress={() => { action.reset(); setContent(post.content); setMenu('options'); }} style={postStyles.more}><Icon name="more" color={t.muted} size={19} /></Pressable>
     </View>
     {post.isPinned && <Label muted style={{ paddingHorizontal: 16 }}>Đã ghim</Label>}

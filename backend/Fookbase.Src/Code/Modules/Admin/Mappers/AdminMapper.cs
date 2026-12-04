@@ -2,7 +2,6 @@ using Fookbase.Api.Modules.Admin.DTOs.Responses;
 using Fookbase.Api.Modules.Admin.Domain.Enums;
 using Fookbase.Api.Modules.Admin.Entities;
 using Fookbase.Api.Modules.Identity.Entities;
-using Fookbase.Api.Modules.Profile.Common;
 using Fookbase.Api.Shared.Common;
 using Riok.Mapperly.Abstractions;
 
@@ -12,9 +11,9 @@ namespace Fookbase.Api.Modules.Admin.Mappers;
 internal static partial class AdminMapper
 {
     internal static AdminUserResponse ToUserResponse(
-        User user, IReadOnlyList<string> roles, UserModerationState? state = null) =>
+        User user, IReadOnlyList<string> roles, string avatarUrl, UserModerationState? state = null) =>
         MapUser(user, user.Email!, user.UserName!, roles, state?.WarningCount ?? 0, state?.SuspendedUntilUtc,
-            state?.DisabledAtUtc, UserProfileRoutes.AvatarUrl(user.Id));
+            state?.DisabledAtUtc, avatarUrl);
 
     private static partial AdminUserResponse MapUser(
         User user, string email, string username, IReadOnlyList<string> roles, int warningCount,

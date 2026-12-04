@@ -5,7 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { pickMedia, uploadMedia } from '../../api/media'
 import { pagesApi, type CreatePageDetails, type PageInvitation } from '../../api/pages'
-import type { UserProfile } from '../../api/users'
+import type { UserProfileSummary } from '../../api/search'
 import { useAuth } from '../../auth/AuthProvider'
 import { PostCard } from '../../components/PostCard'
 import { UserPicker } from '../../components/UserPicker'
@@ -21,7 +21,7 @@ export default function PageDetail() {
   const { session } = useAuth()
   const cache = useQueryClient()
   const [draft, setDraft] = useState<CreatePageDetails | null>(null)
-  const [invitee, setInvitee] = useState<UserProfile | null>(null)
+  const [invitee, setInvitee] = useState<UserProfileSummary | null>(null)
   const [inviteRole, setInviteRole] = useState<PageInvitation['role']>('editor')
   const [showMembers, setShowMembers] = useState(false)
   const detail = useQuery({ queryKey: ['pages', 'detail', session?.user.id, pageId], queryFn: () => pagesApi.get(pageId) })

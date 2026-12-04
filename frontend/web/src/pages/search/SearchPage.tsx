@@ -5,7 +5,6 @@ import type { Post } from '../../api/posts'
 import { searchApi, type GlobalSearchResponse, type SearchEvent, type SearchGroup, type SearchHashtag, type SearchPage as SearchPageResult, type SearchPerson, type SearchPost, type SearchReel, type SearchType } from '../../api/search'
 import { resolveProfileImageUrl } from '../../api/users'
 import { usePreferences } from '../../preferences'
-import { publicProfileHandle } from '../../shared/publicProfileHandle'
 import LivePostCard from '../feed/components/LivePostCard'
 import HighlightedText from './HighlightedText'
 import { getSearchDestination, mergeSearchResults } from './searchPresentation'
@@ -32,7 +31,6 @@ function Avatar({ src, label }: { src: string | null; label: string }) {
 
 function PersonCard({ item, query }: { item: SearchPerson; query: string }) {
   const { t } = usePreferences()
-  const username = publicProfileHandle(item.username)
   const relationshipLabel = item.friendshipState === 'friends'
     ? t('friends')
     : item.friendshipState === 'request_sent'
@@ -41,7 +39,7 @@ function PersonCard({ item, query }: { item: SearchPerson; query: string }) {
         ? t('friendRequestReceived')
         : null
 
-  return <Link to={getSearchDestination('people', item.userId)} className="flex gap-3 rounded-xl border border-border bg-surface p-4 no-underline transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><Avatar src={item.avatarUrl} label={item.displayName} /><div className="min-w-0"><h3 className="truncate font-semibold text-text"><HighlightedText text={item.displayName} query={query} /></h3>{username && <p className="truncate text-sm text-text-muted">@{username}</p>}{item.bio && <p className="mt-1 line-clamp-2 text-sm text-text-muted"><HighlightedText text={item.bio} query={query} /></p>}<p className="mt-2 text-xs text-text-muted">{item.followerCount} {t('followers')} · {item.followingCount} {t('followingCount')}{relationshipLabel ? ` · ${relationshipLabel}` : ''}{item.isFollowing ? ` · ${t('following')}` : ''}{item.isFollowedBy ? ` · ${t('followsYou')}` : ''}</p></div></Link>
+  return <Link to={getSearchDestination('people', item.userId)} className="flex gap-3 rounded-xl border border-border bg-surface p-4 no-underline transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><Avatar src={item.avatarUrl} label={item.displayName} /><div className="min-w-0"><h3 className="truncate font-semibold text-text"><HighlightedText text={item.displayName} query={query} /></h3>{item.bio && <p className="mt-1 line-clamp-2 text-sm text-text-muted"><HighlightedText text={item.bio} query={query} /></p>}<p className="mt-2 text-xs text-text-muted">{item.followerCount} {t('followers')} · {item.followingCount} {t('followingCount')}{relationshipLabel ? ` · ${relationshipLabel}` : ''}{item.isFollowing ? ` · ${t('following')}` : ''}{item.isFollowedBy ? ` · ${t('followsYou')}` : ''}</p></div></Link>
 }
 
 function GroupCard({ item, query }: { item: SearchGroup; query: string }) {
@@ -59,8 +57,7 @@ function PostPreview({ item, query }: { item: SearchPost; query: string }) {
 }
 
 function ReelCard({ item, query }: { item: SearchReel; query: string }) {
-  const username = publicProfileHandle(item.author.username)
-  return <Link to={getSearchDestination('reels', item.reelId)} className="flex gap-3 rounded-xl border border-border bg-surface p-4 no-underline transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><div className="grid h-16 w-12 shrink-0 place-items-center rounded-lg bg-black text-xl">🎞️</div><div className="min-w-0"><h3 className="truncate font-semibold text-text"><HighlightedText text={item.author.displayName} query={query} /> {username && <span className="font-normal text-text-muted">@{username}</span>}</h3><p className="mt-1 line-clamp-2 text-sm text-text-muted"><HighlightedText text={item.snippet || 'Reel'} query={query} /></p><p className="mt-2 text-xs text-text-muted">{item.viewCount} lượt xem · {item.reactionCount} cảm xúc · {item.commentCount} bình luận</p></div></Link>
+  return <Link to={getSearchDestination('reels', item.reelId)} className="flex gap-3 rounded-xl border border-border bg-surface p-4 no-underline transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><div className="grid h-16 w-12 shrink-0 place-items-center rounded-lg bg-black text-xl">🎞️</div><div className="min-w-0"><h3 className="truncate font-semibold text-text"><HighlightedText text={item.author.displayName} query={query} /></h3><p className="mt-1 line-clamp-2 text-sm text-text-muted"><HighlightedText text={item.snippet || 'Reel'} query={query} /></p><p className="mt-2 text-xs text-text-muted">{item.viewCount} lượt xem · {item.reactionCount} cảm xúc · {item.commentCount} bình luận</p></div></Link>
 }
 
 function HashtagCard({ item, query }: { item: SearchHashtag; query: string }) {

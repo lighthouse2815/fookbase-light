@@ -1,7 +1,7 @@
 using Fookbase.Api.Modules.Notifications.Mappers;
 using Fookbase.Api.Modules.Notifications.Repositories;
 using Fookbase.Api.Modules.Notifications.Domain.Enums;
-using Fookbase.Api.Modules.Profile.Common;
+using Fookbase.Api.Modules.Profile.Repositories;
 using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Notifications.Common;
 using Fookbase.Api.Modules.Notifications.DTOs.Responses;
@@ -14,6 +14,7 @@ namespace Fookbase.Api.Modules.Notifications.Services;
 
 public sealed class NotificationService(
     NotificationsRepository repository,
+    UserProfileRepository userProfiles,
     SystemAnnouncementsRepository announcementsRepository,
     NotificationVisibilityService visibility,
     FookbaseUnitOfWork unitOfWork,
@@ -23,6 +24,25 @@ public sealed class NotificationService(
 {
     public const int DefaultPageSize = 20;
     public const int MaximumPageSize = 100;
+
+    // Use for operations whose pending changes are committed by one SaveChangesAsync call.
+    internal async Task SaveAndSendAsync(
+        Guid recipientUserId,
+        Guid? actorUserId,
+        NotificationType type,
+        NotificationEntityType? entityType,
+        Guid? entityId,
+        CancellationToken cancellationToken = default)
+    {
+        var notification = await QueueAsync(
+            recipientUserId, actorUserId, type, entityType, entityId, cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        if (notification is not null)
+        {
+            await PublishAsync(notification, cancellationToken);
+        }
+    }
 
     public async Task<Notification?> QueueAsync(
         Guid recipientUserId,
@@ -96,6 +116,35 @@ public sealed class NotificationService(
         CancellationToken cancellationToken = default) =>
         visibility.VisibleNotifications(recipientUserId)
             .CountAsync(notification => !notification.IsRead, cancellationToken);
+
+    internal async Task<(IReadOnlyList<Notification> Items, int Total)> GetUnreadFriendRequestNotificationsAsync(
+        Guid recipientUserId,
+        int offset,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        var query = visibility.VisibleFriendRequestNotifications(recipientUserId).AsNoTracking()
+            .Where(notification => !notification.IsRead);
+        var total = await query.CountAsync(cancellationToken);
+        var notifications = await query
+            .OrderByDescending(notification => notification.CreatedAtUtc)
+            .ThenByDescending(notification => notification.Id)
+            .Skip(offset)
+            .Take(limit)
+            .ToListAsync(cancellationToken);
+        return (notifications, total);
+    }
+
+    internal async Task<bool> MarkFriendRequestNotificationReadAsync(
+        Guid recipientUserId,
+        Guid notificationId,
+        CancellationToken cancellationToken)
+    {
+        var notification = await repository.QueryFriendRequestNotifications(recipientUserId).SingleOrDefaultAsync(
+            item => item.Id == notificationId || item.LegacyFriendNotificationId == notificationId,
+            cancellationToken);
+        return notification is not null && await MarkReadAsync(recipientUserId, notification.Id, cancellationToken);
+    }
 
     public async Task<bool> MarkReadAsync(
         Guid recipientUserId,
@@ -179,9 +228,6 @@ public sealed class NotificationService(
         hubContext.Clients.User(response.RecipientUserId.ToString())
             .SendAsync("NotificationReceived", response, cancellationToken);
 
-    internal IQueryable<Notification> FriendRequestNotifications(Guid recipientUserId) =>
-        repository.QueryFriendRequestNotifications(recipientUserId);
-
     private async Task<IReadOnlyList<NotificationResponse>> ToResponsesAsync(
         IReadOnlyList<Notification> notifications,
         CancellationToken cancellationToken)
@@ -243,21 +289,11 @@ public sealed class NotificationService(
             .Select(notification => notification.ActorUserId!.Value)
             .Distinct()
             .ToArray();
-        var profiles = actorUserIds.Length == 0
-            ? new Dictionary<Guid, ActorProfile>()
-            : await repository.QueryProfiles(actorUserIds)
-                .Select(profile => new ActorProfile(
-                    profile.UserId,
-                    PublicProfileHandle.From(profile.User.UserName),
-                    profile.DisplayName,
-                    UserProfileRoutes.AvatarUrl(profile.UserId)))
-                .ToDictionaryAsync(profile => profile.UserId, cancellationToken);
+        var profiles = await userProfiles.LoadAuthorIdentitiesAsync(actorUserIds, cancellationToken);
 
         return notifications.Select(notification =>
         {
-            var profile = notification.ActorUserId is null
-                ? null
-                : profiles.GetValueOrDefault(notification.ActorUserId.Value);
+            var profile = notification.ActorUserId is Guid actorId ? profiles.GetValueOrDefault(actorId) : null;
             var pageTarget = notification.EntityType == NotificationEntityType.PAGE_ROLE_INVITATION && notification.EntityId is Guid invitationId
                 ? pageInvitationTargets.GetValueOrDefault(invitationId)
                 : null;
@@ -274,7 +310,8 @@ public sealed class NotificationService(
                 : null;
             if (parentEntityId == Guid.Empty) parentEntityId = null;
             var response = NotificationsMapper.ToNotificationResponse(
-                notification, profile?.Username, profile?.DisplayName, parentEntityId, profile?.AvatarUrl, pageTarget?.Username);
+                notification, null,
+                profile?.DisplayName, parentEntityId, profile?.AvatarUrl, pageTarget?.Username);
             return notification.Type == NotificationType.SYSTEM_ANNOUNCEMENT &&
                 notification.EntityId is Guid announcementId && announcements.TryGetValue(announcementId, out var announcement)
                 ? response with { Announcement = new(announcement.Title, announcement.Body) }
@@ -282,7 +319,6 @@ public sealed class NotificationService(
         }).ToList();
     }
 
-    private sealed record ActorProfile(Guid UserId, string Username, string DisplayName, string? AvatarUrl);
 
     private sealed record PageInvitationTarget(Guid InvitationId, Guid PageId, string Username);
 }

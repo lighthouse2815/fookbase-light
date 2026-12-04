@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
 import { authApi } from '../../api/auth';
+import { usersApi } from '../../api/users';
 import { clearSession, getSession } from '../../auth/session';
 import { releaseMessagePush } from '../../realtime/MessagePushProvider';
 import { AppHeader, Avatar, Button, Card, Icon, Label, Screen, useTheme } from '../../components/ui';
@@ -24,7 +26,11 @@ const shortcuts = [
 ] as const;
 
 export default function Account() {
-  const session = getSession(); const t = useTheme(); const username = session?.user.username ?? 'bạn';
+  const session = getSession();
+  const t = useTheme();
+  const userId = session?.user.id;
+  const profile = useQuery({ queryKey: ['user', userId, userId], queryFn: usersApi.getCurrent, enabled: !!userId });
+  const displayName = profile.data?.displayName ?? 'Tài khoản của bạn';
   const [signingOut, setSigningOut] = useState(false);
   const signOut = async () => {
     setSigningOut(true);
@@ -36,7 +42,7 @@ export default function Account() {
   };
   return <Screen>
     <AppHeader title="Menu" onSearch={() => router.push('/search')} />
-    <Pressable accessibilityRole="button" accessibilityLabel="Mở trang cá nhân" onPress={() => router.push(`/profile/${session?.user.id}`)} style={({ pressed }) => [menuStyles.profile, { backgroundColor: t.card, opacity: pressed ? 0.72 : 1 }]}><Avatar label={username} size={58} online /><View style={{ flex: 1, gap: 2 }}><Text style={{ color: t.text, fontSize: 18, fontWeight: '900' }}>{username}</Text><Text style={{ color: t.primary, fontSize: 13, fontWeight: '700' }}>Xem trang cá nhân của bạn</Text></View><Icon name="arrow" color={t.muted} size={20} /></Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel="Mở trang cá nhân" onPress={() => router.push(`/profile/${session?.user.id}`)} style={({ pressed }) => [menuStyles.profile, { backgroundColor: t.card, opacity: pressed ? 0.72 : 1 }]}><Avatar label={displayName} size={58} online /><View style={{ flex: 1, gap: 2 }}><Text style={{ color: t.text, fontSize: 18, fontWeight: '900' }}>{displayName}</Text><Text style={{ color: t.primary, fontSize: 13, fontWeight: '700' }}>Xem trang cá nhân của bạn</Text></View><Icon name="arrow" color={t.muted} size={20} /></Pressable>
     <View style={menuStyles.sectionHeader}><Label title style={{ fontSize: 20 }}>Lối tắt</Label><Text style={{ color: t.primary, fontSize: 13, fontWeight: '800' }}>Xem tất cả</Text></View>
     <View style={menuStyles.grid}>{shortcuts.map(([path, title, icon]) => <Pressable key={path} accessibilityRole="button" accessibilityLabel={title} onPress={() => router.push(path === '/profile' ? `/profile/${session?.user.id}` : path)} style={({ pressed }) => [menuStyles.tile, { backgroundColor: t.card, opacity: pressed ? 0.72 : 1 }]}><View style={[menuStyles.tileIcon, { backgroundColor: `${t.primary}1c` }]}><Icon name={icon} color={t.primary} size={24} /></View><Text style={{ color: t.text, fontSize: 13, fontWeight: '800' }} numberOfLines={2}>{title}</Text></Pressable>)}</View>
     <Card tone="soft" style={menuStyles.settings}><Icon name="lock" color={t.muted} size={21} /><View style={{ flex: 1 }}><Text style={{ color: t.text, fontWeight: '800' }}>Cài đặt & quyền riêng tư</Text><Text style={{ color: t.muted, fontSize: 12, marginTop: 2 }}>Bảo mật, thông báo và dữ liệu tài khoản</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Mở cài đặt quyền riêng tư" onPress={() => router.push('/settings/privacy')}><Icon name="arrow" color={t.muted} size={20} /></Pressable></Card>

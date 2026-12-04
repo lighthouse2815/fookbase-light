@@ -15,7 +15,7 @@ using Fookbase.Api.Modules.Posts.Services;
 using Fookbase.Api.Modules.Search.Domain.Enums;
 using Fookbase.Api.Modules.Search.DTOs.Responses;
 using Fookbase.Api.Modules.Profile.Repositories;
-using UserProfileRoutes = Fookbase.Api.Modules.Profile.Common.UserProfileRoutes;
+using ProfileImageUrls = Fookbase.Api.Modules.Profile.Common.ProfileImageUrls;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Search.Services;
@@ -36,6 +36,28 @@ public sealed class SearchService(
     private const int MaximumQueryLength = 100;
     private const int AllPreviewLimit = 5;
     private const string CursorVersion = "search-v1";
+
+    public async Task<PagedResponse<UserProfileSummaryResponse>> SearchProfilesAsync(
+        string? query,
+        int offset,
+        int limit,
+        Guid viewerUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedQuery = query?.Trim().ToLowerInvariant();
+        var (items, total) = await repository.SearchProfilesAsync(
+            normalizedQuery,
+            offset,
+            limit,
+            viewerUserId,
+            cancellationToken);
+
+        return new PagedResponse<UserProfileSummaryResponse>(
+            items,
+            offset,
+            limit,
+            total);
+    }
 
     public async Task<ApplicationResult<GlobalSearchResponse>> SearchAsync(
         Guid viewerUserId,
@@ -154,8 +176,10 @@ public sealed class SearchService(
 
         var rows = await repository.SearchPeopleAsync(context.Viewer, query, cursor?.Rank, cursor?.Name, cursor?.Id, limit, cancellationToken);
         var visible = rows.Take(limit).ToList();
+        var profiles = await authorProfiles.LoadAuthorIdentitiesAsync(visible.Select(person => person.UserId), cancellationToken);
         return new(
-            visible.Select(SearchMapper.ToPersonResponse).ToList(),
+            visible.Select(person => SearchMapper.ToPersonResponse(person,
+                profiles.GetValueOrDefault(person.UserId)?.AvatarUrl ?? ProfileImageUrls.DefaultAvatar())).ToList(),
             rows.Count > limit ? EncodeCursor(SearchType.PEOPLE, query, visible[^1].Rank, visible[^1].UserId,
                 name: visible[^1].DisplayName) : null);
     }
@@ -363,16 +387,14 @@ public sealed class SearchService(
         {
             var media = mediaRows[reel.Id];
             var profile = authors.GetValueOrDefault(reel.AuthorUserId);
-            var username = profile?.Username ?? string.Empty;
-            var displayName = profile?.DisplayName ?? (string.IsNullOrWhiteSpace(username) ? "Người dùng" : username);
             var stats = statsByPost.GetValueOrDefault(reel.Id);
             return SearchMapper.ToReelResponse(
                 reel,
                 new SearchReelAuthorResponse(
                     reel.AuthorUserId,
-                    username,
-                    displayName,
-                    UserProfileRoutes.AvatarUrl(reel.AuthorUserId)),
+                    string.Empty,
+                    profile?.DisplayName ?? "Người dùng",
+                    profile?.AvatarUrl ?? ProfileImageUrls.DefaultAvatar()),
                 SearchMapper.ToReelMediaResponse(media),
                 stats?.CommentCount ?? 0,
                 stats?.ReactionsByType.Sum() ?? 0,

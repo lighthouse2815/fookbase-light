@@ -65,7 +65,7 @@ public sealed class FookbaseDbContext(DbContextOptions<FookbaseDbContext> option
 
     public DbSet<UserFollow> UserFollows => Set<UserFollow>();
 
-    public DbSet<BlockedUser> BlockedUsers => Set<BlockedUser>();
+    public DbSet<UserBlock> BlockedUsers => Set<UserBlock>();
 
     public DbSet<Event> Events => Set<Event>();
     public DbSet<EventParticipant> EventParticipants => Set<EventParticipant>();
@@ -144,10 +144,6 @@ public sealed class FookbaseDbContext(DbContextOptions<FookbaseDbContext> option
     public DbSet<StoryReaction> StoryReactions => Set<StoryReaction>();
 
     public DbSet<MediaAsset> MediaAssets => Set<MediaAsset>();
-
-    public DbSet<ObjectDeletion> ObjectDeletions => Set<ObjectDeletion>();
-
-    public DbSet<MediaProcessingJob> MediaProcessingJobs => Set<MediaProcessingJob>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {

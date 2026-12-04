@@ -7,7 +7,7 @@ using Fookbase.Api.Modules.Groups.Mappers;
 using Fookbase.Api.Modules.Groups.Repositories;
 using Fookbase.Api.Modules.Notifications.Domain.Enums;
 using Fookbase.Api.Modules.Notifications.Services;
-using Fookbase.Api.Modules.Profile.Common;
+using Fookbase.Api.Modules.Profile.Repositories;
 using Fookbase.Api.Shared.Common;
 using Microsoft.EntityFrameworkCore;
 using static Fookbase.Api.Modules.Groups.Common.GroupErrors;
@@ -16,6 +16,7 @@ namespace Fookbase.Api.Modules.Groups.Services;
 
 public sealed class GroupMembershipService(
     GroupsRepository repository,
+    UserProfileRepository userProfiles,
     FookbaseUnitOfWork unitOfWork,
     GroupPostAccessService groupPostAccessService,
     NotificationService notificationService,
@@ -129,21 +130,13 @@ public sealed class GroupMembershipService(
             .ToListAsync(cancellationToken);
         var page = candidates.Take(limit).ToList();
         var memberUserIds = page.Select(member => member.UserId).ToArray();
-        var profiles = memberUserIds.Length == 0
-            ? new Dictionary<Guid, GroupMemberProfile>()
-            : await repository.QueryProfiles(memberUserIds)
-                .Select(profile => new GroupMemberProfile(
-                    profile.UserId,
-                    PublicProfileHandle.From(profile.User.UserName),
-                    profile.DisplayName,
-                    UserProfileRoutes.AvatarUrl(profile.UserId)))
-                .ToDictionaryAsync(profile => profile.UserId, cancellationToken);
+        var profiles = await userProfiles.LoadAuthorIdentitiesAsync(memberUserIds, cancellationToken);
         return ApplicationResult<GroupCursorPageResponse<GroupMemberResponse>>.Success(
             new GroupCursorPageResponse<GroupMemberResponse>(
                 page.Select(member =>
                 {
                     var profile = profiles.GetValueOrDefault(member.UserId);
-                    return GroupsMapper.ToMemberResponse(member, profile?.Username, profile?.DisplayName, profile?.AvatarUrl);
+                    return GroupsMapper.ToMemberResponse(member, null, profile?.DisplayName, profile?.AvatarUrl);
                 }).ToList(),
                 candidates.Count > limit ? GroupCursor.Encode(page[^1].JoinedAtUtc, page[^1].UserId) : null));
     }
@@ -342,5 +335,4 @@ public sealed class GroupMembershipService(
         return ApplicationResult<GroupJoinRequestResponse>.Success(GroupsMapper.ToJoinRequestResponse(request));
     }
 
-    private sealed record GroupMemberProfile(Guid UserId, string Username, string DisplayName, string? AvatarUrl);
 }

@@ -5,7 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { groupsApi, type CreateGroupDetails, type GroupMember, type GroupRule } from '../../api/groups'
 import { pickMedia, uploadMedia } from '../../api/media'
-import type { UserProfile } from '../../api/users'
+import type { UserProfileSummary } from '../../api/search'
 import { useAuth } from '../../auth/AuthProvider'
 import { PostCard } from '../../components/PostCard'
 import { UserCard } from '../../components/UserCard'
@@ -23,7 +23,7 @@ export default function GroupDetail() {
   const [ruleDraft, setRuleDraft] = useState<Pick<GroupRule, 'title' | 'description' | 'sortOrder'> & { id?: string } | null>(null)
   const [showMembers, setShowMembers] = useState(false)
   const [showInvite, setShowInvite] = useState(false)
-  const [invitee, setInvitee] = useState<UserProfile | null>(null)
+  const [invitee, setInvitee] = useState<UserProfileSummary | null>(null)
   const group = useQuery({ queryKey: ['group', session?.user.id, groupId], queryFn: () => groupsApi.get(groupId) })
   const detail = group.error ? undefined : group.data
   const role = detail?.viewerRole

@@ -6,6 +6,7 @@ export interface UploadIntent {
   uploadMethod: 'POST'
   uploadParameters: Record<string, string>
   expiresAtUtc: string
+  completionToken?: string
 }
 
 export interface Media {
@@ -13,19 +14,14 @@ export interface Media {
   ownerUserId: string
   mediaType: string
   status: string
-  fileName: string
   contentType: string
-  declaredSizeBytes: number
-  actualSizeBytes: number | null
+  sizeBytes: number
   createdAtUtc: string
-  uploadExpiresAtUtc: string | null
-  uploadedAtUtc: string | null
   deletedAtUtc: string | null
   durationMs: number | null
   width: number | null
   height: number | null
   hasProcessedVideo: boolean
-  processedAtUtc: string | null
 }
 
 export const mediaApi = {
@@ -33,13 +29,15 @@ export const mediaApi = {
     apiRequest<UploadIntent>('/api/media/uploads', {
       method: 'POST',
       body: JSON.stringify({
-        fileName: file.name,
         contentType: file.type || 'application/octet-stream',
         sizeBytes: file.size,
       }),
     }),
-  complete: (mediaId: string) =>
-    apiRequest<Media>(`/api/media/${mediaId}/complete`, { method: 'POST' }),
+  complete: (mediaId: string, completionToken?: string) =>
+    apiRequest<Media>(`/api/media/${mediaId}/complete`, {
+      method: 'POST',
+      headers: completionToken ? { 'X-Media-Upload-Token': completionToken } : undefined,
+    }),
   getMetadata: (mediaId: string) => apiRequest<Media>(`/api/media/${mediaId}`),
   uploadFile: async (file: File, onProgress?: (progress: number) => void) => {
     const completed = await mediaApi.uploadFileWithMetadata(file, onProgress)
@@ -49,7 +47,7 @@ export const mediaApi = {
     const uploadIntent = await mediaApi.createUpload(file)
     await uploadToStorage(uploadIntent, file, onProgress)
 
-    return mediaApi.complete(uploadIntent.mediaId)
+    return mediaApi.complete(uploadIntent.mediaId, uploadIntent.completionToken)
   },
   uploadFiles: async (files: readonly File[], onProgress?: (progress: number) => void) => {
     const mediaIds: string[] = []

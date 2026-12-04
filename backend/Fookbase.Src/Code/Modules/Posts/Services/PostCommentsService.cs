@@ -5,7 +5,8 @@ using Fookbase.Api.Modules.Pages.Services;
 using Fookbase.Api.Modules.Posts.DTOs.Responses;
 using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Posts.Repositories;
-using Fookbase.Api.Modules.Profile.Common;
+using Fookbase.Api.Modules.Profile.Projections;
+using Fookbase.Api.Modules.Profile.Repositories;
 using Fookbase.Api.Shared.Common;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,6 +15,7 @@ namespace Fookbase.Api.Modules.Posts.Services;
 public sealed class PostCommentsService(
     PostCommentsRepository repository,
     PostsRepository postsRepository,
+    UserProfileRepository userProfiles,
     FookbaseUnitOfWork unitOfWork,
     NotificationService notificationService,
     PagePostAccessService pagePostAccessService,
@@ -250,19 +252,7 @@ public sealed class PostCommentsService(
 
         var commentIds = comments.Select(comment => comment.Id).ToArray();
         var authorIds = comments.Select(comment => comment.AuthorUserId).Distinct().ToArray();
-        var authors = authorIds.Length == 0
-            ? new Dictionary<Guid, CommentAuthorProfile>()
-            : await postsRepository.QueryAuthorProfiles(authorIds)
-                .Select(profile => new CommentAuthorProfile(
-                    profile.UserId,
-                    PublicProfileHandle.From(profile.User.UserName),
-                    profile.DisplayName,
-                    UserProfileRoutes.AvatarUrl(profile.UserId)))
-                .ToDictionaryAsync(profile => profile.UserId, cancellationToken);
-        var missingAuthorIds = authorIds.Where(authorId => !authors.ContainsKey(authorId)).ToArray();
-        var fallbackAuthorUsernames = missingAuthorIds.Length == 0
-            ? new Dictionary<Guid, string>()
-            : await repository.LoadFallbackCommentAuthorHandlesAsync(missingAuthorIds, cancellationToken);
+        var authors = await userProfiles.LoadAuthorIdentitiesAsync(authorIds, cancellationToken);
         var mentionRows = await repository.QueryCommentMentions(commentIds)
             .Select(mention => new ContentMentionRow(mention.CommentId, mention.MentionedUserId, mention.StartIndex, mention.Length))
             .ToListAsync(cancellationToken);
@@ -295,13 +285,9 @@ public sealed class PostCommentsService(
                 .OrderBy(mention => mention.StartIndex)
                 .Select(mention => PostsMapper.ToMentionResponse(mention, profiles[mention.UserId]))
                 .ToList(),
-            authors.TryGetValue(comment.AuthorUserId, out var author)
-                ? PostsMapper.ToCommentAuthorResponse(author)
-                : fallbackAuthorUsernames.TryGetValue(comment.AuthorUserId, out var username)
-                    ? new CommentAuthorResponse(
-                        comment.AuthorUserId, username, username.Length == 0 ? "Người dùng" : username, null)
-                    : null)).ToList();
+            authors.TryGetValue(comment.AuthorUserId, out var author) ? ToAuthorResponse(author) : null)).ToList();
     }
 
-    internal sealed record CommentAuthorProfile(Guid UserId, string Username, string DisplayName, string? AvatarUrl);
+    private static CommentAuthorResponse ToAuthorResponse(AuthorDisplayIdentity author) =>
+        new(author.UserId, string.Empty, author.DisplayName, author.AvatarUrl);
 }

@@ -2,20 +2,8 @@ using System.ComponentModel.DataAnnotations;
 using Fookbase.Api.Modules.Media.Config;
 using Fookbase.Api.Modules.Media.Domain.Enums;
 using Fookbase.Api.Modules.Media.DTOs.Requests;
-using Fookbase.Api.Modules.Media.Entities;
 
 namespace Fookbase.Api.Modules.Media.Common;
-
-[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter)]
-public sealed class ValidMediaFileNameAttribute() : ValidationAttribute(
-    $"Tên tệp phải có từ 1 đến {MediaAsset.MaximumFileNameLength} ký tự.")
-{
-    public override bool IsValid(object? value)
-    {
-        var fileName = Path.GetFileName(value as string ?? string.Empty);
-        return !string.IsNullOrWhiteSpace(fileName) && fileName.Length <= MediaAsset.MaximumFileNameLength;
-    }
-}
 
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter)]
 public sealed class SupportedMediaContentTypeAttribute : ValidationAttribute

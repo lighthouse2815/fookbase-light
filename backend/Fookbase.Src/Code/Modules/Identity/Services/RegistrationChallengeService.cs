@@ -97,7 +97,6 @@ public sealed class RegistrationChallengeService(
 
         await userProfileService.EnsureCreatedAsync(
             user.Id,
-            username,
             challenge.DateOfBirth,
             challenge.Gender,
             displayName,

@@ -18,7 +18,7 @@ using Fookbase.Api.Modules.Reels.Entities;
 using Fookbase.Api.Modules.Profile.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories;
-using UserProfileRoutes = Fookbase.Api.Modules.Profile.Common.UserProfileRoutes;
+using ProfileImageUrls = Fookbase.Api.Modules.Profile.Common.ProfileImageUrls;
 
 namespace Fookbase.Api.Modules.Reels.Services;
 
@@ -294,17 +294,15 @@ public sealed class ReelsService(
         {
             var media = mediaRows[reel.Id];
             var profile = authors.GetValueOrDefault(reel.AuthorUserId);
-            var username = profile?.Username ?? string.Empty;
-            var displayName = profile?.DisplayName ?? (string.IsNullOrWhiteSpace(username) ? "Người dùng" : username);
             var stats = statsByPost.GetValueOrDefault(reel.Id);
             var reactionCounts = stats?.GetReactionCounts() ?? [];
             return ReelsMapper.ToReelResponse(
                 reel,
                 new ReelAuthorResponse(
                     reel.AuthorUserId,
-                    username,
-                    displayName,
-                    UserProfileRoutes.AvatarUrl(reel.AuthorUserId)),
+                    string.Empty,
+                    profile?.DisplayName ?? "Người dùng",
+                    profile?.AvatarUrl ?? ProfileImageUrls.DefaultAvatar()),
                 ReelsMapper.ToVideoResponse(
                     media,
                     "video/mp4",

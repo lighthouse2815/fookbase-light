@@ -7,6 +7,7 @@ using Fookbase.Api.Modules.Events.Repositories;
 using Fookbase.Api.Modules.Notifications.Domain.Enums;
 using Fookbase.Api.Modules.Notifications.Services;
 using Fookbase.Api.Modules.Profile.Common;
+using Fookbase.Api.Modules.Profile.Repositories;
 using Fookbase.Api.Shared.Common;
 using Microsoft.EntityFrameworkCore;
 using static Fookbase.Api.Modules.Events.Common.EventErrors;
@@ -15,6 +16,7 @@ namespace Fookbase.Api.Modules.Events.Services;
 
 public sealed class EventAttendanceService(
     EventsRepository repository,
+    UserProfileRepository userProfiles,
     FookbaseUnitOfWork unitOfWork,
     EventAccessService access,
     EventResponseLoader eventResponses,
@@ -139,11 +141,13 @@ public sealed class EventAttendanceService(
             return NotFound<EventCursorPageResponse<EventParticipantResponse>>();
         var after = EventCursor.DecodeOrNull(cursor);
         var rows = await repository.LoadParticipantsAsync(actor, id, after, limit, ct);
-        var items = rows.Take(limit).Select(x => EventsMapper.ToParticipantResponse(
+        var page = rows.Take(limit).ToList();
+        var profiles = await userProfiles.LoadAuthorIdentitiesAsync(page.Select(row => row.Participant.UserId), ct);
+        var items = page.Select(x => EventsMapper.ToParticipantResponse(
             x.Participant,
-            PublicProfileHandle.From(x.Username),
+            string.Empty,
             x.DisplayName,
-            UserProfileRoutes.AvatarUrl(x.Participant.UserId))).ToList();
+            profiles.GetValueOrDefault(x.Participant.UserId)?.AvatarUrl ?? ProfileImageUrls.DefaultAvatar())).ToList();
         return ApplicationResult<EventCursorPageResponse<EventParticipantResponse>>.Success(new(
             items,
             rows.Count > limit ? new EventCursor(rows[limit - 1].Participant.RespondedAtUtc, rows[limit - 1].Participant.UserId).Encode() : null));

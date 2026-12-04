@@ -10,12 +10,11 @@ interface Birthday {
 
 export interface UserProfile {
   userId: string
-  username: string
   displayName: string
   bio: string | null
-  avatarUrl: string | null
-  coverUrl: string | null
-  dateOfBirth: string | null
+  avatarUrl: string
+  coverUrl: string
+  dateOfBirth?: string | null
   currentCity: string | null
   createdAt: string
   followerCount: number
@@ -23,8 +22,6 @@ export interface UserProfile {
   isFollowing: boolean | null
   isFollowedBy: boolean | null
   friendshipState: string | null
-  birthday?: Birthday | null
-  birthdayVisibility?: 'onlyme' | 'friends' | 'public' | null
   hometown?: string | null
   workplace?: string | null
   education?: string | null
@@ -54,12 +51,6 @@ export interface UserFollow {
 
 export const usersApi = {
   getById: (userId: string) => apiRequest<UserProfile>(`/api/user-profiles/${userId}`),
-  search: (query = '', offset = 0, limit = 20) => {
-    const params = new URLSearchParams({ offset: String(offset), limit: String(limit) })
-    if (query.trim()) params.set('query', query.trim())
-
-    return apiRequest<UserSearchResponse>(`/api/user-profiles/search?${params.toString()}`)
-  },
   getCurrent: () => apiRequest<UserProfile>('/api/user-profiles/me'),
   updateCurrent: (details: UpdateUserProfileDetails) =>
     apiRequest<UserProfile>('/api/user-profiles/me', {
@@ -87,21 +78,11 @@ export const birthdaysApi = {
   getUpcoming: (days = 7) => apiRequest<BirthdayFriend[]>(`/api/birthdays/upcoming?days=${days}`),
 }
 
-export interface UserSearchResponse {
-  items: UserProfile[]
-  offset: number
-  limit: number
-  total: number
-}
-
 export interface UpdateUserProfileDetails {
-  displayName?: string | null
+  displayName: string
+  dateOfBirth: string
   bio?: string | null
-  dateOfBirth?: string | null
   currentCity?: string | null
-  avatarMediaId?: string | null
-  coverMediaId?: string | null
-  birthdayVisibility?: number | null
   hometown?: string | null
   workplace?: string | null
   education?: string | null

@@ -5,7 +5,6 @@ using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Posts.Services;
 using Fookbase.Api.Modules.Search.DTOs.Responses;
 using Fookbase.Api.Modules.Search.Repositories;
-using Fookbase.Api.Modules.Profile.Common;
 using Riok.Mapperly.Abstractions;
 
 namespace Fookbase.Api.Modules.Search.Mappers;
@@ -13,10 +12,9 @@ namespace Fookbase.Api.Modules.Search.Mappers;
 [Mapper(RequiredMappingStrategy = RequiredMappingStrategy.Target)]
 internal static partial class SearchMapper
 {
-    [MapProperty(nameof(SearchRepository.PersonRow.Username), nameof(SearchPersonResponse.Username), Use = nameof(ProfileHandle))]
+    [MapValue(nameof(SearchPersonResponse.Username), "")]
     [MapProperty(nameof(SearchRepository.PersonRow.Bio), nameof(SearchPersonResponse.Bio), Use = nameof(ShortBio))]
-    [MapPropertyFromSource(nameof(SearchPersonResponse.AvatarUrl), Use = nameof(PersonAvatarUrl))]
-    internal static partial SearchPersonResponse ToPersonResponse(SearchRepository.PersonRow person);
+    internal static partial SearchPersonResponse ToPersonResponse(SearchRepository.PersonRow person, string avatarUrl);
 
     [MapProperty(nameof(SearchRepository.GroupRow.Description), nameof(SearchGroupResponse.Description), Use = nameof(ShortBio))]
     [MapPropertyFromSource(nameof(SearchGroupResponse.CoverUrl), Use = nameof(GroupCoverUrl))]
@@ -51,9 +49,6 @@ internal static partial class SearchMapper
     [MapProperty(nameof(HashtagSearchResult.NormalizedName), nameof(SearchHashtagResponse.Tag))]
     internal static partial SearchHashtagResponse ToHashtagResponse(HashtagSearchResult hashtag);
 
-    private static string? PersonAvatarUrl(SearchRepository.PersonRow person) =>
-        UserProfileRoutes.AvatarUrl(person.UserId);
-
     private static string? GroupCoverUrl(SearchRepository.GroupRow group) =>
         group.CoverMediaId is null ? null : $"/api/groups/{group.GroupId}/cover";
 
@@ -75,9 +70,6 @@ internal static partial class SearchMapper
     private static string MapEventHostType(EventHostType value) => value.ToString().ToLowerInvariant();
 
     private static string MapEventLocationType(EventLocationType value) => value.ToString().ToLowerInvariant();
-
-    [UserMapping(Default = false)]
-    private static string ProfileHandle(string? username) => PublicProfileHandle.From(username);
 
     [UserMapping(Default = false)]
     private static string DefaultContainerType(string? value) => value ?? "profile";

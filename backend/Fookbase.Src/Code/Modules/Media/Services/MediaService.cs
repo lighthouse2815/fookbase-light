@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using Fookbase.Api.Modules.Media.Mappers;
 using Fookbase.Api.Modules.Media.Repositories;
 using Fookbase.Api.Modules.Media.Common;
@@ -9,7 +11,9 @@ using Fookbase.Api.Modules.Media.DTOs.Requests;
 using Fookbase.Api.Modules.Media.DTOs.Responses;
 using Fookbase.Api.Modules.Media.Entities;
 using Fookbase.Api.Shared.ErrorHandling;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using static Fookbase.Api.Modules.Media.Common.MediaAccess;
 
 namespace Fookbase.Api.Modules.Media.Services;
@@ -19,14 +23,17 @@ public sealed class MediaService(
     FookbaseUnitOfWork unitOfWork,
     IObjectStorage objectStorage,
     MediaOptions options,
+    IDataProtectionProvider protectionProvider,
+    IMemoryCache cache,
     TimeProvider timeProvider)
 {
+    private readonly IDataProtector uploadProtector = protectionProvider.CreateProtector("Fookbase.Media.Upload.v1");
+
     public async Task<ApplicationResult<UploadIntentResponse>> CreateUploadAsync(
         Guid ownerUserId,
         CreateUploadRequest request,
         CancellationToken cancellationToken = default)
     {
-        var fileName = Path.GetFileName(request.FileName);
         var contentType = request.ContentType.Trim().ToLowerInvariant();
         var format = MediaFormat.SupportedFormats[contentType];
 
@@ -34,92 +41,82 @@ public sealed class MediaService(
         var expiresAt = now.AddMinutes(options.UploadUrlExpiryMinutes);
         var id = Guid.NewGuid();
         var objectKey = $"{ownerUserId:N}/{id:N}{format.Extension}";
-        var asset = new MediaAsset(
-            id, ownerUserId, format.MediaType, objectKey, fileName, contentType,
-            request.SizeBytes, now, expiresAt);
-        await repository.InsertAsync(asset, cancellationToken: cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-
+        var receipt = new UploadReceipt(id, ownerUserId, objectKey, format.MediaType,
+            contentType, request.SizeBytes, expiresAt);
         var uploadIntent = await objectStorage.CreateDirectUploadIntentAsync(
             objectKey, format.MediaType, TimeSpan.FromMinutes(options.UploadUrlExpiryMinutes), cancellationToken);
         return ApplicationResult<UploadIntentResponse>.Success(
-            MediaMapper.ToUploadIntentResponse(uploadIntent, id, "POST", expiresAt));
+            MediaMapper.ToUploadIntentResponse(uploadIntent, id, "POST", expiresAt,
+                uploadProtector.Protect(JsonSerializer.Serialize(receipt))));
     }
 
     public async Task<ApplicationResult<MediaResponse>> CompleteAsync(
         Guid ownerUserId,
         Guid mediaId,
+        string? completionToken,
         CancellationToken cancellationToken = default)
     {
-        var asset = await repository.FindAssetForUpdateAsync(mediaId, cancellationToken);
-        var accessError = CheckOwner(asset, ownerUserId);
-        if (accessError is not null)
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        await repository.LockUploadAsync(mediaId, cancellationToken);
+        var existingAsset = await repository.FindAssetAsync(mediaId, cancellationToken);
+        if (existingAsset is not null)
         {
-            return ApplicationResult<MediaResponse>.Failure(accessError);
+            var accessError = CheckOwner(existingAsset, ownerUserId);
+            if (accessError is not null)
+            {
+                return ApplicationResult<MediaResponse>.Failure(accessError);
+            }
+
+            return MediaMapper.GetStatus(existingAsset) is MediaStatus.READY or MediaStatus.PROCESSING
+                ? ApplicationResult<MediaResponse>.Success(MediaMapper.ToMediaResponse(existingAsset))
+                : Conflict<MediaResponse>("invalid_media_status", "The upload cannot be completed.");
         }
 
-        if (asset!.Status == MediaStatus.READY)
+        var receipt = ReadUploadReceipt(completionToken);
+        if (receipt is null || receipt.MediaId != mediaId || receipt.OwnerUserId != ownerUserId)
         {
-            return ApplicationResult<MediaResponse>.Success(MediaMapper.ToMediaResponse(asset));
-        }
-
-        if (asset.Status == MediaStatus.PROCESSING)
-        {
-            return ApplicationResult<MediaResponse>.Success(MediaMapper.ToMediaResponse(asset));
-        }
-
-        if (asset.Status != MediaStatus.PENDING_UPLOAD)
-        {
-            return Conflict<MediaResponse>("invalid_media_status", "The upload cannot be completed.");
+            return ApplicationResult<MediaResponse>.Failure(NotFound());
         }
 
         var now = timeProvider.GetUtcNow();
-        if (asset.UploadExpiresAtUtc <= now)
+        if (receipt.ExpiresAtUtc <= now)
         {
-            asset.MarkFailed();
-            await SaveFailedAsync(asset, cancellationToken);
             return Conflict<MediaResponse>("upload_expired", "The upload intent has expired.");
         }
 
-        var storedObject = await objectStorage.GetInfoAsync(asset.ObjectKey, asset.MediaType, cancellationToken);
+        var storedObject = await objectStorage.GetInfoAsync(receipt.ObjectKey, receipt.MediaType, cancellationToken);
         if (storedObject is null)
         {
             return Conflict<MediaResponse>("upload_object_missing", "The uploaded object was not found.");
         }
 
-        var maximumSize = asset.MediaType == MediaType.IMAGE
+        var maximumSize = receipt.MediaType == MediaType.IMAGE
             ? options.MaximumImageSizeBytes
             : options.MaximumVideoSizeBytes;
-        if (storedObject.MediaType != asset.MediaType || !storedObject.IsAuthenticated ||
-            storedObject.SizeBytes != asset.DeclaredSizeBytes || storedObject.SizeBytes > maximumSize)
+        if (!storedObject.IsAuthenticated ||
+            storedObject.SizeBytes != receipt.SizeBytes || storedObject.SizeBytes > maximumSize)
         {
-            asset.MarkFailed();
-            await SaveFailedAsync(asset, cancellationToken);
-            return Failure<MediaResponse>("uploaded_size_mismatch",
-                "The uploaded object size does not match the declared size.");
+            return InvalidUpload("uploaded_size_mismatch", "The uploaded object size does not match the declared size.");
         }
 
-        var prefixLength = checked((int)Math.Min(32L, storedObject.SizeBytes));
-        var prefix = await objectStorage.ReadPrefixAsync(asset.ObjectKey, asset.MediaType, prefixLength, cancellationToken);
-        var detectedContentType = DetectContentType(prefix);
-        if (!string.Equals(detectedContentType, asset.ContentType, StringComparison.OrdinalIgnoreCase))
+        var expectedFormat = Path.GetExtension(receipt.ObjectKey).TrimStart('.');
+        if (!string.Equals(storedObject.Format, expectedFormat, StringComparison.OrdinalIgnoreCase))
         {
-            asset.MarkFailed();
-            await SaveFailedAsync(asset, cancellationToken);
-            return Failure<MediaResponse>("invalid_file_signature",
-                "The uploaded object signature does not match its declared content type.");
+            return InvalidUpload("invalid_file_signature", "The uploaded file format does not match its declared content type.");
         }
 
-        if (asset.MediaType == MediaType.IMAGE)
+        var url = await objectStorage.CreateSignedGetUrlAsync(receipt.ObjectKey, receipt.MediaType, cancellationToken);
+        var completedAt = timeProvider.GetUtcNow();
+        var asset = new MediaAsset(mediaId, ownerUserId, receipt.MediaType, receipt.ObjectKey,
+            receipt.ContentType, storedObject.SizeBytes, completedAt, url);
+        if (storedObject.Video is { } video)
         {
-            asset.MarkReady(storedObject.SizeBytes, now);
+            asset.CompleteVideo(video.VideoUrl, video.PosterUrl, video.DurationMs, video.Width, video.Height);
         }
-        else
-        {
-            asset.MarkProcessing(storedObject.SizeBytes, now);
-            repository.AddMediaProcessingJob(new MediaProcessingJob(Guid.NewGuid(), asset.Id, now));
-        }
+
+        await repository.InsertAsync(asset, cancellationToken: cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return ApplicationResult<MediaResponse>.Success(MediaMapper.ToMediaResponse(asset));
     }
 
@@ -130,9 +127,78 @@ public sealed class MediaService(
     {
         var asset = await repository.FindAssetAsync(mediaId, cancellationToken);
         var accessError = CheckOwner(asset, ownerUserId);
-        return accessError is null
-            ? ApplicationResult<MediaResponse>.Success(MediaMapper.ToMediaResponse(asset!))
-            : ApplicationResult<MediaResponse>.Failure(accessError);
+        if (accessError is not null)
+        {
+            return ApplicationResult<MediaResponse>.Failure(accessError);
+        }
+
+        var cacheKey = $"cloudinary:video:{mediaId:N}";
+        if (asset!.IsProcessingVideo && !cache.TryGetValue(cacheKey, out _))
+        {
+            cache.Set(cacheKey, true, TimeSpan.FromSeconds(10));
+            var stored = await objectStorage.GetInfoAsync(asset.ObjectKey, MediaType.VIDEO, cancellationToken);
+            if (stored?.Video is { } video)
+            {
+                asset = await SaveVideoResultAsync(asset.Id, asset.ObjectKey, video, failed: false, cancellationToken) ?? asset;
+            }
+        }
+
+        return ApplicationResult<MediaResponse>.Success(MediaMapper.ToMediaResponse(asset));
+    }
+
+    internal async Task<bool> AcceptCloudVideoNotificationAsync(Guid mediaId, string objectKey,
+        CloudVideoRenditions? video, bool failed, CancellationToken cancellationToken)
+    {
+        var asset = await repository.FindAssetAsync(mediaId, cancellationToken);
+        if (asset is null)
+        {
+            // The callback can reach Fookbase before the client confirms the upload.
+            return false;
+        }
+
+        if (asset.ObjectKey != objectKey || !asset.IsProcessingVideo)
+        {
+            return true;
+        }
+
+        if (video is null)
+        {
+            var stored = await objectStorage.GetInfoAsync(objectKey, MediaType.VIDEO, cancellationToken);
+            video = stored?.Video;
+        }
+
+        if (video is null && !failed)
+        {
+            return false;
+        }
+
+        return await SaveVideoResultAsync(mediaId, objectKey, video, failed, cancellationToken) is not null;
+    }
+
+    private async Task<MediaAsset?> SaveVideoResultAsync(Guid mediaId, string objectKey, CloudVideoRenditions? video,
+        bool failed, CancellationToken cancellationToken)
+    {
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        await repository.LockAssetAsync(mediaId, cancellationToken);
+        var asset = await repository.FindAssetForUpdateAsync(mediaId, cancellationToken);
+        if (asset is not { IsProcessingVideo: true } || asset.ObjectKey != objectKey)
+        {
+            return asset;
+        }
+
+        if (video is not null)
+        {
+            asset.CompleteVideo(video.VideoUrl, video.PosterUrl, video.DurationMs, video.Width, video.Height);
+        }
+        else if (failed)
+        {
+            await objectStorage.DeleteAsync(asset.ObjectKey, asset.MediaType, cancellationToken);
+            asset.MarkProcessingFailed();
+        }
+
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return asset;
     }
 
     public async Task<ApplicationResult> ValidatePostMediaAsync(
@@ -143,7 +209,7 @@ public sealed class MediaService(
         foreach (var mediaId in mediaIds)
         {
             var asset = await repository.FindAssetAsync(mediaId, cancellationToken);
-            if (asset is null || asset.Status != MediaStatus.READY || asset.DeletedAtUtc is not null)
+            if (asset is not { IsReady: true })
             {
                 return ApplicationResult.Failure(new ApplicationError(
                     "invalid_media", "Every attachment must be ready.", ApplicationErrorType.CONFLICT));
@@ -165,10 +231,11 @@ public sealed class MediaService(
         CancellationToken cancellationToken = default)
     {
         var asset = await repository.FindAssetAsync(mediaId, cancellationToken);
-        if (asset is null || asset.Status != MediaStatus.READY || asset.DeletedAtUtc is not null ||
-            asset.MediaType != MediaType.VIDEO || string.IsNullOrWhiteSpace(asset.ProcessedObjectKey) ||
-            string.IsNullOrWhiteSpace(asset.PosterObjectKey) || asset.DurationMs is null ||
-            asset.Width is null || asset.Height is null)
+        if (asset is not
+            {
+                IsReady: true, MediaType: MediaType.VIDEO, PosterUrl: not null,
+                DurationMs: not null, Width: not null, Height: not null
+            })
         {
             return ApplicationResult.Failure(new ApplicationError(
                 "invalid_reel_video",
@@ -183,8 +250,7 @@ public sealed class MediaService(
                 ApplicationErrorType.FORBIDDEN));
         }
 
-        return asset.DurationMs < options.MinimumReelDurationMs ||
-               asset.DurationMs > options.MaximumReelDurationMs
+        return asset.DurationMs < options.MinimumReelDurationMs || asset.DurationMs > options.MaximumReelDurationMs
             ? ApplicationResult.Failure(new ApplicationError(
                 "invalid_reel_duration",
                 $"Reel videos must be between {options.MinimumReelDurationMs} and {options.MaximumReelDurationMs} milliseconds.",
@@ -198,7 +264,7 @@ public sealed class MediaService(
         CancellationToken cancellationToken = default)
     {
         var asset = await repository.FindAssetAsync(mediaId, cancellationToken);
-        if (asset is null || asset.Status != MediaStatus.READY || asset.DeletedAtUtc is not null)
+        if (asset is not { IsReady: true })
         {
             return ApplicationResult.Failure(new ApplicationError(
                 "invalid_story_media", "Story media must be ready.", ApplicationErrorType.CONFLICT));
@@ -216,10 +282,11 @@ public sealed class MediaService(
             return ApplicationResult.Success();
         }
 
-        if (asset.MediaType != MediaType.VIDEO ||
-            string.IsNullOrWhiteSpace(asset.ProcessedObjectKey) ||
-            string.IsNullOrWhiteSpace(asset.PosterObjectKey) ||
-            asset.DurationMs is null || asset.Width is null || asset.Height is null)
+        if (asset is not
+            {
+                MediaType: MediaType.VIDEO, PosterUrl: not null,
+                DurationMs: not null, Width: not null, Height: not null
+            })
         {
             return ApplicationResult.Failure(new ApplicationError(
                 "invalid_story_video", "Story video must be fully processed and ready.",
@@ -240,7 +307,7 @@ public sealed class MediaService(
         CancellationToken cancellationToken = default)
     {
         var asset = await repository.FindAssetAsync(mediaId, cancellationToken);
-        if (asset is null || asset.Status != MediaStatus.READY || asset.DeletedAtUtc is not null)
+        if (asset is not { IsReady: true })
         {
             throw new BusinessException(ErrorCode.PROFILE_IMAGE_NOT_READY);
         }
@@ -256,13 +323,22 @@ public sealed class MediaService(
         }
     }
 
+    internal async Task ValidateProfileImageForUpdateAsync(
+        Guid ownerUserId,
+        Guid mediaId,
+        CancellationToken cancellationToken)
+    {
+        await repository.LockAssetAsync(mediaId, cancellationToken);
+        await ValidateProfileImageAsync(ownerUserId, mediaId, cancellationToken);
+    }
+
     public async Task<ApplicationResult> ValidateGroupCoverImageAsync(
         Guid ownerUserId,
         Guid mediaId,
         CancellationToken cancellationToken = default)
     {
         var asset = await repository.FindAssetAsync(mediaId, cancellationToken);
-        if (asset is null || asset.Status != MediaStatus.READY || asset.DeletedAtUtc is not null)
+        if (asset is not { IsReady: true })
         {
             return ApplicationResult.Failure(new ApplicationError(
                 "invalid_media", "The group cover image must be ready.", ApplicationErrorType.VALIDATION));
@@ -288,7 +364,7 @@ public sealed class MediaService(
         CancellationToken cancellationToken = default)
     {
         var asset = await repository.FindAssetAsync(mediaId, cancellationToken);
-        if (asset is null || asset.Status != MediaStatus.READY || asset.DeletedAtUtc is not null)
+        if (asset is not { IsReady: true })
         {
             return ApplicationResult.Failure(new ApplicationError(
                 "invalid_media", "The Page image must be ready.", ApplicationErrorType.VALIDATION));
@@ -320,12 +396,12 @@ public sealed class MediaService(
             return ApplicationResult.Failure(accessError);
         }
 
-        if (asset!.Status == MediaStatus.DELETED)
+        if (asset!.DeletedAtUtc is not null)
         {
             return ApplicationResult.Success();
         }
 
-        if (asset.Status != MediaStatus.READY)
+        if (!asset.IsReady)
         {
             return ApplicationResult.Failure(new ApplicationError(
                 "invalid_media_status", "Only ready media can be deleted.", ApplicationErrorType.CONFLICT));
@@ -356,50 +432,37 @@ public sealed class MediaService(
                 "media_is_referenced", "Attached media cannot be deleted.", ApplicationErrorType.CONFLICT));
         }
 
-        var now = timeProvider.GetUtcNow();
-        asset.Delete(now);
-        repository.AddObjectDeletion(new ObjectDeletion(Guid.NewGuid(), asset.Id, asset.ObjectKey, now));
-        if (!string.IsNullOrWhiteSpace(asset.ProcessedObjectKey))
-        {
-            repository.AddObjectDeletion(new ObjectDeletion(Guid.NewGuid(), asset.Id, asset.ProcessedObjectKey, now));
-        }
-
-        if (!string.IsNullOrWhiteSpace(asset.PosterObjectKey))
-        {
-            repository.AddObjectDeletion(new ObjectDeletion(Guid.NewGuid(), asset.Id, asset.PosterObjectKey, now));
-        }
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        await objectStorage.DeleteAsync(asset.ObjectKey, asset.MediaType, cancellationToken);
+        asset.MarkDeleted(timeProvider.GetUtcNow());
+        // Finish recording a confirmed deletion even if the client disconnects.
+        await unitOfWork.SaveChangesAsync(CancellationToken.None);
+        await transaction.CommitAsync(CancellationToken.None);
         return ApplicationResult.Success();
     }
 
-    private async Task SaveFailedAsync(MediaAsset asset, CancellationToken cancellationToken)
+    private UploadReceipt? ReadUploadReceipt(string? token)
     {
-        repository.AddObjectDeletion(new ObjectDeletion(Guid.NewGuid(),
-            asset.Id,
-            asset.ObjectKey,
-            timeProvider.GetUtcNow()));
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-    }
+        if (string.IsNullOrWhiteSpace(token) || token.Length > 4096)
+        {
+            return null;
+        }
 
-    private static string? DetectContentType(ReadOnlySpan<byte> bytes)
-    {
-        if (bytes.Length >= 3 && bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff)
-            return "image/jpeg";
-        if (bytes.Length >= 8 && bytes[..8].SequenceEqual(new byte[] { 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a }))
-            return "image/png";
-        if (bytes.Length >= 12 && bytes[..4].SequenceEqual("RIFF"u8) && bytes[8..12].SequenceEqual("WEBP"u8))
-            return "image/webp";
-        if (bytes.Length >= 12 && bytes[4..8].SequenceEqual("ftyp"u8))
-            return "video/mp4";
-        if (bytes.Length >= 4 && bytes[..4].SequenceEqual(new byte[] { 0x1a, 0x45, 0xdf, 0xa3 }))
-            return "video/webm";
-        return null;
+        try
+        {
+            return JsonSerializer.Deserialize<UploadReceipt>(uploadProtector.Unprotect(token));
+        }
+        catch (Exception exception) when (exception is CryptographicException or JsonException)
+        {
+            return null;
+        }
     }
-
-    private static ApplicationResult<T> Failure<T>(string code, string message) =>
-        ApplicationResult<T>.Failure(new ApplicationError(code, message, ApplicationErrorType.VALIDATION));
 
     private static ApplicationResult<T> Conflict<T>(string code, string message) =>
         ApplicationResult<T>.Failure(new ApplicationError(code, message, ApplicationErrorType.CONFLICT));
+
+    private static ApplicationResult<MediaResponse> InvalidUpload(string code, string message) =>
+        ApplicationResult<MediaResponse>.Failure(new ApplicationError(code, message, ApplicationErrorType.VALIDATION));
+
+    private sealed record UploadReceipt(Guid MediaId, Guid OwnerUserId, string ObjectKey, MediaType MediaType,
+        string ContentType, long SizeBytes, DateTimeOffset ExpiresAtUtc);
 }

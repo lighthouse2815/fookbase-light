@@ -4,11 +4,13 @@ using Fookbase.Api.Modules.Events.Entities;
 using Fookbase.Api.Modules.Events.Mappers;
 using Fookbase.Api.Modules.Events.Repositories;
 using Fookbase.Api.Modules.Profile.Common;
+using Fookbase.Api.Modules.Profile.Repositories;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Events.Services;
 
-public sealed class EventResponseLoader(EventsRepository repository, EventAccessService access)
+public sealed class EventResponseLoader(
+    EventsRepository repository, EventAccessService access, UserProfileRepository userProfiles)
 {
     internal async Task<EventResponse> LoadAsync(Event item, Guid? viewer, CancellationToken ct)
     {
@@ -44,14 +46,13 @@ public sealed class EventResponseLoader(EventsRepository repository, EventAccess
                 x?.Username,
                 x?.AvatarMediaId is null ? null : $"/api/pages/{item.HostId}/avatar");
         }
-        var u = await repository.QueryUserHost(item)
-            .Select(profile => new { profile.DisplayName, Username = profile.User.UserName })
-            .SingleOrDefaultAsync(ct);
+        var accounts = await userProfiles.LoadAuthorIdentitiesAsync([item.HostId], ct);
+        var host = accounts.GetValueOrDefault(item.HostId);
         return EventsMapper.ToHostResponse(
             item,
             "user",
-            u?.DisplayName ?? "User",
-            u is null ? null : PublicProfileHandle.From(u.Username),
-            UserProfileRoutes.AvatarUrl(item.HostId));
+            host?.DisplayName ?? "User",
+            null,
+            host?.AvatarUrl ?? ProfileImageUrls.DefaultAvatar());
     }
 }

@@ -36,15 +36,14 @@ internal static partial class PostsMapper
         Comment comment, IReadOnlyDictionary<string, int> reactionCounts, string? viewerReaction,
         IReadOnlyList<ContentMentionResponse> mentions, CommentAuthorResponse? author);
 
-    internal static partial CommentAuthorResponse ToCommentAuthorResponse(PostCommentsService.CommentAuthorProfile author);
-
     internal static partial PostReactionResponse ToReactionResponse(
         PostReactionsService.ReactionListRow reaction, string username, string displayName, string? avatarUrl,
         string relationshipStatus, Guid? relationshipRequestId);
 
     internal static partial PostShareResponse ToShareResponse(PostShare share, PostResponse originalPost);
 
-    internal static partial ContentMentionResponse ToMentionResponse(ContentMentionRow mention, string username);
+    [MapValue(nameof(ContentMentionResponse.Username), "")]
+    internal static partial ContentMentionResponse ToMentionResponse(ContentMentionRow mention, string displayName);
 
     internal static string PrivacyName(PostPrivacy privacy) => privacy switch
     {

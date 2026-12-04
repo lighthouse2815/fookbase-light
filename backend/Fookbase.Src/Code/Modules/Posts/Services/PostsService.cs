@@ -24,6 +24,7 @@ public sealed class PostsService(
     GroupPostAccessService groupPostAccessService,
     PagePostAccessService pagePostAccessService,
     PhotosService photosService,
+    PostMetadataService postMetadataService,
     TimeProvider timeProvider,
     PostsOptions options)
 {
@@ -326,6 +327,27 @@ public sealed class PostsService(
         return null;
     }
 
+    internal async Task CreateImageUpdatePostAsync(
+        Guid authorUserId,
+        string content,
+        PostPrivacy privacy,
+        PostContainerType containerType,
+        Guid containerId,
+        Guid mediaId,
+        CancellationToken cancellationToken)
+    {
+        var post = await CreatePostInContainerAsync(
+            authorUserId,
+            content,
+            privacy,
+            containerType,
+            containerId,
+            [mediaId],
+            cancellationToken,
+            addToTimelinePhotos: false);
+        await postMetadataService.SynchronizeAsync(post.Id, authorUserId, cancellationToken);
+    }
+
     public async Task<PostsServiceResult<PostResponse>> CreatePostCoreAsync(
         Guid authorUserId,
         string content,
@@ -358,6 +380,30 @@ public sealed class PostsService(
         bool addToTimelinePhotos = true,
         string? textBackground = null)
     {
+        var post = await CreatePostInContainerAsync(
+            authorUserId,
+            content,
+            privacy,
+            containerType,
+            containerId,
+            mediaIds,
+            cancellationToken,
+            addToTimelinePhotos,
+            textBackground);
+        return PostsServiceResult<PostResponse>.Success(PostsMapper.ToEmptyPostResponse(post, mediaIds));
+    }
+
+    private async Task<Post> CreatePostInContainerAsync(
+        Guid authorUserId,
+        string content,
+        PostPrivacy privacy,
+        PostContainerType containerType,
+        Guid containerId,
+        IReadOnlyList<Guid> mediaIds,
+        CancellationToken cancellationToken,
+        bool addToTimelinePhotos,
+        string? textBackground = null)
+    {
         var now = timeProvider.GetUtcNow();
         var post = new Post(
             Guid.NewGuid(),
@@ -383,7 +429,7 @@ public sealed class PostsService(
                 await photosService.AddSystemMediaAsync(authorUserId, PhotoAlbumType.TIMELINE_PHOTOS, mediaId, cancellationToken);
             }
         }
-        return PostsServiceResult<PostResponse>.Success(PostsMapper.ToEmptyPostResponse(post, mediaIds));
+        return post;
     }
 
     public async Task<ApplicationResult<PostResponse>> CreatePostInPageAsync(

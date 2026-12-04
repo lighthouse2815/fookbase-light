@@ -50,7 +50,7 @@ export interface Conversation {
 }
 export interface CursorPage<T> { items: T[]; limit: number; nextCursor: string | null }
 export interface MessageHistory { items: Message[]; nextCursor: string | null; hasMore: boolean }
-export interface UserProfile { userId: string; username: string; displayName: string; avatarUrl: string | null }
+export interface UserProfile { userId: string; displayName: string; avatarUrl: string }
 export interface IncomingMessageNotification { conversation: Conversation; message: Message }
 export interface PagedMessages { items: IncomingMessageNotification[]; offset: number; limit: number; total: number; nextCursor?: string | null }
 
@@ -96,7 +96,6 @@ export const messengerApi = {
   transferOwnership: (id: string, userId: string) => request<void>(`/api/messages/conversations/${id}/transfer-ownership`, { method: 'POST', body: JSON.stringify({ userId }) }),
   currentUser: () => request<UserProfile>('/api/user-profiles/me'),
   user: (userId: string) => request<UserProfile>(`/api/user-profiles/${userId}`),
-  searchUsers: (value: string) => request<{ items: UserProfile[] }>(`/api/user-profiles/search?${query({ query: value, offset: '0', limit: '10' })}`),
   mediaUrl: (mediaId: string) => request<{ url: string }>(`/api/messages/media/${mediaId}/read-url`).then((result) => result.url),
   notifications: (offset = 0, limit = 100) => request<PagedMessages>(
     `/api/messages/notifications?${query({ offset: String(offset), limit: String(limit) })}`,

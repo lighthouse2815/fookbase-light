@@ -158,9 +158,10 @@ function getNotificationBadge(notification: AppNotification): NotificationBadge 
 export function getNotificationPresentation(notification: AppNotification): NotificationPresentation {
   const knownType = Object.hasOwn(notificationMessages, notification.type)
   const systemType = systemNotificationTypes.has(notification.type)
-  const actorNames = [notification.actorDisplayName, notification.actorUsername]
-  const actor = !systemType && getEntityId(notification.actorUserId)
-    ? actorNames.find((name) => name?.trim() && !/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(name.trim()))?.trim() ?? null
+  const displayName = notification.actorDisplayName?.trim()
+  const actor = !systemType && getEntityId(notification.actorUserId) && displayName &&
+    !/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(displayName)
+    ? displayName
     : null
   const message = notification.announcement?.title ?? (knownType
     ? actor ? notificationMessages[notification.type] : anonymousNotificationMessages[notification.type]

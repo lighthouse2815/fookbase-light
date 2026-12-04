@@ -3,6 +3,7 @@ import { Alert } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { messengerApi } from '../../api/messages';
+import { searchApi } from '../../api/search';
 import { useAuth } from '../../auth/AuthProvider';
 import { Button, Card, ErrorNotice, Field, Label, Loading, Screen } from '../../components/ui';
 import { UserCard } from '../../components/UserCard';
@@ -10,7 +11,7 @@ export default function Members() {
   const { id } = useLocalSearchParams<{ id: string }>(); const { session } = useAuth(); const cache = useQueryClient();
   const [search, setSearch] = useState(''); const [term, setTerm] = useState(''); const [title, setTitle] = useState('');
   const query = useQuery({ queryKey: ['conversation', session?.user.id, id], queryFn: () => messengerApi.conversation(id) });
-  const users = useQuery({ queryKey: ['chat-user-search', session?.user.id, term], enabled: !!term, queryFn: () => messengerApi.searchUsers(term) });
+  const users = useQuery({ queryKey: ['chat-user-search', session?.user.id, term], enabled: !!term, queryFn: () => searchApi.profiles(term, 0, 10) });
   const action = useMutation({ mutationFn: (fn: () => Promise<unknown>) => fn(), onSuccess: () => cache.invalidateQueries() });
   const conversation = query.data; const me = conversation?.participants.find(p => p.userId === session?.user.id && !p.leftAtUtc);
   const manage = conversation?.type === 'group' && (me?.role === 'owner' || me?.role === 'admin');

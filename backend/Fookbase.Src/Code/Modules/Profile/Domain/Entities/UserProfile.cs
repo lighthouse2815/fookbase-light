@@ -64,14 +64,13 @@ public sealed class UserProfile : Entity
 
     public UserProfile(
         Guid userId,
-        string username,
         DateOnly dateOfBirth,
         Gender gender,
         DateTimeOffset createdAt,
         string? displayName = null)
     {
         UserId = userId;
-        DisplayName = displayName?.Trim() ?? username[..Math.Min(username.Length, 20)];
+        DisplayName = string.IsNullOrWhiteSpace(displayName) ? "Người dùng" : displayName.Trim();
         DateOfBirth = dateOfBirth;
         Gender = gender;
         CreatedAt = createdAt;
@@ -80,24 +79,27 @@ public sealed class UserProfile : Entity
 
     public override object[] GetKeys() => [UserId];
 
-    public void Update(
-        string? displayName,
-        string? bio,
-        DateOnly? dateOfBirth,
-        string? currentCity,
-        Guid? avatarMediaId,
-        Guid? coverMediaId,
-        DateTimeOffset updatedAt) =>
-        Update(displayName, bio, dateOfBirth, currentCity, avatarMediaId, coverMediaId,
-            null, null, null, null, updatedAt);
+    public bool SetAvatar(Guid mediaId, DateTimeOffset updatedAt)
+    {
+        var changed = AvatarMediaId != mediaId;
+        AvatarMediaId = mediaId;
+        UpdatedAt = updatedAt;
+        return changed;
+    }
+
+    public bool SetCover(Guid mediaId, DateTimeOffset updatedAt)
+    {
+        var changed = CoverMediaId != mediaId;
+        CoverMediaId = mediaId;
+        UpdatedAt = updatedAt;
+        return changed;
+    }
 
     public void Update(
         string? displayName,
         string? bio,
         DateOnly? dateOfBirth,
         string? currentCity,
-        Guid? avatarMediaId,
-        Guid? coverMediaId,
         string? hometown,
         string? workplace,
         string? education,
@@ -142,16 +144,6 @@ public sealed class UserProfile : Entity
         if (website is not null)
         {
             Website = TextNormalization.NormalizeOptionalText(website);
-        }
-
-        if (avatarMediaId is not null)
-        {
-            AvatarMediaId = avatarMediaId;
-        }
-
-        if (coverMediaId is not null)
-        {
-            CoverMediaId = coverMediaId;
         }
 
         UpdatedAt = updatedAt;

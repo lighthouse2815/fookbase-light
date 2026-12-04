@@ -5,7 +5,7 @@ import { groupsApi } from '../../api/groups'
 import type { Group, GroupJoinRequest, GroupMember, GroupRule } from '../../api/groups'
 import { mediaApi } from '../../api/media'
 import type { Post } from '../../api/posts'
-import type { UserProfile } from '../../api/users'
+import type { UserProfileSummary } from '../../api/search'
 import { resolveProfileImageUrl } from '../../api/users'
 import { useAuth } from '../../auth/useAuth'
 import PaginationControls from '../../shared/components/PaginationControls'
@@ -41,7 +41,7 @@ export default function GroupDetailPage() {
   const [requested, setRequested] = useState(false)
   const [newRuleTitle, setNewRuleTitle] = useState('')
   const [newRuleDescription, setNewRuleDescription] = useState('')
-  const [invitee, setInvitee] = useState<UserProfile | null>(null)
+  const [invitee, setInvitee] = useState<UserProfileSummary | null>(null)
   const [isSavingDetails, setIsSavingDetails] = useState(false)
   const [isGroupPendingDeletion, setIsGroupPendingDeletion] = useState(false)
   const [isInviteDialogOpen, setIsInviteDialogOpen] = useState(false)
@@ -321,7 +321,7 @@ export default function GroupDetailPage() {
             <h1 className="font-heading text-3xl font-bold tracking-tight text-text sm:text-4xl">{group.name}</h1>
             <p className="mt-1 text-sm font-medium text-text-muted">{group.privacy === 'public' ? '🌐 Nhóm công khai' : '🔒 Nhóm riêng tư'} · {group.memberCount} thành viên{group.viewerRole ? ` · ${roleLabels[group.viewerRole]}` : ''}</p>
             <div className="mt-3 flex items-center" aria-label="Một số thành viên trong nhóm">
-              {members.slice(0, 9).map((member, index) => <span key={member.userId} className={`-ml-1.5 grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-full border-2 border-surface bg-primary text-[10px] font-bold text-white ${index === 0 ? 'ml-0' : ''}`} title={member.displayName ?? member.username ?? 'Thành viên'}>{member.avatarUrl ? <img src={resolveProfileImageUrl(member.avatarUrl)} alt="" className="h-full w-full object-cover" /> : (member.displayName ?? 'TV').slice(0, 2).toUpperCase()}</span>)}
+              {members.slice(0, 9).map((member, index) => <span key={member.userId} className={`-ml-1.5 grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-full border-2 border-surface bg-primary text-[10px] font-bold text-white ${index === 0 ? 'ml-0' : ''}`} title={member.displayName ?? 'Thành viên'}>{member.avatarUrl ? <img src={resolveProfileImageUrl(member.avatarUrl)} alt="" className="h-full w-full object-cover" /> : (member.displayName ?? 'TV').slice(0, 2).toUpperCase()}</span>)}
               {group.memberCount > members.length && <span className="ml-2 text-xs font-semibold text-text-muted">và nhiều người khác</span>}
             </div>
           </div>

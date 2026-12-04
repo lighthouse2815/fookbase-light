@@ -10,6 +10,8 @@ using Fookbase.Api.Modules.Pages.Entities;
 using Fookbase.Api.Modules.Posts.Domain.Enums;
 using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Posts.Services;
+using Fookbase.Api.Modules.Search.DTOs.Responses;
+using Fookbase.Api.Modules.Profile.Common;
 using Fookbase.Api.Modules.Profile.Entities;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
@@ -25,6 +27,37 @@ public sealed class SearchRepository(FookbaseDbContextProvider dbContextProvider
         dbContext.UserProfiles.AsNoTracking()
             .Where(profile => !blockedUserIds.Contains(profile.UserId))
             .Where(profile => EF.Functions.ILike(profile.DisplayName, contains));
+
+    private IQueryable<ProfileRelationships> ProjectProfileRelationships(
+        IQueryable<UserProfile> profiles, Guid viewerUserId)
+    {
+        var follows = dbContext.UserFollows.AsNoTracking();
+        var friendships = dbContext.Friendships.AsNoTracking();
+        var pendingFriendRequests = dbContext.FriendRequests.AsNoTracking()
+            .Where(request => request.Status == FriendRequestStatus.PENDING);
+
+        return profiles.Select(profile => new ProfileRelationships
+        {
+            Profile = profile,
+            IsFollowing = follows.Any(follow =>
+                follow.FollowerUserId == viewerUserId && follow.FollowingUserId == profile.UserId),
+            FriendshipState = profile.UserId == viewerUserId ? "self" :
+                friendships.Any(friendship =>
+                    (friendship.User1Id == viewerUserId && friendship.User2Id == profile.UserId) ||
+                    (friendship.User1Id == profile.UserId && friendship.User2Id == viewerUserId)) ? "friends" :
+                pendingFriendRequests.Any(request =>
+                    request.SenderUserId == viewerUserId && request.ReceiverUserId == profile.UserId) ? "request_sent" :
+                pendingFriendRequests.Any(request =>
+                    request.SenderUserId == profile.UserId && request.ReceiverUserId == viewerUserId) ? "request_received" : "none"
+        });
+    }
+
+    private sealed class ProfileRelationships
+    {
+        public required UserProfile Profile { get; init; }
+        public bool IsFollowing { get; init; }
+        public required string FriendshipState { get; init; }
+    }
 
     private IQueryable<Group> QueryMatchingGroups(Guid viewerUserId, string contains) =>
         dbContext.Groups.AsNoTracking()
@@ -87,18 +120,59 @@ public sealed class SearchRepository(FookbaseDbContextProvider dbContextProvider
               page.Status == PageStatus.PUBLISHED
         select post;
 
+    internal async Task<(IReadOnlyList<UserProfileSummaryResponse> Items, int Total)> SearchProfilesAsync(
+        string? normalizedQuery,
+        int offset,
+        int limit,
+        Guid viewerUserId,
+        CancellationToken cancellationToken
+    )
+    {
+        var blockedUsers = dbContext.BlockedUsers.AsNoTracking();
+        var profiles = dbContext.UserProfiles.AsNoTracking()
+            .Where(profile => !blockedUsers.Any(block =>
+                (block.BlockerUserId == viewerUserId && block.BlockedUserId == profile.UserId) ||
+                (block.BlockerUserId == profile.UserId && block.BlockedUserId == viewerUserId)));
+        if (!string.IsNullOrWhiteSpace(normalizedQuery))
+        {
+            profiles = profiles.Where(profile => profile.DisplayName.ToLower().Contains(normalizedQuery));
+        }
+
+        var total = await profiles.CountAsync(cancellationToken);
+        var page = profiles
+            .OrderBy(profile => profile.DisplayName)
+            .ThenBy(profile => profile.UserId)
+            .Skip(offset)
+            .Take(limit);
+        var items = await (
+            from row in ProjectProfileRelationships(page, viewerUserId)
+            let profile = row.Profile
+            select new UserProfileSummaryResponse(
+                profile.UserId,
+                profile.DisplayName,
+                (profile.AvatarMedia != null &&
+                 profile.AvatarMedia.MediaType == MediaType.IMAGE && profile.AvatarMedia.DeletedAtUtc == null
+                    ? profile.AvatarMedia.Url
+                    : null) ?? ProfileImageUrls.DefaultAvatar(profile.Gender),
+                row.IsFollowing,
+                row.FriendshipState)).ToListAsync(cancellationToken);
+
+        return (items, total);
+    }
+
     internal Task<List<PersonRow>> SearchPeopleAsync(
         PostViewerContext viewer, string query, int? afterRank, string? afterName, Guid? afterId, int limit, CancellationToken cancellationToken)
     {
         var exact = query;
         var prefix = query + "%";
         var contains = "%" + query + "%";
-        var blockedUserIds = viewer.BlockedUserIds;
-        var ranked = QueryMatchingProfiles(blockedUserIds, contains)
-            .Select(profile => new
+        var profiles = QueryMatchingProfiles(viewer.BlockedUserIds, contains);
+        var ranked =
+            from row in ProjectProfileRelationships(profiles, viewer.UserId)
+            let profile = row.Profile
+            select new
             {
                 profile.UserId,
-                Username = profile.User.UserName,
                 profile.DisplayName,
                 profile.Bio,
                 FollowerCount = dbContext.UserFollows.AsNoTracking().Count(follow =>
@@ -106,41 +180,31 @@ public sealed class SearchRepository(FookbaseDbContextProvider dbContextProvider
                     dbContext.Users.Any(user => user.Id == follow.FollowerUserId && user.IsActive) &&
                     dbContext.UserProfiles.Any(other => other.UserId == follow.FollowerUserId) &&
                     !dbContext.BlockedUsers.AsNoTracking().Any(block =>
-                        (block.BlockerUserId == follow.FollowerUserId && block.BlockedAccountId == profile.UserId) ||
-                        (block.BlockerUserId == profile.UserId && block.BlockedAccountId == follow.FollowerUserId)) &&
+                        (block.BlockerUserId == follow.FollowerUserId && block.BlockedUserId == profile.UserId) ||
+                        (block.BlockerUserId == profile.UserId && block.BlockedUserId == follow.FollowerUserId)) &&
                     !dbContext.BlockedUsers.AsNoTracking().Any(block =>
-                        (block.BlockerUserId == viewer.UserId && block.BlockedAccountId == follow.FollowerUserId) ||
-                        (block.BlockerUserId == follow.FollowerUserId && block.BlockedAccountId == viewer.UserId))),
+                        (block.BlockerUserId == viewer.UserId && block.BlockedUserId == follow.FollowerUserId) ||
+                        (block.BlockerUserId == follow.FollowerUserId && block.BlockedUserId == viewer.UserId))),
                 FollowingCount = dbContext.UserFollows.AsNoTracking().Count(follow =>
                     follow.FollowerUserId == profile.UserId &&
                     dbContext.Users.Any(user => user.Id == follow.FollowingUserId && user.IsActive) &&
                     dbContext.UserProfiles.Any(other => other.UserId == follow.FollowingUserId) &&
                     !dbContext.BlockedUsers.AsNoTracking().Any(block =>
-                        (block.BlockerUserId == profile.UserId && block.BlockedAccountId == follow.FollowingUserId) ||
-                        (block.BlockerUserId == follow.FollowingUserId && block.BlockedAccountId == profile.UserId)) &&
+                        (block.BlockerUserId == profile.UserId && block.BlockedUserId == follow.FollowingUserId) ||
+                        (block.BlockerUserId == follow.FollowingUserId && block.BlockedUserId == profile.UserId)) &&
                     !dbContext.BlockedUsers.AsNoTracking().Any(block =>
-                        (block.BlockerUserId == viewer.UserId && block.BlockedAccountId == follow.FollowingUserId) ||
-                        (block.BlockerUserId == follow.FollowingUserId && block.BlockedAccountId == viewer.UserId))),
-                IsFollowing = dbContext.UserFollows.AsNoTracking().Any(follow =>
-                    follow.FollowerUserId == viewer.UserId && follow.FollowingUserId == profile.UserId),
+                        (block.BlockerUserId == viewer.UserId && block.BlockedUserId == follow.FollowingUserId) ||
+                        (block.BlockerUserId == follow.FollowingUserId && block.BlockedUserId == viewer.UserId))),
+                row.IsFollowing,
                 IsFollowedBy = dbContext.UserFollows.AsNoTracking().Any(follow =>
                     follow.FollowerUserId == profile.UserId && follow.FollowingUserId == viewer.UserId),
-                FriendshipState = profile.UserId == viewer.UserId ? "self" :
-                    dbContext.Friendships.AsNoTracking().Any(friendship =>
-                        (friendship.User1Id == viewer.UserId && friendship.User2Id == profile.UserId) ||
-                        (friendship.User1Id == profile.UserId && friendship.User2Id == viewer.UserId)) ? "friends" :
-                    dbContext.FriendRequests.AsNoTracking().Any(request =>
-                        request.SenderUserId == viewer.UserId && request.ReceiverUserId == profile.UserId &&
-                        request.Status == FriendRequestStatus.PENDING) ? "request_sent" :
-                    dbContext.FriendRequests.AsNoTracking().Any(request =>
-                        request.SenderUserId == profile.UserId && request.ReceiverUserId == viewer.UserId &&
-                        request.Status == FriendRequestStatus.PENDING) ? "request_received" : "none",
+                row.FriendshipState,
                 Rank = EF.Functions.ILike(profile.DisplayName, exact)
                     ? 0
                     : EF.Functions.ILike(profile.DisplayName, prefix)
                         ? 1
                         : 2
-            });
+            };
         if (afterName is not null)
         {
             ranked = ranked.Where(item =>
@@ -157,7 +221,6 @@ public sealed class SearchRepository(FookbaseDbContextProvider dbContextProvider
             .Take(limit + 1)
             .Select(item => new PersonRow(
                 item.UserId,
-                item.Username,
                 item.DisplayName,
                 item.Bio,
                 item.FollowerCount,
@@ -171,7 +234,6 @@ public sealed class SearchRepository(FookbaseDbContextProvider dbContextProvider
 
     internal sealed record PersonRow(
         Guid UserId,
-        string? Username,
         string DisplayName,
         string? Bio,
         int FollowerCount,
@@ -334,10 +396,8 @@ public sealed class SearchRepository(FookbaseDbContextProvider dbContextProvider
                                dbContext.MediaAssets.Any(asset =>
                                    asset.Id == postMedia.MediaId &&
                                    asset.MediaType == MediaType.VIDEO &&
-                                   asset.Status == MediaStatus.READY &&
                                    asset.DeletedAtUtc == null &&
-                                   asset.ProcessedObjectKey != null &&
-                                   asset.PosterObjectKey != null &&
+                                   asset.PosterUrl != null &&
                                    asset.DurationMs != null &&
                                    asset.Width != null &&
                                    asset.Height != null)));
@@ -348,8 +408,8 @@ public sealed class SearchRepository(FookbaseDbContextProvider dbContextProvider
             from postMedia in dbContext.PostMedia.AsNoTracking()
             join asset in dbContext.MediaAssets.AsNoTracking() on postMedia.MediaId equals asset.Id
             where reelIds.Contains(postMedia.PostId) && asset.MediaType == MediaType.VIDEO &&
-                  asset.Status == MediaStatus.READY && asset.DeletedAtUtc == null &&
-                  asset.ProcessedObjectKey != null && asset.PosterObjectKey != null &&
+                  asset.DeletedAtUtc == null &&
+                  asset.PosterUrl != null &&
                   asset.DurationMs != null && asset.Width != null && asset.Height != null
             select new ReelMediaRow(postMedia.PostId, postMedia.MediaId, asset.DurationMs ?? 0,
                 asset.Width ?? 0, asset.Height ?? 0))

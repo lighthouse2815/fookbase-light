@@ -1,187 +1,89 @@
-using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
 using Fookbase.Api.Modules.Media.Domain.Enums;
-using Fookbase.Api.Persistence.Annotations;
 using Microsoft.EntityFrameworkCore;
+using Volo.Abp.Domain.Entities;
 
 namespace Fookbase.Api.Modules.Media.Entities;
 
 [Index(nameof(ObjectKey), IsUnique = true)]
 [Index(nameof(OwnerUserId), nameof(CreatedAtUtc))]
-[Index(nameof(Status), nameof(UploadExpiresAtUtc))]
-[Index(nameof(Status), nameof(CreatedAtUtc))]
-[IndexFilter("\"Status\" = 4", nameof(Status), nameof(CreatedAtUtc))]
 public sealed class MediaAsset : Entity
 {
-    public const int MaximumObjectKeyLength = 256;
-    public const int MaximumFileNameLength = 255;
-    public const int MaximumContentTypeLength = 100;
-    public const int MaximumProcessingErrorLength = 1000;
-
     [Key]
     public Guid Id { get; private set; }
-    // Retain the owner ID on assets that survive account deletion.
-    public Guid OwnerUserId { get; private set; }
-    public MediaType MediaType { get; private set; }
-    public MediaStatus Status { get; private set; }
 
-    [MaxLength(MaximumObjectKeyLength)]
+    public Guid OwnerUserId { get; private set; }
+
+    public MediaType MediaType { get; private set; }
+
+    [MaxLength(256)]
     public string ObjectKey { get; private set; } = string.Empty;
 
-    [MaxLength(MaximumFileNameLength)]
-    public string OriginalFileName { get; private set; } = string.Empty;
-
-    [MaxLength(MaximumContentTypeLength)]
+    [MaxLength(100)]
     public string ContentType { get; private set; } = string.Empty;
-    public long DeclaredSizeBytes { get; private set; }
-    public long? ActualSizeBytes { get; private set; }
+
+    public long SizeBytes { get; private set; }
+
+    public string Url { get; private set; } = null!;
+
     public DateTimeOffset CreatedAtUtc { get; private set; }
-    public DateTimeOffset? UploadExpiresAtUtc { get; private set; }
-    public DateTimeOffset? UploadedAtUtc { get; private set; }
+
     public DateTimeOffset? DeletedAtUtc { get; private set; }
+
     public long? DurationMs { get; private set; }
+
     public int? Width { get; private set; }
+
     public int? Height { get; private set; }
 
-    [MaxLength(MaximumObjectKeyLength)]
-    public string? ProcessedObjectKey { get; private set; }
+    public string? PosterUrl { get; private set; }
 
-    [MaxLength(MaximumObjectKeyLength)]
-    public string? PosterObjectKey { get; private set; }
+    public bool ProcessingFailed { get; private set; }
 
-    [MaxLength(MaximumProcessingErrorLength)]
-    public string? ProcessingError { get; private set; }
-    public DateTimeOffset? ProcessedAtUtc { get; private set; }
+    internal bool IsReady => DeletedAtUtc is null && (MediaType == MediaType.IMAGE || DurationMs is not null);
 
-    public ICollection<ObjectDeletion> ObjectDeletions { get; private set; } = new List<ObjectDeletion>();
-
-    public MediaProcessingJob? ProcessingJob { get; private set; }
+    internal bool IsProcessingVideo => MediaType == MediaType.VIDEO && DeletedAtUtc is null &&
+        DurationMs is null && !ProcessingFailed;
 
     private MediaAsset()
     {
     }
 
-    public MediaAsset(
-        Guid id,
-        Guid ownerUserId,
-        MediaType mediaType,
-        string objectKey,
-        string originalFileName,
-        string contentType,
-        long declaredSizeBytes,
-        DateTimeOffset createdAtUtc,
-        DateTimeOffset uploadExpiresAtUtc)
+    internal MediaAsset(Guid id, Guid ownerUserId, MediaType mediaType, string objectKey,
+        string contentType, long sizeBytes, DateTimeOffset createdAtUtc, string url)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sizeBytes);
+        ArgumentException.ThrowIfNullOrWhiteSpace(url);
+
         Id = id;
         OwnerUserId = ownerUserId;
         MediaType = mediaType;
-        Status = MediaStatus.PENDING_UPLOAD;
         ObjectKey = objectKey;
-        OriginalFileName = originalFileName;
         ContentType = contentType;
-        DeclaredSizeBytes = declaredSizeBytes;
         CreatedAtUtc = createdAtUtc;
-        UploadExpiresAtUtc = uploadExpiresAtUtc;
+        SizeBytes = sizeBytes;
+        Url = url;
     }
 
     public override object[] GetKeys() => [Id];
 
-    public bool MarkReady(long actualSizeBytes, DateTimeOffset uploadedAtUtc)
+    internal void CompleteVideo(string url, string posterUrl, long durationMs, int width, int height)
     {
-        if (Status == MediaStatus.READY)
+        ArgumentException.ThrowIfNullOrWhiteSpace(url);
+
+        if (durationMs <= 0 || width <= 0 || height <= 0)
         {
-            return false;
+            throw new InvalidOperationException("Video metadata is invalid.");
         }
 
-        if (Status != MediaStatus.PENDING_UPLOAD)
-        {
-            throw new InvalidOperationException("Only a pending upload can become ready.");
-        }
-
-        ActualSizeBytes = actualSizeBytes;
-        UploadedAtUtc = uploadedAtUtc;
-        Status = MediaStatus.READY;
-        return true;
-    }
-
-    public bool MarkFailed()
-    {
-        if (Status is not (MediaStatus.PENDING_UPLOAD or MediaStatus.PROCESSING))
-        {
-            return false;
-        }
-
-        Status = MediaStatus.FAILED;
-        return true;
-    }
-
-    public void MarkProcessing(long actualSizeBytes, DateTimeOffset uploadedAtUtc)
-    {
-        if (Status != MediaStatus.PENDING_UPLOAD || MediaType != MediaType.VIDEO)
-        {
-            throw new InvalidOperationException("Only a pending video upload can begin processing.");
-        }
-
-        ActualSizeBytes = actualSizeBytes;
-        UploadedAtUtc = uploadedAtUtc;
-        Status = MediaStatus.PROCESSING;
-    }
-
-    public void MarkVideoReady(
-        string processedObjectKey,
-        string posterObjectKey,
-        long durationMs,
-        int width,
-        int height,
-        DateTimeOffset processedAtUtc)
-    {
-        if (Status != MediaStatus.PROCESSING || MediaType != MediaType.VIDEO ||
-            durationMs <= 0 || width <= 0 || height <= 0)
-        {
-            throw new InvalidOperationException("Only a processed video with valid metadata can become ready.");
-        }
-
-        ProcessedObjectKey = processedObjectKey;
-        PosterObjectKey = posterObjectKey;
+        PosterUrl = posterUrl;
         DurationMs = durationMs;
         Width = width;
         Height = height;
-        ProcessedAtUtc = processedAtUtc;
-        ProcessingError = null;
-        Status = MediaStatus.READY;
+        Url = url;
     }
 
-    public void MarkProcessingFailed(string error)
-    {
-        if (Status != MediaStatus.PROCESSING)
-        {
-            throw new InvalidOperationException("Only a processing video can fail processing.");
-        }
+    internal void MarkProcessingFailed() => ProcessingFailed = true;
 
-        ProcessingError = error.Length <= MaximumProcessingErrorLength ? error : error[..MaximumProcessingErrorLength];
-        Status = MediaStatus.FAILED;
-    }
-
-    public static string ProcessedKey(Guid ownerUserId, Guid mediaId) =>
-        $"{ownerUserId:N}/{mediaId:N}/processed.mp4";
-
-    public static string PosterKey(Guid ownerUserId, Guid mediaId) =>
-        $"{ownerUserId:N}/{mediaId:N}/poster.jpg";
-
-    public bool Delete(DateTimeOffset deletedAtUtc)
-    {
-        if (Status == MediaStatus.DELETED)
-        {
-            return false;
-        }
-
-        if (Status != MediaStatus.READY)
-        {
-            throw new InvalidOperationException("Only ready media can be deleted.");
-        }
-
-        Status = MediaStatus.DELETED;
-        DeletedAtUtc = deletedAtUtc;
-        return true;
-    }
+    internal void MarkDeleted(DateTimeOffset deletedAtUtc) => DeletedAtUtc = deletedAtUtc;
 }

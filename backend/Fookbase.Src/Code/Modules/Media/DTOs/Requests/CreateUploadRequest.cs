@@ -5,10 +5,6 @@ namespace Fookbase.Api.Modules.Media.DTOs.Requests;
 
 public sealed record CreateUploadRequest(
     [Required]
-    [ValidMediaFileName]
-    string FileName,
-
-    [Required]
     [SupportedMediaContentType(ErrorMessage = "Định dạng hỗ trợ: JPEG, PNG, WebP, MP4 và WebM.")]
     string ContentType,
 

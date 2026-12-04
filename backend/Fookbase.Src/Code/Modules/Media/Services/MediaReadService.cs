@@ -1,4 +1,3 @@
-using Fookbase.Api.Modules.Media.Abstractions;
 using Fookbase.Api.Modules.Media.Config;
 using Fookbase.Api.Modules.Media.Domain.Enums;
 using Fookbase.Api.Modules.Media.DTOs.Responses;
@@ -10,7 +9,6 @@ namespace Fookbase.Api.Modules.Media.Services;
 
 public sealed class MediaReadService(
     MediaRepository repository,
-    IObjectStorage objectStorage,
     MediaOptions options,
     TimeProvider timeProvider)
 {
@@ -19,25 +17,16 @@ public sealed class MediaReadService(
         CancellationToken cancellationToken = default)
     {
         var asset = await repository.FindAssetAsync(mediaId, cancellationToken);
-        if (asset is null || asset.Status != MediaStatus.READY || asset.DeletedAtUtc is not null)
+        if (asset is not { IsReady: true })
         {
             return ApplicationResult<MediaReadUrlResponse>.Failure(NotFound());
         }
 
         var expiry = TimeSpan.FromMinutes(options.DownloadUrlExpiryMinutes);
-        var objectKey = asset.MediaType == MediaType.VIDEO
-            ? asset.ProcessedObjectKey
-            : asset.ObjectKey;
-        if (string.IsNullOrWhiteSpace(objectKey))
-        {
-            return ApplicationResult<MediaReadUrlResponse>.Failure(NotFound());
-        }
-
-        var url = await objectStorage.CreateSignedGetUrlAsync(objectKey, asset.MediaType, cancellationToken);
         return ApplicationResult<MediaReadUrlResponse>.Success(
             new MediaReadUrlResponse(
                 asset.Id,
-                url,
+                asset.Url,
                 timeProvider.GetUtcNow().Add(expiry),
                 asset.MediaType.ToString().ToLowerInvariant(),
                 asset.MediaType == MediaType.VIDEO ? "video/mp4" : asset.ContentType));
@@ -48,15 +37,12 @@ public sealed class MediaReadService(
         CancellationToken cancellationToken = default)
     {
         var asset = await repository.FindAssetAsync(mediaId, cancellationToken);
-        if (asset is null || asset.Status != MediaStatus.READY || asset.DeletedAtUtc is not null ||
-            asset.MediaType != MediaType.VIDEO || string.IsNullOrWhiteSpace(asset.PosterObjectKey))
+        if (asset is not { IsReady: true, MediaType: MediaType.VIDEO, PosterUrl: { } url })
         {
             return ApplicationResult<MediaReadUrlResponse>.Failure(NotFound());
         }
 
         var expiry = TimeSpan.FromMinutes(options.DownloadUrlExpiryMinutes);
-        var url = await objectStorage.CreateSignedGetUrlAsync(
-            asset.PosterObjectKey, MediaType.IMAGE, cancellationToken);
         return ApplicationResult<MediaReadUrlResponse>.Success(
             new MediaReadUrlResponse(
                 asset.Id,

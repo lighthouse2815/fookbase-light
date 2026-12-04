@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { authApi, type AuthSessionInfo, type RecoveryCodes, type SecurityState, type TwoFactorSetup } from '../../api/auth'
 import { ApiError } from '../../api/client'
 import { useAuth } from '../../auth/useAuth'
@@ -7,6 +7,7 @@ import { usePreferences } from '../../preferences'
 import { getSessionDeviceType } from './sessionDevice'
 
 const revokeButtonClass = 'shrink-0 rounded-lg border-2 border-danger/50 px-3 py-2 text-sm font-semibold text-danger transition-colors hover:border-danger hover:bg-danger/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger focus-visible:ring-offset-2 focus-visible:ring-offset-surface'
+const passwordInputClass = 'min-w-0 rounded-lg border border-border bg-surface-2 px-3 py-2 text-text'
 
 function SessionDeviceIcon({ deviceType }: { deviceType: ReturnType<typeof getSessionDeviceType> }) {
   const icons = {
@@ -30,8 +31,15 @@ export default function SecuritySettingsPage() {
   const [codes, setCodes] = useState<RecoveryCodes | null>(null)
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [isChangingPassword, setIsChangingPassword] = useState(false)
+  const [passwordChanged, setPasswordChanged] = useState(false)
+  const [changePasswordError, setChangePasswordError] = useState<string | null>(null)
   const [passwordLinkStatus, setPasswordLinkStatus] = useState<'idle' | 'sending' | 'sent'>('idle')
   const [passwordLinkError, setPasswordLinkError] = useState<string | null>(null)
+  const [isResendingVerification, setIsResendingVerification] = useState(false)
+  const [verificationResent, setVerificationResent] = useState(false)
+  const [verificationError, setVerificationError] = useState<string | null>(null)
   const hasPassword = security?.hasPassword
   const passwordStatusKnown = typeof hasPassword === 'boolean'
   const needsPassword = hasPassword === false
@@ -42,6 +50,41 @@ export default function SecuritySettingsPage() {
     void authApi.sessions().then(setSessions)
   }
   useEffect(load, [])
+
+  const updatePassword = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (isChangingPassword) return
+
+    setIsChangingPassword(true)
+    setPasswordChanged(false)
+    setChangePasswordError(null)
+    try {
+      await changePassword({ currentPassword, newPassword, confirmPassword })
+      setCurrentPassword('')
+      setNewPassword('')
+      setConfirmPassword('')
+      setPasswordChanged(true)
+      load()
+    } catch (error) {
+      setChangePasswordError(error instanceof ApiError ? error.message : t('unableChangePassword'))
+    } finally {
+      setIsChangingPassword(false)
+    }
+  }
+
+  const resendVerificationEmail = async () => {
+    setIsResendingVerification(true)
+    setVerificationResent(false)
+    setVerificationError(null)
+    try {
+      await authApi.resendEmailVerification()
+      setVerificationResent(true)
+    } catch (error) {
+      setVerificationError(error instanceof ApiError ? error.message : t('unableResendVerification'))
+    } finally {
+      setIsResendingVerification(false)
+    }
+  }
 
   const sendPasswordSetupLink = async () => {
     if (!needsPassword || !verifiedEmail || passwordLinkStatus === 'sending') return
@@ -57,7 +100,7 @@ export default function SecuritySettingsPage() {
     }
   }
 
-  return <main className="mx-auto max-w-2xl space-y-6 p-6 text-text"><div className="flex items-center gap-4"><Mascot directions="/mascots/knight-directions.webp" reactions="/mascots/knight-reactions.webp" size={64} label="Security Knight Mascot" /><h1 className="text-2xl font-bold">Bảo mật</h1></div>
+  return <main className="mx-auto max-w-2xl space-y-6 p-6 text-text"><div className="flex items-center gap-4"><Mascot directions="/mascots/knight-directions.webp" reactions="/mascots/knight-reactions.webp" size={64} label="Security Knight Mascot" /><h1 className="text-2xl font-bold">{t('accountSecurity')}</h1></div>
     <section className="space-y-3 rounded-xl border border-border bg-surface p-4" aria-labelledby="password-settings-title">
       <h2 id="password-settings-title" className="font-bold">{t(passwordStatusKnown ? needsPassword ? 'setPassword' : 'changePassword' : 'password')}</h2>
       {!passwordStatusKnown && (securityLoadFailed || security ? (
@@ -82,12 +125,35 @@ export default function SecuritySettingsPage() {
       )}
       {hasPassword === true && (
         <>
-          <input className="m-1 rounded bg-surface-2 p-2" type="password" autoComplete="current-password" aria-label={t('currentPassword')} placeholder={t('currentPassword')} value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} />
-          <input className="m-1 rounded bg-surface-2 p-2" type="password" autoComplete="new-password" aria-label={t('newPassword')} placeholder={t('newPassword')} value={newPassword} onChange={e => setNewPassword(e.target.value)} />
-          <button type="button" className="rounded bg-primary px-3 py-2 text-white" onClick={() => void changePassword({ currentPassword, newPassword, confirmPassword: newPassword })}>{t('changePassword')}</button>
+          <form onSubmit={(event) => void updatePassword(event)}>
+            <fieldset disabled={isChangingPassword} className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <label className="flex min-w-0 flex-col gap-1 text-sm">{t('currentPassword')}
+                <input required className={passwordInputClass} name="currentPassword" type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} />
+              </label>
+              <label className="flex min-w-0 flex-col gap-1 text-sm">{t('newPassword')}
+                <input required minLength={8} className={passwordInputClass} name="newPassword" type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
+              </label>
+              <label className="flex min-w-0 flex-col gap-1 text-sm">{t('confirmNewPassword')}
+                <input required minLength={8} className={passwordInputClass} name="confirmPassword" type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
+              </label>
+              <button type="submit" className="justify-self-start rounded bg-primary px-3 py-2 text-white disabled:opacity-60 sm:col-span-3 sm:justify-self-end">{t(isChangingPassword ? 'saving' : 'changePassword')}</button>
+            </fieldset>
+          </form>
+          {passwordChanged && <p role="status" className="text-sm text-secondary">{t('passwordChanged')}</p>}
+          {changePasswordError && <p role="alert" className="text-sm text-danger">{changePasswordError}</p>}
         </>
       )}
     </section>
+    {session?.user.emailConfirmed === false && (
+      <section className="space-y-3 rounded-xl border border-border bg-surface p-4" aria-labelledby="email-verification-title">
+        <h2 id="email-verification-title" className="font-bold">{t('emailNotVerified')}</h2>
+        <button type="button" onClick={() => void resendVerificationEmail()} disabled={isResendingVerification} className="rounded bg-primary px-3 py-2 text-white disabled:opacity-60">
+          {t(isResendingVerification ? 'sending' : 'resendVerificationEmail')}
+        </button>
+        {verificationResent && <p role="status" className="text-sm text-secondary">{t('verificationResent')}</p>}
+        {verificationError && <p role="alert" className="text-sm text-danger">{verificationError}</p>}
+      </section>
+    )}
     <section className="rounded-xl border border-border bg-surface p-4 sm:p-5" aria-labelledby="active-sessions-title">
       <div className="mb-4">
         <div className="flex items-center gap-2">

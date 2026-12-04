@@ -13,8 +13,7 @@ internal enum CacheRegion
     Profiles = 1 << 4,
     Posts = 1 << 5,
     AdSettings = 1 << 6,
-    PostStatistics = 1 << 7,
-    AuthorDisplay = 1 << 8
+    PostStatistics = 1 << 7
 }
 
 internal sealed class CacheVersions

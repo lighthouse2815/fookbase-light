@@ -10,20 +10,46 @@ Hệ thống chỉ có một nguồn migration cho runtime:
 backend/Fookbase.Src/Code/Persistence/Migrations/
 ```
 
-`FookbaseDbContext` bắt đầu từ migration `20261130144612_InitialFookbaseBaseline`.
-Migration tạo toàn bộ schema, đặt `UserProfiles.DateOfBirth` thành `NOT NULL` và tạo
-extension `citext`, `pg_trgm` cùng tám index tìm kiếm.
+`FookbaseDbContext` bắt đầu từ migration `20261203053846_InitialFookbaseBaseline`.
+Migration tạo schema theo model hiện tại, cài extension `citext` và `pg_trgm`, tạo
+bảy index tìm kiếm và các trigger thống kê, rồi khởi tạo role `User` và `Admin`.
 
 ## Database mới
 
-Database local mặc định là `fookbase_db`. Chạy `bash scripts/run-backend.sh`
-để khởi động Postgres và áp dụng migration, hoặc dùng `dotnet ef database update`
-với connection string trỏ đến database mới.
+Database local mặc định là `fookbase_db`. Nếu database này đã áp dụng migration cũ,
+tạo một database mới và đặt `POSTGRES_DB` trong `.env` trỏ đến database đó. Chạy
+`bash scripts/run-backend.sh` để khởi động Postgres và áp dụng migration, hoặc dùng
+`dotnet ef database update` với connection string trỏ đến database mới.
 
 ## Database hiện có
 
 Baseline yêu cầu database trống. Với database còn dữ liệu từ bộ migration cũ,
 cần kế hoạch chuyển dữ liệu riêng trước khi triển khai phiên bản này.
+
+### Chuyển database production đang ở `AddSystemAnnouncements`
+
+Lấy tên database nguồn từ cấu hình của **API đang chạy**. Giá trị `POSTGRES_DB`
+bên trong container PostgreSQL có thể là tên dùng khi khởi tạo volume. Sao lưu
+database nguồn bằng `pg_dump -Fc` và dùng `pg_restore` để khôi phục vào một database
+mới. Dùng .NET SDK 10. Đặt `ConnectionStrings__FookbaseDatabase` trỏ tới database
+nguồn và nạp `Cloudinary__CloudName`, `Cloudinary__ApiKey`, `Cloudinary__ApiSecret`
+của production từ cấu hình đang dùng.
+
+```bash
+dotnet run --file scripts/upgrade-postgres-baseline.cs -- fookbase_restored_baseline
+```
+
+Tiện ích chỉ nâng cấp bản sao có đúng lịch sử production tới `AddSystemAnnouncements`.
+Nó giữ ID và liên kết của media, ký URL từ các Cloudinary object đã lưu, giữ media
+upload thất bại ở trạng thái ẩn và chuyển lịch sử EF sang baseline sau khi thay đổi
+schema thành công. Tiện ích dừng nếu media đang xử lý hoặc còn lượt xóa chờ xử lý.
+
+Khi image mới sẵn sàng, tạm dừng timer deploy và chờ job đang chạy kết thúc.
+Dừng API cũ để ngừng ghi, lấy backup mới, khôi phục vào một database riêng rồi chạy
+lại tiện ích trên bản sao đó. Đặt `POSTGRES_DB` trong `.env.production` sang database
+vừa nâng cấp và chạy deploy để áp dụng các migration sau baseline. Kiểm tra
+`/health/ready` rồi bật lại timer. Nếu quay lại trước khi có dữ liệu ghi vào
+database mới, khôi phục cả tên database và image cũ.
 
 ## Thay đổi tiếp theo
 

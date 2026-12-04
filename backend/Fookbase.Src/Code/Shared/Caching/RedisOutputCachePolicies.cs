@@ -13,6 +13,7 @@ internal static class RedisOutputCachePolicies
     internal const string GroupDiscovery = nameof(GroupDiscovery);
     internal const string PublicPages = nameof(PublicPages);
     internal const string PublicProfiles = nameof(PublicProfiles);
+    internal const string CurrentProfile = nameof(CurrentProfile);
     internal const string PublicPosts = nameof(PublicPosts);
 
     internal static void Configure(OutputCacheOptions options, CacheVersions versions)
@@ -26,6 +27,7 @@ internal static class RedisOutputCachePolicies
         options.AddPolicy(GroupDiscovery, new ReadPolicy(versions, CacheRegion.Groups, Audience.Shared));
         options.AddPolicy(PublicPages, new ReadPolicy(versions, CacheRegion.Pages, Audience.Guest));
         options.AddPolicy(PublicProfiles, new ReadPolicy(versions, CacheRegion.Profiles, Audience.Guest));
+        options.AddPolicy(CurrentProfile, new ReadPolicy(versions, CacheRegion.Profiles, Audience.PerUser));
         options.AddPolicy(PublicPosts, new ReadPolicy(versions, CacheRegion.Posts, Audience.Guest));
     }
 
@@ -33,6 +35,7 @@ internal static class RedisOutputCachePolicies
     {
         Guest,
         Shared,
+        PerUser,
         Admin
     }
 
@@ -57,7 +60,16 @@ internal static class RedisOutputCachePolicies
                 return ValueTask.CompletedTask;
             }
 
-            if (region == CacheRegion.TopHashtags)
+            if (audience == Audience.PerUser)
+            {
+                if (http.User.GetUserIdOrNull() is not { } userId)
+                {
+                    return ValueTask.CompletedTask;
+                }
+
+                context.CacheVaryByRules.VaryByValues["userId"] = userId.ToString("N");
+            }
+            else if (region == CacheRegion.TopHashtags)
             {
                 var days = "7";
                 if (request.Query.TryGetValue("days", out var values))
@@ -109,6 +121,7 @@ internal static class RedisOutputCachePolicies
             {
                 Audience.Guest => !authenticated && !http.Request.Headers.ContainsKey(HeaderNames.Authorization),
                 Audience.Shared => authenticated || !http.Request.Headers.ContainsKey(HeaderNames.Authorization),
+                Audience.PerUser => authenticated,
                 Audience.Admin => authenticated && http.User.IsInRole(IdentityModuleConstants.Roles.Admin),
                 _ => false
             };

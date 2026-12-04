@@ -21,7 +21,6 @@ import { reactionChoices } from './reactionChoices'
 import type { ReactionType } from './reactionChoices'
 import { usePostInteractions } from './usePostInteractions'
 import { showToast } from '../../../shared/toastState'
-import { useAuth } from '../../../auth/useAuth'
 import ReactionPicker from './PostReactionPicker'
 import PostActionsMenu from './PostActionsMenu'
 import { useDialogFocus } from '../../../shared/useDialogFocus'
@@ -259,7 +258,6 @@ export default function LivePostCard({
   renderText,
 }: LivePostCardProps) {
   const { t } = usePreferences()
-  const { session } = useAuth()
   const cache = useQueryClient()
   const {
     state: interactionState, discussion, viewerReaction, reactionCounts, reactionVersion,
@@ -317,7 +315,7 @@ export default function LivePostCard({
     : post.authorUserId ? `/profile/${post.authorUserId}` : '/'
   const postTimestamp = formatPostTimestamp(post.createdAtUtc)
   const currentUserProfile = commentAuthors[currentUserId] ?? (isAuthor ? author : undefined)
-  const currentUserName = currentUserProfile?.displayName ?? session?.user.username ?? 'Bạn'
+  const currentUserName = currentUserProfile?.displayName ?? 'Bạn'
   const replyTargetName = replyTarget ? commentAuthors[replyTarget.authorUserId]?.displayName ?? 'Người dùng' : undefined
   const profileMediaUpdateStatus = post.content === 'đã cập nhật ảnh đại diện.' ||
     post.content === 'đã cập nhật ảnh bìa.'
@@ -468,7 +466,7 @@ export default function LivePostCard({
     const clearedDraftVersion = draftVersionRef.current
     const clearedReplyVersion = replyVersionRef.current
     const comment = await discussion.createComment(submittedText, {
-      userId: currentUserId, username: session?.user.username ?? currentUserId,
+      userId: currentUserId, username: '',
       displayName: currentUserName, avatarUrl: currentUserProfile?.avatarUrl ?? null,
     }, parentCommentId)
     if (comment || !mountedRef.current || currentDiscussionRef.current !== discussion) return

@@ -1,4 +1,4 @@
-using Fookbase.Api.Modules.Media.Domain.Enums;
+using Fookbase.Api.Modules.Media.Repositories;
 using Fookbase.Api.Modules.Messages.Common;
 using Fookbase.Api.Modules.Messages.Domain.Enums;
 using Fookbase.Api.Modules.Messages.Entities;
@@ -21,8 +21,8 @@ public sealed class MessagesRepository(FookbaseDbContextProvider dbContextProvid
 
     internal Task<Guid[]> LoadBlockedUserIdsAsync(Guid viewerUserId, CancellationToken cancellationToken) =>
         dbContext.BlockedUsers.AsNoTracking()
-            .Where(block => block.BlockerUserId == viewerUserId || block.BlockedAccountId == viewerUserId)
-            .Select(block => block.BlockerUserId == viewerUserId ? block.BlockedAccountId : block.BlockerUserId)
+            .Where(block => block.BlockerUserId == viewerUserId || block.BlockedUserId == viewerUserId)
+            .Select(block => block.BlockerUserId == viewerUserId ? block.BlockedUserId : block.BlockerUserId)
             .ToArrayAsync(cancellationToken);
 
     internal Task<Guid[]> LoadVisibleOnlineParticipantsAsync(
@@ -249,9 +249,8 @@ public sealed class MessagesRepository(FookbaseDbContextProvider dbContextProvid
             .ToDictionaryAsync(story => story.Id, cancellationToken);
 
     internal Task<Dictionary<Guid, string>> LoadMediaTypesAsync(Guid[] mediaIds, CancellationToken cancellationToken) =>
-        dbContext.MediaAssets.AsNoTracking()
-            .Where(asset => mediaIds.Contains(asset.Id) && asset.Status == MediaStatus.READY &&
-                            asset.DeletedAtUtc == null)
+        MediaRepository.ReadyAssets(dbContext.MediaAssets.AsNoTracking())
+            .Where(asset => mediaIds.Contains(asset.Id))
             .Select(asset => new { asset.Id, asset.MediaType })
             .ToDictionaryAsync(
                 item => item.Id,

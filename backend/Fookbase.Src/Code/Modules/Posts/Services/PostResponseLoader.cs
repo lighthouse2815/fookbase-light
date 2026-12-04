@@ -58,18 +58,14 @@ public sealed class PostResponseLoader(PostsRepository repository, UserProfileRe
         {
             var page = post.ContainerType == PostContainerType.PAGE ? pages.GetValueOrDefault(post.ContainerId) : null;
             var author = authors.GetValueOrDefault(post.AuthorUserId);
-            var fallbackUsername = author is { HasProfile: false } ? author.Username ?? "Người dùng" : string.Empty;
-            var username = author?.Username ?? fallbackUsername;
-            var displayName = PublicProfileHandle.From(author?.DisplayName ?? fallbackUsername);
+            var displayName = PublicProfileHandle.From(author?.DisplayName);
             var displayAuthor = page is null
                 ? new PostDisplayIdentityResponse(
                     "user",
                     post.AuthorUserId,
-                    username,
-                    string.IsNullOrWhiteSpace(displayName)
-                        ? (string.IsNullOrWhiteSpace(username) ? "Người dùng" : username)
-                        : displayName,
-                    UserProfileRoutes.AvatarUrl(post.AuthorUserId))
+                    string.Empty,
+                    string.IsNullOrWhiteSpace(displayName) ? "Người dùng" : displayName,
+                    author?.AvatarUrl ?? ProfileImageUrls.DefaultAvatar())
                 : new PostDisplayIdentityResponse(
                     "page",
                     page.Id,

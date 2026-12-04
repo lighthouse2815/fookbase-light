@@ -56,7 +56,7 @@ export default function ShareDialog({ postId, onClose, onShared }: {
   }, [])
 
   const destinations: Destination[] = [
-    { type: 'profile', id: session!.user.id, label: `Trang cá nhân của @${session!.user.username}` },
+    { type: 'profile', id: session!.user.id, label: 'Trang cá nhân của bạn' },
     ...groups.map((group) => ({ type: 'group' as const, id: group.id, label: `Nhóm: ${group.name}` })),
     ...pages.map((page) => ({ type: 'page' as const, id: page.id, label: `Trang: ${page.name}` })),
   ]

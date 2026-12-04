@@ -196,11 +196,15 @@ export interface Conversation {
 }
 export interface CursorPage<T> { items: T[]; limit: number; nextCursor: string | null }
 export interface MessageHistory { items: Message[]; nextCursor: string | null; hasMore: boolean }
-export interface UserProfile { userId: string; username: string; displayName: string; avatarUrl: string | null }
+export interface UserProfile { userId: string; displayName: string; avatarUrl: string }
 
 const query = (parameters: Record<string, string | undefined>) => new URLSearchParams(
   Object.entries(parameters).filter((entry): entry is [string, string] => entry[1] !== undefined),
 ).toString()
+
+export const searchApi = {
+  profiles: (value: string) => request<{ items: UserProfile[] }>(`/api/search/profiles?${query({ query: value, offset: '0', limit: '10' })}`),
+}
 
 export const messengerApi = {
   conversations: (before?: string, includeArchived = false) => request<CursorPage<Conversation>>(
@@ -235,17 +239,19 @@ export const messengerApi = {
   transferOwnership: (id: string, userId: string) => request<void>(`/api/messages/conversations/${id}/transfer-ownership`, { method: 'POST', body: JSON.stringify({ userId }) }),
   currentUser: () => request<UserProfile>('/api/user-profiles/me'),
   user: (userId: string) => request<UserProfile>(`/api/user-profiles/${userId}`),
-  searchUsers: (value: string) => request<{ items: UserProfile[] }>(`/api/user-profiles/search?${query({ query: value, offset: '0', limit: '10' })}`),
   upload: async (file: File) => {
-    const intent = await request<{ mediaId: string; uploadUrl: string; uploadMethod: 'POST'; uploadParameters: Record<string, string> }>('/api/media/uploads', {
-      method: 'POST', body: JSON.stringify({ fileName: file.name, contentType: file.type, sizeBytes: file.size }),
+    const intent = await request<{ mediaId: string; uploadUrl: string; uploadMethod: 'POST'; uploadParameters: Record<string, string>; completionToken?: string }>('/api/media/uploads', {
+      method: 'POST', body: JSON.stringify({ contentType: file.type, sizeBytes: file.size }),
     })
     const body = new FormData()
     for (const [name, value] of Object.entries(intent.uploadParameters)) body.append(name, value)
     body.append('file', file)
     const upload = await fetch(intent.uploadUrl, { method: intent.uploadMethod, body })
     if (!upload.ok) throw new ApiError('Không thể tải media lên.', upload.status)
-    await request(`/api/media/${intent.mediaId}/complete`, { method: 'POST' })
+    await request(`/api/media/${intent.mediaId}/complete`, {
+      method: 'POST',
+      headers: intent.completionToken ? { 'X-Media-Upload-Token': intent.completionToken } : undefined,
+    })
     return intent.mediaId
   },
   mediaUrl: (mediaId: string) => request<{ url: string }>(`/api/messages/media/${mediaId}/read-url`).then((result) => result.url),

@@ -12,7 +12,7 @@ V1 chạy một API replica. SignalR và Zola Light presence giữ trạng thái
 
 ## Thành phần và persistence
 
-- `backend/Fookbase.Src/Dockerfile` là multi-stage image, có FFmpeg/ffprobe và chạy user non-root UID 10001.
+- `backend/Fookbase.Src/Dockerfile` là multi-stage image và chạy user non-root UID 10001.
 - Compose giữ named volume cho PostgreSQL (`identity-postgres-data`) và Data Protection (`data-protection-keys`); hai volume này phải sống qua recreation container.
 - API không ghi media vào filesystem container. Browser upload trực tiếp bằng Cloudinary signed form; asset dùng authenticated delivery.
 - `/health/live` chỉ xác nhận process còn sống. `/health/ready` kiểm tra PostgreSQL và Cloudinary, nên chỉ endpoint này dùng để nhận traffic.
@@ -48,7 +48,6 @@ Compose mặc định đặt `ConnectionStrings__OutputCacheRedis` thành `redis
 
 - OutputCache lưu response trong 30 giây cho các action có annotation trong Admin, Groups, Pages, Posts, Reels và Users. Chi tiết bài viết, trang, nhóm và hồ sơ cá nhân chỉ dùng chung response của khách. Khám phá nhóm dùng cùng response cho khách và người dùng đã đăng nhập. Các endpoint Admin vẫn kiểm tra quyền trước khi tra cache.
 - Feed, Posts, Reels và Search dùng chung cache số liệu bài viết theo danh sách ID trong 15 giây. Quyền xem, reaction của người xem, trạng thái lưu bài và URL media có chữ ký được xử lý theo request.
-- Các module này dùng chung cache thông tin hiển thị của tác giả theo ID trong 60 giây. Khi thiếu nhiều tác giả, API lấy các bản ghi còn thiếu bằng một truy vấn PostgreSQL.
 - Sidebar quảng cáo dùng cache cấu hình trong 60 giây, kể cả khi banner tắt hoặc chưa được thiết lập. URL ảnh có chữ ký được tạo theo request.
 - EF Core đổi phiên bản khóa của nhóm dữ liệu liên quan sau khi PostgreSQL commit qua API. Request đang chạy đồng thời chỉ có thể ghi vào khóa cũ. Các entry cũ tự hết hạn. Phiên bản khóa nằm trong tiến trình API theo mô hình một replica của V1.
 
@@ -228,9 +227,11 @@ Cache còn 1,40GB đang được sử dụng. PostgreSQL tự trở lại health
 
 ## Jobs, shutdown và capacity
 
-Video jobs có claim PostgreSQL điều kiện, lease timeout, retry giới hạn và output key deterministic. `Media__MaxConcurrentJobs=1` là default production an toàn; chỉ tăng cùng giới hạn CPU/RAM thực tế và `Media__VideoProcessingBatchSize`. Object deletion chạy durable, retry có delay và chuyển sang `FailedAtUtc` sau giới hạn để dễ chẩn đoán, không busy-loop.
+Cloudinary tạo MP4 và ảnh xem trước ở chế độ nền sau khi upload. Đặt `Cloudinary__VideoWebhookUrl` thành URL HTTPS công khai của API, ví dụ `https://api.example.com/api/media/cloudinary/video`. Nếu Cloudinary ký webhook bằng key khác với key gọi API, cấu hình `Cloudinary__VideoWebhookSecret` bằng secret của key ký webhook. API kiểm tra lại kết quả qua Admin API khi chủ file xem trạng thái, kể cả khi webhook đến trễ hoặc môi trường local chưa có URL công khai.
 
-Compose production đặt grace period API 45 giây để `BackgroundService` nhận SIGTERM/cancellation; job đang `Processing` sẽ được claim lại sau timeout nếu container dừng giữa chừng. API 1 CPU/1 GiB và PostgreSQL 2 CPU/2 GiB là guardrail khởi đầu, không phải sizing guarantee. Theo dõi FFmpeg trước khi tăng concurrency.
+Trước khi chuyển phiên bản, hãy để worker FFmpeg xử lý xong hàng đợi. Migration chuyển các job cũ chưa hoàn tất sang `Failed` để người dùng có thể tải lại video theo luồng Cloudinary. Reel và Story video cần có `PosterUrl` để hiển thị sau khi chuyển phiên bản. Migration bỏ hai cột lưu khóa của MP4 và ảnh xem trước cũ trong `MediaAssets`.
+
+API gọi Cloudinary trực tiếp khi người dùng xóa file và ghi `DeletedAtUtc` sau khi Cloudinary xác nhận. Migration bỏ bảng `ObjectDeletions` yêu cầu worker phiên bản cũ xử lý hết các lượt xóa còn chờ. API 1 CPU/1 GiB và PostgreSQL 2 CPU/2 GiB là mức khởi đầu để theo dõi tải thực tế.
 
 Application logs JSON ra stdout ở Production, không ghi file log trong container. Runtime Docker phải cấu hình log rotation (ví dụ `json-file` với `max-size`/`max-file`) hoặc thu stdout. Log request gồm method/path/status/duration/request ID và UserId khi đã xác thực; không log body, token, password, key, recovery code hay connection string. Client có thể cung cấp `X-Request-Id` từ error ProblemDetails để operator tìm log.
 

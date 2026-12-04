@@ -8,7 +8,7 @@ using Fookbase.Api.Modules.Friends.Services;
 using Fookbase.Api.Modules.Media.Services;
 using Fookbase.Api.Modules.Messages.DTOs.Responses;
 using Fookbase.Api.Modules.Messages.Services;
-using Fookbase.Api.Modules.Profile.Common;
+using Fookbase.Api.Modules.Profile.Repositories;
 using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Posts.Domain.Enums;
 using Fookbase.Api.Modules.Stories.Config;
@@ -21,6 +21,7 @@ namespace Fookbase.Api.Modules.Stories.Services;
 
 public sealed class StoriesService(
     StoriesRepository repository,
+    UserProfileRepository userProfiles,
     StoryViewsRepository storyViewRepository,
     StoryReactionsRepository storyReactionRepository,
     FookbaseUnitOfWork unitOfWork,
@@ -267,15 +268,13 @@ public sealed class StoriesService(
                 continue;
             }
 
-            if (asset.MediaType == MediaType.VIDEO &&
-                (string.IsNullOrWhiteSpace(asset.ProcessedObjectKey) ||
-                 string.IsNullOrWhiteSpace(asset.PosterObjectKey)))
+            if (asset.MediaType == MediaType.VIDEO && string.IsNullOrWhiteSpace(asset.PosterUrl))
             {
                 continue;
             }
 
             var profile = profiles.GetValueOrDefault(story.AuthorUserId) ??
-                new ProfileRow(story.AuthorUserId, "unknown", "Unknown", null);
+                new ProfileRow(story.AuthorUserId, "Người dùng", null);
             var canManage = story.AuthorUserId == viewerUserId;
             responses.Add(StoriesMapper.ToStoryResponse(
                 story,
@@ -301,18 +300,10 @@ public sealed class StoriesService(
         IReadOnlyCollection<Guid> userIds,
         CancellationToken cancellationToken)
     {
-        if (userIds.Count == 0)
-        {
-            return [];
-        }
-
-        return await repository.QueryUserProfiles(userIds)
-            .Select(profile => new ProfileRow(
-                profile.UserId,
-                PublicProfileHandle.From(profile.User.UserName),
-                profile.DisplayName,
-                UserProfileRoutes.AvatarUrl(profile.UserId)))
-            .ToDictionaryAsync(profile => profile.UserId, cancellationToken);
+        var profiles = await userProfiles.LoadAuthorIdentitiesAsync(userIds, cancellationToken);
+        return profiles.Values
+            .ToDictionary(profile => profile.UserId, profile => new ProfileRow(
+                profile.UserId, profile.DisplayName, profile.AvatarUrl));
     }
 
     private async Task<StoryAccessContext> CreateAccessContextAsync(
@@ -420,6 +411,6 @@ public sealed class StoriesService(
         IReadOnlySet<Guid> FriendUserIds,
         IReadOnlySet<Guid> BlockedUserIds);
 
-    internal sealed record ProfileRow(Guid UserId, string Username, string DisplayName, string? AvatarUrl);
+    internal sealed record ProfileRow(Guid UserId, string DisplayName, string? AvatarUrl);
     private sealed record ArchiveCursor(DateTimeOffset CreatedAtUtc, Guid Id);
 }

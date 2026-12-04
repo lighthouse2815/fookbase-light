@@ -122,7 +122,7 @@ public sealed class GoogleAuthenticationService(
             }
 
             await userProfileService.EnsureCreatedAsync(
-                user.Id, username, birthDate, profileGender, cancellationToken: cancellationToken);
+                user.Id, birthDate, profileGender, cancellationToken: cancellationToken);
             await privacySettingsService.EnsureCreatedAsync(user.Id, cancellationToken);
             var addLogin = await userManager.AddLoginAsync(user, new UserLoginInfo(
                 IdentityModuleConstants.ExternalLogin.GoogleScheme,

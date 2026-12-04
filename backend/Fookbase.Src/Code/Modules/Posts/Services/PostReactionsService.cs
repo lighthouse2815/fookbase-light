@@ -5,7 +5,7 @@ using Fookbase.Api.Modules.Posts.Domain.Enums;
 using Fookbase.Api.Modules.Posts.DTOs.Responses;
 using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Posts.Repositories;
-using Fookbase.Api.Modules.Profile.Common;
+using Fookbase.Api.Modules.Profile.Repositories;
 using Fookbase.Api.Shared.Common;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories;
@@ -16,6 +16,7 @@ public sealed class PostReactionsService(
     PostReactionsRepository repository,
     IRepository<CommentReaction> commentReactionRepository,
     PostsRepository postsRepository,
+    UserProfileRepository userProfiles,
     PostCommentsRepository commentsRepository,
     FookbaseUnitOfWork unitOfWork,
     NotificationService notificationService,
@@ -164,17 +165,7 @@ public sealed class PostReactionsService(
             .Select(reaction => new ReactionListRow(reaction.UserId, reaction.Type))
             .ToListAsync(cancellationToken);
         var userIds = reactions.Select(reaction => reaction.UserId).ToArray();
-        var profiles = userIds.Length == 0
-            ? new Dictionary<Guid, UserReactionProfile>()
-            : await postsRepository.QueryAuthorProfiles(userIds)
-                .Select(profile => new UserReactionProfile(
-                    profile.UserId,
-                    profile.DisplayName,
-                    UserProfileRoutes.AvatarUrl(profile.UserId)))
-                .ToDictionaryAsync(profile => profile.UserId, cancellationToken);
-        var usernames = userIds.Length == 0
-            ? new Dictionary<Guid, string>()
-            : await repository.LoadUsernamesAsync(userIds, cancellationToken);
+        var profiles = await userProfiles.LoadAuthorIdentitiesAsync(userIds, cancellationToken);
         var pendingRequestRows = await repository.QueryPendingRequestRows(viewer, userIds)
             .Select(request => new { request.Id, request.SenderUserId, request.ReceiverUserId })
             .ToListAsync(cancellationToken);
@@ -184,7 +175,6 @@ public sealed class PostReactionsService(
         var items = reactions.Select(reaction =>
         {
             var profile = profiles.GetValueOrDefault(reaction.UserId);
-            var username = usernames.GetValueOrDefault(reaction.UserId, reaction.UserId.ToString());
             var relationship = reaction.UserId == viewer.UserId
                 ? ("self", (Guid?)null)
                 : viewer.FriendUserIds.Contains(reaction.UserId)
@@ -194,8 +184,8 @@ public sealed class PostReactionsService(
                         : ("none", (Guid?)null);
             return PostsMapper.ToReactionResponse(
                 reaction,
-                username,
-                profile?.DisplayName ?? (username.Length == 0 ? "Người dùng" : username),
+                string.Empty,
+                profile?.DisplayName ?? "Người dùng",
                 profile?.AvatarUrl,
                 relationship.Item1,
                 relationship.Item2);
@@ -328,5 +318,4 @@ public sealed class PostReactionsService(
 
     internal sealed record ReactionListRow(Guid UserId, ReactionType Type);
 
-    private sealed record UserReactionProfile(Guid UserId, string DisplayName, string? AvatarUrl);
 }
