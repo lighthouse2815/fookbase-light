@@ -1,8 +1,13 @@
+using System.ComponentModel.DataAnnotations;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using Fookbase.Api.Modules.Friends.DTOs.Responses;
+using Fookbase.Api.Modules.Friends.Mappers;
+using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Notifications.DTOs.Requests;
 using Fookbase.Api.Modules.Notifications.DTOs.Responses;
 using Fookbase.Api.Modules.Notifications.Services;
+using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -50,7 +55,7 @@ public sealed class NotificationsController(
 
         return await notificationService.MarkReadAsync(userId, notificationId, cancellationToken)
             ? NoContent()
-            : NotFound(new { code = "notification_not_found" });
+            : NotFound(new { code = ErrorCode.NOTIFICATION_NOT_FOUND.Code });
     }
 
     [HttpPost("read-all")]
@@ -63,6 +68,37 @@ public sealed class NotificationsController(
 
         await notificationService.MarkAllReadAsync(userId, cancellationToken);
         return NoContent();
+    }
+
+    [HttpGet("/api/friends/notifications/unread")]
+    public async Task<IResult> GetUnreadNotificationsAsync(
+        CancellationToken cancellationToken,
+        [Range(0, int.MaxValue, ErrorMessage = "Vị trí bắt đầu phải không âm.")]
+        int offset = 0,
+        [Range(1, 100, ErrorMessage = "Số kết quả phải từ {1} đến {2}.")]
+        int limit = 20)
+    {
+        var (items, total) = await notificationService.GetUnreadFriendRequestNotificationsAsync(
+            User.GetUserId(), offset, limit, cancellationToken);
+        return Results.Ok(new PagedResponse<FriendNotificationResponse>(
+            items.Select(FriendNotificationMapper.ToNotificationResponse).ToList(),
+            offset,
+            limit,
+            total));
+    }
+
+    [HttpPost("/api/friends/notifications/{notificationId:guid}/read")]
+    public async Task<IResult> MarkNotificationReadAsync(
+        Guid notificationId,
+        CancellationToken cancellationToken)
+    {
+        if (!await notificationService.MarkFriendRequestNotificationReadAsync(
+                User.GetUserId(), notificationId, cancellationToken))
+        {
+            throw new BusinessException(ErrorCode.NOTIFICATION_NOT_FOUND);
+        }
+
+        return Results.NoContent();
     }
 
     [HttpPost("push-tokens/zola")]

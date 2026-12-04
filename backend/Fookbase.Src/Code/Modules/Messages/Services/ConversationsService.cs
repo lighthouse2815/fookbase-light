@@ -19,7 +19,7 @@ public sealed class ConversationsService(
     FookbaseUnitOfWork unitOfWork,
     TimeProvider timeProvider,
     IHubContext<MessagesHub> hubContext,
-    RelationshipQueryService relationshipQueries,
+    UserBlockService userBlockService,
     MediaService mediaService)
 {
     public const int MaximumGroupSize = 50;
@@ -75,17 +75,12 @@ public sealed class ConversationsService(
         }
 
         var now = timeProvider.GetUtcNow();
-        Conversation conversation;
-        await using (var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken))
-        {
-            conversation = new Conversation(Guid.NewGuid(), request.Title, now);
-            conversation.UpdateGroup(request.Title, request.PhotoMediaId);
-            repository.AddConversation(conversation);
-            repository.AddConversationParticipant(new ConversationParticipant(conversation.Id, actorUserId, ConversationParticipantRole.OWNER, now));
-            repository.AddConversationParticipants(participantIds.Select(id => new ConversationParticipant(conversation.Id, id, ConversationParticipantRole.MEMBER, now)));
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-        }
+        var conversation = new Conversation(Guid.NewGuid(), request.Title, now);
+        conversation.UpdateGroup(request.Title, request.PhotoMediaId);
+        repository.AddConversation(conversation);
+        repository.AddConversationParticipant(new ConversationParticipant(conversation.Id, actorUserId, ConversationParticipantRole.OWNER, now));
+        repository.AddConversationParticipants(participantIds.Select(id => new ConversationParticipant(conversation.Id, id, ConversationParticipantRole.MEMBER, now)));
+        await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var response = await BuildConversationResponseAsync(conversation, actorUserId, cancellationToken);
         await hubContext.Clients.Users(participantIds.Append(actorUserId).Select(id => id.ToString())).SendAsync("ConversationCreated", response, cancellationToken);
@@ -96,7 +91,7 @@ public sealed class ConversationsService(
     {
         var cursor = string.IsNullOrWhiteSpace(before) ? null : MessageCursorCodec.Decode<ConversationCursor>(before);
 
-        var snapshot = await relationshipQueries.GetAccessSnapshotAsync(actorUserId, cancellationToken);
+        var snapshot = await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken);
         var permittedDirectUsers = snapshot.FriendUserIds.Except(snapshot.BlockedUserIds).ToArray();
         var candidates = await repository.LoadConversationsForUserAsync(
             actorUserId, permittedDirectUsers, includeArchived, cursor, limit, cancellationToken);
@@ -255,7 +250,7 @@ public sealed class ConversationsService(
     internal async Task<ApplicationError?> ValidateMessageVisibilityAsync(Guid actorUserId, Message message, CancellationToken cancellationToken)
     {
         if (message.SenderUserId == actorUserId) return null;
-        var blockedUserIds = (await relationshipQueries.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
+        var blockedUserIds = (await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
         return blockedUserIds.Contains(message.SenderUserId)
             ? new ApplicationError("message_access_denied", "You do not have access to this message.", ApplicationErrorType.FORBIDDEN)
             : null;
@@ -266,7 +261,7 @@ public sealed class ConversationsService(
         var recipients = await repository.LoadRecipientsAsync(conversation, senderUserId, cancellationToken);
         // Group membership survives blocks, while Direct conversations may remain in storage after a block.
         // In both cases a block filters realtime delivery for that pair.
-        var blocked = (await relationshipQueries.GetAccessSnapshotAsync(senderUserId, cancellationToken)).BlockedUserIds;
+        var blocked = (await userBlockService.GetAccessSnapshotAsync(senderUserId, cancellationToken)).BlockedUserIds;
         return recipients.Where(userId => !blocked.Contains(userId)).ToArray();
     }
 
@@ -277,7 +272,7 @@ public sealed class ConversationsService(
         var visibleRecipients = new List<Guid>(recipients.Length);
         foreach (var recipient in recipients)
         {
-            var blockedUserIds = (await relationshipQueries.GetAccessSnapshotAsync(recipient, cancellationToken)).BlockedUserIds;
+            var blockedUserIds = (await userBlockService.GetAccessSnapshotAsync(recipient, cancellationToken)).BlockedUserIds;
             if (!blockedUserIds.Contains(messageSenderUserId)) visibleRecipients.Add(recipient);
         }
         return visibleRecipients.ToArray();
@@ -293,7 +288,7 @@ public sealed class ConversationsService(
     {
         var actor = await repository.LoadActorAsync(conversation, actorUserId, cancellationToken);
         var participants = await repository.LoadParticipantsAsync(conversation, cancellationToken);
-        var blocked = (await relationshipQueries.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
+        var blocked = (await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
         var latest = (await LoadLatestMessagesAsync([conversation.Id], blocked, cancellationToken)).GetValueOrDefault(conversation.Id);
         var unread = (await GetUnreadCountsAsync(actorUserId, [conversation.Id], blocked, cancellationToken)).GetValueOrDefault(conversation.Id);
         return MessagesMapper.ToConversationResponse(conversation, actorUserId, actor, latest, unread, participants);
@@ -327,7 +322,7 @@ public sealed class ConversationsService(
 
     private async Task<ApplicationError?> ValidateDirectRelationshipAsync(Guid actorUserId, Guid otherUserId, CancellationToken cancellationToken)
     {
-        var snapshot = await relationshipQueries.GetAccessSnapshotAsync(actorUserId, cancellationToken);
+        var snapshot = await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken);
         if (snapshot.BlockedUserIds.Contains(otherUserId)) return new ApplicationError("messaging_blocked", "Messaging is unavailable because one of you has blocked the other.", ApplicationErrorType.FORBIDDEN);
         return snapshot.FriendUserIds.Contains(otherUserId) ? null : new ApplicationError("messaging_requires_friendship", "You can only message friends.", ApplicationErrorType.FORBIDDEN);
     }

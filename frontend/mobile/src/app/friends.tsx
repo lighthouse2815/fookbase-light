@@ -18,7 +18,7 @@ const tabs = [
 
 type DirectoryTab = (typeof tabs)[number]['id'];
 type DirectoryPerson = { userId: string; displayName: string; avatarUrl: string | null };
-type DirectoryPage = { people: DirectoryPerson[]; next: number | string | undefined };
+type DirectoryPage = { people: DirectoryPerson[]; next: number | undefined };
 const pageSize = 20;
 
 function nextOffset(offset: number, length: number, total: number) {
@@ -28,12 +28,10 @@ function nextOffset(offset: number, length: number, total: number) {
 async function loadPage(
   userId: string,
   tab: DirectoryTab,
-  pageParam: DirectoryPage['next'],
+  offset: number,
   search: string,
   signal: AbortSignal,
 ): Promise<DirectoryPage> {
-  const offset = typeof pageParam === 'number' ? pageParam : 0;
-  const cursor = typeof pageParam === 'string' ? pageParam : undefined;
   if (tab === 'friends') {
     const page = await usersApi.getFriends(userId, offset, pageSize, { signal }, search);
     return {
@@ -47,8 +45,8 @@ async function loadPage(
   }
 
   const getFollowPage = tab === 'followers' ? usersApi.getFollowers : usersApi.getFollowing;
-  const page = await getFollowPage(userId, cursor, pageSize, { signal }, search);
-  return { people: page.items, next: page.nextCursor ?? undefined };
+  const page = await getFollowPage(userId, offset, pageSize, { signal }, search);
+  return { people: page.items, next: nextOffset(page.offset, page.items.length, page.total) };
 }
 
 export default function Friends() {
@@ -82,7 +80,7 @@ function RelationshipDirectory({ tab, ownerUserId, viewerUserId }: { tab: Direct
 
   const query = useInfiniteQuery({
     queryKey: ['relationship-directory', viewerUserId, ownerUserId, tab, search],
-    initialPageParam: undefined as DirectoryPage['next'],
+    initialPageParam: 0,
     queryFn: ({ pageParam, signal }) => loadPage(ownerUserId, tab, pageParam, search, signal),
     getNextPageParam: page => page.next,
     enabled: !ownMutualTab && !searchPending,
@@ -142,7 +140,7 @@ type RequestTab = (typeof requestTabs)[number]['id'];
 interface FriendManagementItem {
   userId: string;
   requestId?: string;
-  profile?: Friend['profile'];
+  profile: Friend['profile'];
 }
 
 function FriendRequestManagement({ viewerUserId }: { viewerUserId: string }) {
@@ -181,7 +179,7 @@ function FriendRequestManagement({ viewerUserId }: { viewerUserId: string }) {
     </View>
     {query.isPending && <Loading />}
     {query.data?.pages.flatMap(page => page.items).map(({ userId, requestId, profile }) => (
-      <UserCard key={userId} userId={userId} profile={profile}>
+      <UserCard key={userId} userId={userId} profile={profile ?? null}>
         {mode === 'incoming' && requestId && <Button compact title="Chấp nhận" disabled={action.isPending} onPress={() => action.mutate(() => friendsApi.acceptRequest(requestId))} />}
         {mode === 'blocked'
           ? <Button compact secondary title="Bỏ chặn" disabled={action.isPending} onPress={() => action.mutate(() => friendsApi.unblock(userId))} />

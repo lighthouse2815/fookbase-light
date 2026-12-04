@@ -91,7 +91,7 @@ export default function ExplorePage() {
 
     void Promise.all([
       friendsApi.getIncomingRequests(0, 20),
-      friendsApi.getSuggestions(undefined, 36),
+      friendsApi.getSuggestions(0, 36),
       friendsApi.getFriends(0, 60),
     ])
       .then(([incoming, suggested, friendPage]) => {

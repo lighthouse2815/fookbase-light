@@ -33,10 +33,8 @@ public sealed class GroupMembershipService(
             return ApplicationResult<GroupJoinRequestResponse?>.Failure(GroupErrors.NotFound);
         }
 
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         if (await repository.HasMembershipAsync(groupId, actorUserId, cancellationToken))
         {
-            await transaction.RollbackAsync(cancellationToken);
             return Failure<GroupJoinRequestResponse?>(
                 "already_group_member",
                 "The user is already a group member.",
@@ -51,13 +49,11 @@ public sealed class GroupMembershipService(
                 GroupMemberRole.MEMBER,
                 timeProvider.GetUtcNow()));
             await unitOfWork.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
             return ApplicationResult<GroupJoinRequestResponse?>.Success(null);
         }
 
         if (await repository.HasPendingJoinRequestAsync(groupId, actorUserId, cancellationToken))
         {
-            await transaction.RollbackAsync(cancellationToken);
             return Failure<GroupJoinRequestResponse?>(
                 "pending_group_join_request",
                 "A pending join request already exists.",
@@ -71,7 +67,6 @@ public sealed class GroupMembershipService(
             timeProvider.GetUtcNow());
         repository.AddGroupJoinRequest(joinRequest);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
         return ApplicationResult<GroupJoinRequestResponse?>.Success(GroupsMapper.ToJoinRequestResponse(joinRequest));
     }
 
@@ -172,12 +167,10 @@ public sealed class GroupMembershipService(
                 ApplicationErrorType.CONFLICT);
         }
 
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         if (targetRole == GroupMemberRole.OWNER)
         {
             if (targetUserId == actorUserId)
             {
-                await transaction.RollbackAsync(cancellationToken);
                 return ApplicationResult<GroupMemberResponse>.Success(GroupsMapper.ToMemberResponse(target));
             }
 
@@ -191,7 +184,6 @@ public sealed class GroupMembershipService(
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
         return ApplicationResult<GroupMemberResponse>.Success(GroupsMapper.ToMemberResponse(target));
     }
 
@@ -288,7 +280,6 @@ public sealed class GroupMembershipService(
                 ApplicationErrorType.CONFLICT);
         }
 
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         var now = timeProvider.GetUtcNow();
         request.Approve(actorUserId, now);
         repository.AddGroupMember(new GroupMember(
@@ -304,7 +295,6 @@ public sealed class GroupMembershipService(
             request.Id,
             cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
         if (notification is not null)
         {
             await notificationService.PublishAsync(notification, cancellationToken);

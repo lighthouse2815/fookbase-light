@@ -26,7 +26,7 @@ namespace Fookbase.Api.Modules.Feed.Services;
 public sealed class FeedService(
     FeedRepository repository,
     ReelsRepository reelsRepository,
-    RelationshipQueryService relationshipQueries,
+    UserBlockService userBlockService,
     GroupPostAccessService groupPostAccessService,
     PagePostAccessService pagePostAccessService,
     PostAccessService postAccess,
@@ -67,7 +67,7 @@ public sealed class FeedService(
             following ? "following" : "home", rankingVersion);
         var session = DecodeCursor(cursorValue, protector);
         // Eligibility is rebuilt for EVERY request, including requests carrying an old cursor.
-        var relationships = await relationshipQueries.GetAccessSnapshotAsync(viewerUserId, cancellationToken);
+        var relationships = await userBlockService.GetAccessSnapshotAsync(viewerUserId, cancellationToken);
         var viewer = new PostViewerContext(viewerUserId, relationships.FriendUserIds, relationships.BlockedUserIds);
         var posts = repository.QueryPostsAt(session.AsOfUtc);
         var reelsWithReadyVideo = reelsRepository.QueryPostsWithReadyVideo();

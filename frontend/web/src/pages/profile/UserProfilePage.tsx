@@ -3,7 +3,6 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { ApiError } from '../../api/client'
 import { friendsApi } from '../../api/friends'
-import type { RelationshipStatus } from '../../api/friends'
 import { postsApi } from '../../api/posts'
 import type { Post } from '../../api/posts'
 import { resolveProfileImageUrl, usersApi } from '../../api/users'
@@ -21,8 +20,6 @@ export default function UserProfilePage() {
   const queryClient = useQueryClient()
   const { t } = usePreferences()
   const [profile, setProfile] = useState<UserProfile | null>(null)
-  const [relationship, setRelationship] = useState<RelationshipStatus | null>(null)
-  const [isBlockedByMe, setIsBlockedByMe] = useState(false)
   const [mutualFriendCount, setMutualFriendCount] = useState(0)
   const [visibleFriendCount, setVisibleFriendCount] = useState<number | null>(null)
   const [posts, setPosts] = useState<Post[]>([])
@@ -47,26 +44,22 @@ export default function UserProfilePage() {
     setIsLoading(true)
     setError(null)
 
-    const [profileResult, statusResult, mutualFriendsResult, postsResult, blockedUsersResult, friendCountResult] = await Promise.allSettled([
+    const [profileResult, mutualFriendsResult, postsResult, friendCountResult] = await Promise.allSettled([
       usersApi.getById(userId),
-      friendsApi.getStatus(userId),
       friendsApi.getMutualFriends(userId, 0, 1),
       postsApi.getByUser(userId),
-      friendsApi.getBlockedUsers(),
       friendsApi.getVisibleFriendCount(userId),
     ])
     if (requestGeneration !== profileRequestGenerationRef.current) return
 
     if (profileResult.status === 'rejected') {
       setProfile(null)
-      setRelationship(statusResult.status === 'fulfilled' ? statusResult.value : null)
       setMutualFriendCount(0)
       setVisibleFriendCount(null)
       setPosts([])
       setPostsTotal(0)
       setPostsOffset(0)
       setPostsPageError(null)
-      setIsBlockedByMe(blockedUsersResult.status === 'fulfilled' && blockedUsersResult.value.items.some((blockedUser) => blockedUser.userId === userId))
       setError(profileResult.reason instanceof ApiError ? profileResult.reason.message : t('unableLoadProfile'))
       setIsLoading(false)
       return
@@ -74,7 +67,6 @@ export default function UserProfilePage() {
 
     setProfile(profileResult.value)
     setVisibleFriendCount(friendCountResult.status === 'fulfilled' ? friendCountResult.value : null)
-    if (statusResult.status === 'fulfilled') setRelationship(statusResult.value)
     setMutualFriendCount(mutualFriendsResult.status === 'fulfilled' ? mutualFriendsResult.value.count : 0)
     if (postsResult.status === 'fulfilled') {
       setPosts(postsResult.value.items)
@@ -82,13 +74,8 @@ export default function UserProfilePage() {
       setPostsOffset(postsResult.value.offset + postsResult.value.items.length)
       setPostsPageError(null)
     }
-    if (blockedUsersResult.status === 'fulfilled') {
-      setIsBlockedByMe(blockedUsersResult.value.items.some((blockedUser) => blockedUser.userId === userId))
-    }
-
-    const failedResult = [statusResult, postsResult, blockedUsersResult].find((result) => result.status === 'rejected')
-    if (failedResult?.status === 'rejected') {
-      setError(failedResult.reason instanceof ApiError ? failedResult.reason.message : t('unableLoadProfile'))
+    if (postsResult.status === 'rejected') {
+      setError(postsResult.reason instanceof ApiError ? postsResult.reason.message : t('unableLoadProfile'))
     }
     setIsLoading(false)
   }, [t, userId])
@@ -96,9 +83,8 @@ export default function UserProfilePage() {
   const refreshProfileRelationshipState = useCallback(async () => {
     if (!userId) return
     const requestGeneration = ++profileRequestGenerationRef.current
-    const [profileResult, statusResult, mutualFriendsResult, friendCountResult] = await Promise.allSettled([
+    const [profileResult, mutualFriendsResult, friendCountResult] = await Promise.allSettled([
       usersApi.getById(userId),
-      friendsApi.getStatus(userId),
       friendsApi.getMutualFriends(userId, 0, 1),
       friendsApi.getVisibleFriendCount(userId),
     ])
@@ -107,14 +93,14 @@ export default function UserProfilePage() {
     setVisibleFriendCount(friendCountResult.status === 'fulfilled' ? friendCountResult.value : null)
     if (profileResult.status === 'fulfilled') {
       setProfile(profileResult.value)
-    } else if (profileResult.reason instanceof ApiError && profileResult.reason.status === 404) {
+    } else if (profileResult.reason instanceof ApiError && [403, 404].includes(profileResult.reason.status)) {
       setProfile(null)
+      setError(profileResult.reason.message)
       setPosts([])
       setPostsTotal(0)
       setPostsOffset(0)
       setPostsPageError(null)
     }
-    if (statusResult.status === 'fulfilled') setRelationship(statusResult.value)
     setMutualFriendCount(mutualFriendsResult.status === 'fulfilled' ? mutualFriendsResult.value.count : 0)
   }, [userId])
 
@@ -184,8 +170,7 @@ export default function UserProfilePage() {
       queryClient.removeQueries({ queryKey: ['relationship-directory'] })
       ++profileRequestGenerationRef.current
       setProfile(null)
-      setRelationship({ userId, status: 'blocked', requestId: null })
-      setIsBlockedByMe(true)
+      setError(t('relationshipUnavailable'))
       setMutualFriendCount(0)
       setVisibleFriendCount(null)
       setPosts([])
@@ -217,27 +202,26 @@ export default function UserProfilePage() {
   }
 
   const renderRelationshipAction = () => {
-    if (!relationship) return null
+    if (!profile || profile.userId !== userId || !profile.friendshipState) return null
 
+    const { friendshipState, requestId } = profile
     const actionClass = 'px-4 py-2 rounded-lg font-semibold text-sm border-none cursor-pointer disabled:opacity-60'
-    switch (relationship.status) {
+    switch (friendshipState) {
       case 'none':
         return <button type="button" onClick={() => void updateRelationship(() => friendsApi.sendRequest(userId))} disabled={isUpdating} className={`${actionClass} bg-primary hover:bg-primary-dark text-white`}>{t('addFriend')}</button>
       case 'request_sent':
-        return <button type="button" onClick={() => void updateRelationship(() => friendsApi.cancelRequest(relationship.requestId!))} disabled={isUpdating} className={`${actionClass} bg-surface-2 hover:bg-surface-hover text-text border border-border`}>{t('cancelRequest')}</button>
+        if (!requestId) return null
+        return <button type="button" onClick={() => void updateRelationship(() => friendsApi.cancelRequest(requestId))} disabled={isUpdating} className={`${actionClass} bg-surface-2 hover:bg-surface-hover text-text border border-border`}>{t('cancelRequest')}</button>
       case 'request_received':
+        if (!requestId) return null
         return (
           <div className="flex gap-2">
-            <button type="button" onClick={() => void updateRelationship(() => friendsApi.acceptRequest(relationship.requestId!), true)} disabled={isUpdating} className={`${actionClass} bg-primary hover:bg-primary-dark text-white`}>{t('accept')}</button>
-            <button type="button" onClick={() => void updateRelationship(() => friendsApi.declineRequest(relationship.requestId!))} disabled={isUpdating} className={`${actionClass} bg-surface-2 hover:bg-surface-hover text-text border border-border`}>{t('decline')}</button>
+            <button type="button" onClick={() => void updateRelationship(() => friendsApi.acceptRequest(requestId), true)} disabled={isUpdating} className={`${actionClass} bg-primary hover:bg-primary-dark text-white`}>{t('accept')}</button>
+            <button type="button" onClick={() => void updateRelationship(() => friendsApi.declineRequest(requestId))} disabled={isUpdating} className={`${actionClass} bg-surface-2 hover:bg-surface-hover text-text border border-border`}>{t('decline')}</button>
           </div>
         )
       case 'friends':
         return <button type="button" onClick={() => void updateRelationship(() => friendsApi.unfriend(userId), true)} disabled={isUpdating} className={`${actionClass} bg-surface-2 hover:bg-surface-hover text-text border border-border`}>{t('unfriend')}</button>
-      case 'blocked':
-        return isBlockedByMe
-          ? <button type="button" onClick={() => void updateRelationship(() => friendsApi.unblock(userId), true)} disabled={isUpdating} className={`${actionClass} bg-surface-2 hover:bg-surface-hover text-text border border-border`}>{t('unblock')}</button>
-          : <span className="text-sm text-text-muted">{t('relationshipUnavailable')}</span>
       default:
         return <span className="text-sm text-text-muted">{t('relationshipUnavailable')}</span>
     }
@@ -247,12 +231,6 @@ export default function UserProfilePage() {
     <div className="min-h-screen bg-bg" style={{ animation: 'fade-in 0.25s ease both' }}>
       {isLoading && <p className="mx-auto max-w-[1120px] px-4 py-6 text-sm text-text-muted sm:px-8">{t('loadingProfile')}</p>}
       {error && <p className="mx-auto mt-4 max-w-[1120px] rounded-lg border border-[#e41e3f]/40 bg-[#e41e3f]/10 px-3 py-2 text-sm text-[#ff8a9b] sm:px-8">{error}</p>}
-      {!profile && !isLoading && relationship?.status === 'blocked' && isBlockedByMe && (
-        <div className="mx-auto mt-6 flex max-w-3xl items-center justify-between gap-3 rounded-xl border border-border bg-surface p-4">
-          <p className="text-sm text-text-muted">{t('relationshipUnavailable')}</p>
-          <button type="button" onClick={() => void updateRelationship(() => friendsApi.unblock(userId), true)} disabled={isUpdating} className="rounded-lg border border-border bg-surface-2 px-4 py-2 text-sm font-semibold text-text disabled:opacity-60">{t('unblock')}</button>
-        </div>
-      )}
       {profile && (
         <>
           <section className="border-b border-border bg-surface shadow-sm">
@@ -283,12 +261,12 @@ export default function UserProfilePage() {
                     </div>
                     <div className="flex flex-wrap items-center justify-center gap-2.5 md:justify-start">
                       {renderRelationshipAction()}
-                      {relationship?.status !== 'blocked' && profile.isFollowing !== null && (
+                      {profile.isFollowing !== null && (
                         <button type="button" onClick={() => void updateFollow()} disabled={isUpdating} className="rounded-lg border border-border bg-surface-2 px-4 py-2 text-sm font-semibold text-text transition-colors hover:bg-surface-hover disabled:opacity-60">
                           {profile.isFollowing ? t('following') : t('follow')}
                         </button>
                       )}
-                      {relationship?.status !== 'blocked' && <button type="button" onClick={() => void blockProfile()} disabled={isUpdating} className="rounded-lg border border-border bg-surface-2 px-4 py-2 text-sm font-semibold text-text transition-colors hover:bg-surface-hover disabled:opacity-60">{t('block')}</button>}
+                      <button type="button" onClick={() => void blockProfile()} disabled={isUpdating} className="rounded-lg border border-border bg-surface-2 px-4 py-2 text-sm font-semibold text-text transition-colors hover:bg-surface-hover disabled:opacity-60">{t('block')}</button>
                       <ReportButton targetType="user" targetId={userId} />
                     </div>
                   </div>

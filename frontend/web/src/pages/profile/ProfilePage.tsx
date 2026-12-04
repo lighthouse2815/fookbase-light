@@ -74,7 +74,6 @@ export default function ProfilePage() {
   const [outgoingRequests, setOutgoingRequests] = useState<FriendRequest[]>([])
   const [blockedUsers, setBlockedUsers] = useState<BlockedUser[]>([])
   const [friendSuggestions, setFriendSuggestions] = useState<FriendSuggestion[]>([])
-  const [blockedProfiles, setBlockedProfiles] = useState<Record<string, UserProfile>>({})
   const [isRelationshipsLoading, setIsRelationshipsLoading] = useState(true)
   const [isSuggestionsLoading, setIsSuggestionsLoading] = useState(false)
   const [relationshipError, setRelationshipError] = useState<string | null>(null)
@@ -194,23 +193,10 @@ export default function ProfilePage() {
         friendsApi.getOutgoingRequests(),
         friendsApi.getBlockedUsers(),
       ])
-      const profileIds = [...new Set(blockedPage.items.map((blockedUser) => blockedUser.userId))]
-      const profileResults = await Promise.allSettled(
-        profileIds.map((userId) => usersApi.getById(userId)),
-      )
-      const profiles: Record<string, UserProfile> = {}
-
-      profileResults.forEach((result, index) => {
-        if (result.status === 'fulfilled') {
-          profiles[profileIds[index]] = result.value
-        }
-      })
-
       setFriends(friendsPage)
       setIncomingRequests(incomingPage.items)
       setOutgoingRequests(outgoingPage.items)
       setBlockedUsers(blockedPage.items)
-      setBlockedProfiles(profiles)
     } catch (error) {
       setRelationshipError(
         error instanceof ApiError ? error.message : t('unableLoadFriends'),
@@ -238,7 +224,7 @@ export default function ProfilePage() {
     }
 
     try {
-      const page = await friendsApi.getSuggestions(undefined, 12, { signal: controller.signal })
+      const page = await friendsApi.getSuggestions(0, 12, { signal: controller.signal })
       if (isMountedRef.current && requestGeneration === suggestionRequestGenerationRef.current) {
         setFriendSuggestions(page.items)
       }
@@ -826,7 +812,7 @@ export default function ProfilePage() {
                         <Link to={`/profile/${suggestionProfile.userId}`} className="block truncate text-sm font-semibold text-text no-underline hover:underline">{suggestionProfile.displayName}</Link>
                         <p className="mt-1 text-xs text-text-muted">{suggestion.mutualFriendCount} {t('mutualFriends')}</p>
                         <div className="mt-2 flex flex-wrap gap-2">
-                          {suggestion.relationshipStatus === 'none' && <button type="button" onClick={() => void addSuggestedFriend(suggestion)} disabled={actionId !== null} className="rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-60">{isAdding ? t('sending') : t('addFriend')}</button>}
+                          <button type="button" onClick={() => void addSuggestedFriend(suggestion)} disabled={actionId !== null} className="rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-60">{isAdding ? t('sending') : t('addFriend')}</button>
                           <button type="button" onClick={() => void toggleSuggestedFollow(suggestion)} disabled={actionId !== null} className="rounded-md border border-border bg-surface px-2.5 py-1 text-xs font-semibold text-text disabled:opacity-60">{isFollowing ? t('updating') : suggestion.isFollowing ? t('following') : t('follow')}</button>
                           <button type="button" onClick={() => removeSuggestedFriend(suggestionProfile.userId)} disabled={actionId !== null} className="rounded-md border border-border bg-transparent px-2.5 py-1 text-xs font-semibold text-text-muted disabled:opacity-60">{t('remove')}</button>
                         </div>
@@ -908,13 +894,12 @@ export default function ProfilePage() {
                 <h3 className="font-heading font-bold text-lg text-text">{t('blockedUsers')}</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {blockedUsers.map((blockedUser) => {
-                    const profile = blockedProfiles[blockedUser.userId]
                     const isPending = actionId === blockedUser.userId
 
                     return (
                       <div key={blockedUser.userId} className="flex items-center justify-between gap-3 rounded-lg bg-surface-2/60 border border-border p-3">
                         <div className="min-w-0">
-                          <Link to={`/profile/${blockedUser.userId}`} className="block font-semibold text-sm text-text truncate hover:underline no-underline">{getProfileName(profile, blockedUser.userId)}</Link>
+                          <Link to={`/profile/${blockedUser.userId}`} className="block font-semibold text-sm text-text truncate hover:underline no-underline">{getProfileName(blockedUser.profile, blockedUser.userId)}</Link>
                         </div>
                         <button type="button" onClick={() => void runRelationshipAction(blockedUser.userId, () => friendsApi.unblock(blockedUser.userId))} disabled={isPending} className="px-3 py-1.5 rounded-lg bg-surface border border-border text-text text-xs cursor-pointer disabled:opacity-60">{t('unblock')}</button>
                       </div>

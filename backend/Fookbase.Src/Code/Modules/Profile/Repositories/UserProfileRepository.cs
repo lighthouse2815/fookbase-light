@@ -20,7 +20,8 @@ public sealed class UserProfileRepository(
     internal async Task<Dictionary<Guid, AuthorDisplayIdentity>> LoadAuthorIdentitiesAsync(
         IEnumerable<Guid> userIds,
         CancellationToken cancellationToken,
-        Guid? viewerUserId = null)
+        Guid? viewerUserId = null,
+        bool includeUsersBlockedByViewer = false)
     {
         var ids = userIds.Distinct().ToArray();
         if (ids.Length == 0)
@@ -29,7 +30,7 @@ public sealed class UserProfileRepository(
         }
 
         var profiles = viewerUserId is Guid viewerId
-            ? QueryVisibleProfiles(viewerId)
+            ? QueryVisibleProfiles(viewerId, includeUsersBlockedByViewer)
             : dbContext.UserProfiles.AsNoTracking();
 
         return await profiles.Where(profile => ids.Contains(profile.UserId))
@@ -51,15 +52,16 @@ public sealed class UserProfileRepository(
     internal IQueryable<Guid> QueryVisibleUserIdsByDisplayName(Guid viewerUserId, string search)
     {
         var normalized = search.Trim().ToLowerInvariant();
+        
         return QueryVisibleProfiles(viewerUserId)
             .Where(profile => profile.DisplayName.ToLower().Contains(normalized))
             .Select(profile => profile.UserId);
     }
 
-    private IQueryable<UserProfile> QueryVisibleProfiles(Guid viewerUserId) =>
+    private IQueryable<UserProfile> QueryVisibleProfiles(Guid viewerUserId, bool includeUsersBlockedByViewer = false) =>
         dbContext.UserProfiles.AsNoTracking().Where(profile =>
             profile.User.IsActive && !dbContext.BlockedUsers.Any(block =>
-                (block.BlockerUserId == viewerUserId && block.BlockedUserId == profile.UserId) ||
+                (!includeUsersBlockedByViewer && block.BlockerUserId == viewerUserId && block.BlockedUserId == profile.UserId) ||
                 (block.BlockerUserId == profile.UserId && block.BlockedUserId == viewerUserId)));
 
     internal async Task<UserProfileProjection?> GetProfileAsync(
@@ -89,11 +91,11 @@ public sealed class UserProfileRepository(
         var visibleFollowers = followers.Where(follow => visibleActiveUserIds.Contains(follow.FollowerUserId));
         var visibleFollowing = following.Where(follow => visibleActiveUserIds.Contains(follow.FollowingUserId));
 
-        var pendingRequestStates = dbContext.FriendRequests.AsNoTracking()
+        var pendingRequests = dbContext.FriendRequests.AsNoTracking()
             .Where(request => request.Status == FriendRequestStatus.PENDING &&
                 ((request.SenderUserId == viewerUserId && request.ReceiverUserId == userId) ||
                  (request.SenderUserId == userId && request.ReceiverUserId == viewerUserId)))
-            .Select(request => request.SenderUserId == viewerUserId ? "request_sent" : "request_received");
+            .OrderBy(request => request.Id);
 
         var friendships = dbContext.Friendships.AsNoTracking()
             .Where(friendship =>
@@ -103,6 +105,7 @@ public sealed class UserProfileRepository(
         var query =
             from row in profiles
             where row.Profile.UserId == userId
+            from pendingRequest in pendingRequests.Take(1).DefaultIfEmpty()
             let profile = row.Profile
             let isActive = profile.User.IsActive
             let canView = isActive && !row.IsBlocked
@@ -129,7 +132,8 @@ public sealed class UserProfileRepository(
             let friendshipState = !canViewRelationships ? null :
                 isOwner ? "self" :
                 isFriend ? "friends" :
-                pendingRequestStates.FirstOrDefault() ?? "none"
+                pendingRequest == null ? "none" :
+                pendingRequest.SenderUserId == viewerUserId ? "request_sent" : "request_received"
             select new UserProfileProjection
             {
                 UserId = profile.UserId,
@@ -150,7 +154,10 @@ public sealed class UserProfileRepository(
                 FollowingCount = followingCount,
                 IsFollowing = isFollowing,
                 IsFollowedBy = isFollowedBy,
-                FriendshipState = friendshipState
+                FriendshipState = friendshipState,
+                RequestId = canViewRelationships && !isOwner && !isFriend && pendingRequest != null
+                    ? pendingRequest.Id
+                    : null
             };
 
         return await query.SingleOrDefaultAsync(cancellationToken);

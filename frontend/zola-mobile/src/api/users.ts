@@ -35,17 +35,17 @@ export interface BirthdayFriend {
   birthday: Birthday
 }
 
-export interface CursorPageResponse<T> {
+export interface PagedResponse<T> {
   items: T[]
-  nextCursor: string | null
+  offset: number
+  limit: number
   total: number
 }
 
 export interface UserFollow {
   userId: string
-  username: string
   displayName: string
-  avatarUrl: string | null
+  avatarUrl: string
   followedAtUtc: string
 }
 
@@ -61,15 +61,13 @@ export const usersApi = {
     apiRequest<void>(`/api/users/${userId}/follow`, { method: 'POST' }),
   unfollow: (userId: string) =>
     apiRequest<void>(`/api/users/${userId}/follow`, { method: 'DELETE' }),
-  getFollowers: (userId: string, cursor?: string, limit = 20) => {
-    const query = new URLSearchParams({ limit: String(limit) })
-    if (cursor) query.set('cursor', cursor)
-    return apiRequest<CursorPageResponse<UserFollow>>(`/api/users/${userId}/followers?${query.toString()}`)
+  getFollowers: (userId: string, offset = 0, limit = 20) => {
+    const query = new URLSearchParams({ offset: String(offset), limit: String(limit) })
+    return apiRequest<PagedResponse<UserFollow>>(`/api/users/${userId}/followers?${query.toString()}`)
   },
-  getFollowing: (userId: string, cursor?: string, limit = 20) => {
-    const query = new URLSearchParams({ limit: String(limit) })
-    if (cursor) query.set('cursor', cursor)
-    return apiRequest<CursorPageResponse<UserFollow>>(`/api/users/${userId}/following?${query.toString()}`)
+  getFollowing: (userId: string, offset = 0, limit = 20) => {
+    const query = new URLSearchParams({ offset: String(offset), limit: String(limit) })
+    return apiRequest<PagedResponse<UserFollow>>(`/api/users/${userId}/following?${query.toString()}`)
   },
 }
 

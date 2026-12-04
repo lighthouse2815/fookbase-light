@@ -28,7 +28,7 @@ public sealed class ReelsService(
     UserProfileRepository authorProfiles,
     IRepository<PostMedia> postMediaRepository,
     FookbaseUnitOfWork unitOfWork,
-    RelationshipQueryService relationshipQueries,
+    UserBlockService userBlockService,
     MediaService mediaService,
     MediaReadService mediaRead,
     PostMetadataService postMetadataService,
@@ -339,7 +339,7 @@ public sealed class ReelsService(
         Guid viewerUserId,
         CancellationToken cancellationToken)
     {
-        var relationships = await relationshipQueries.GetAccessSnapshotAsync(viewerUserId, cancellationToken);
+        var relationships = await userBlockService.GetAccessSnapshotAsync(viewerUserId, cancellationToken);
         return new PostViewerContext(
             viewerUserId,
             relationships.FriendUserIds,

@@ -14,7 +14,7 @@ public sealed class HashtagsService(
     HashtagsRepository repository,
     PostAccessService postAccess,
     PostResponseLoader postResponses,
-    RelationshipQueryService relationshipQueries,
+    UserBlockService userBlockService,
     IDataProtectionProvider protectionProvider,
     TimeProvider timeProvider)
 {
@@ -73,7 +73,7 @@ public sealed class HashtagsService(
         PostViewerContext? viewer = null;
         if (viewerUserId is Guid userId)
         {
-            var relationships = await relationshipQueries.GetAccessSnapshotAsync(userId, cancellationToken);
+            var relationships = await userBlockService.GetAccessSnapshotAsync(userId, cancellationToken);
             viewer = new PostViewerContext(userId, relationships.FriendUserIds, relationships.BlockedUserIds);
         }
 

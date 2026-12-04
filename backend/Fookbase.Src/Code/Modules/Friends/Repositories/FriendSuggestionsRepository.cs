@@ -1,8 +1,10 @@
-using Fookbase.Api.Modules.Profile.Entities;
-using Fookbase.Api.Modules.Friends.Common;
-using Fookbase.Api.Modules.Friends.Config;
 using Fookbase.Api.Modules.Friends.Domain.Enums;
+using Fookbase.Api.Modules.Friends.DTOs.Responses;
+using Fookbase.Api.Modules.Media.Domain.Enums;
 using Fookbase.Api.Modules.Pages.Domain.Enums;
+using Fookbase.Api.Modules.Profile.Common;
+using Fookbase.Api.Modules.Profile.Entities;
+using Fookbase.Api.Modules.Profile.Projections;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
 
@@ -11,6 +13,11 @@ namespace Fookbase.Api.Modules.Friends.Repositories;
 public sealed class FriendSuggestionsRepository(FookbaseDbContextProvider dbContextProvider)
     : EfCoreRepository<FookbaseDbContext, UserProfile>(dbContextProvider)
 {
+    private const int CandidateLimitPerSource = 250;
+    private const int MutualFriendWeight = 3;
+    private const int SharedGroupWeight = 2;
+    private const int SharedPageWeight = 1;
+
     private readonly FookbaseDbContext dbContext = dbContextProvider.Context;
 
     private IQueryable<Guid> QueryMutualFriendCandidates(IQueryable<Guid> viewerFriendIds) =>
@@ -48,12 +55,11 @@ public sealed class FriendSuggestionsRepository(FookbaseDbContextProvider dbCont
                 ? friendship.User2Id
                 : friendship.User1Id);
 
-    internal async Task<(List<SuggestionRow> Rows, int Total)> GetSuggestionsAsync(
-        Guid viewerUserId, FriendSuggestionCursor? cursor, int limit,
-        FriendSuggestionOptions options, CancellationToken cancellationToken)
+    internal async Task<PagedResponse<FriendSuggestionResponse>> GetSuggestionsAsync(
+        Guid viewerUserId, int offset, int limit, CancellationToken cancellationToken)
     {
         var viewerFriendIds = QueryFriendIds(viewerUserId);
-        var candidateIds = QueryCandidateIds(viewerUserId, viewerFriendIds, options.CandidateLimitPerSource);
+        var candidateIds = QueryCandidateIds(viewerUserId, viewerFriendIds, CandidateLimitPerSource);
         var profiles = dbContext.UserProfiles.AsNoTracking();
         var scored =
             from candidateUserId in candidateIds
@@ -91,38 +97,38 @@ public sealed class FriendSuggestionsRepository(FookbaseDbContextProvider dbCont
                       candidateFollower.UserId == candidateUserId &&
                       page.DeletedAtUtc == null && page.Status == PageStatus.PUBLISHED
                 select page.Id).Count()
-            let score = mutualFriendCount * options.MutualFriendWeight +
-                        sharedGroupCount * options.SharedGroupWeight +
-                        sharedPageCount * options.SharedPageWeight
+            let score = mutualFriendCount * MutualFriendWeight +
+                        sharedGroupCount * SharedGroupWeight +
+                        sharedPageCount * SharedPageWeight
             select new
             {
-                UserId = candidateUserId,
-                profile.DisplayName,
+                Profile = profile,
                 MutualFriendCount = mutualFriendCount,
-                SharedGroupCount = sharedGroupCount,
-                SharedPageCount = sharedPageCount,
                 Score = score,
                 IsFollowing = dbContext.UserFollows.AsNoTracking().Any(follow =>
                     follow.FollowerUserId == viewerUserId && follow.FollowingUserId == candidateUserId)
             };
 
         var total = await scored.CountAsync(cancellationToken);
-        if (cursor is not null)
-        {
-            scored = scored.Where(item =>
-                item.Score < cursor.Score ||
-                (item.Score == cursor.Score && item.UserId.CompareTo(cursor.UserId) > 0));
-        }
-
-        var rows = await scored
+        var items = await scored
             .OrderByDescending(item => item.Score)
-            .ThenBy(item => item.UserId)
-            .Take(limit + 1)
-            .Select(item => new SuggestionRow(
-                item.UserId, item.DisplayName,
-                item.MutualFriendCount, item.SharedGroupCount, item.SharedPageCount, item.Score, item.IsFollowing))
+            .ThenBy(item => item.Profile.UserId)
+            .Skip(offset)
+            .Take(limit)
+            .Select(item => new FriendSuggestionResponse(
+                new AuthorDisplayIdentity(
+                    item.Profile.UserId,
+                    item.Profile.DisplayName,
+                    (item.Profile.AvatarMedia != null &&
+                     item.Profile.AvatarMedia.MediaType == MediaType.IMAGE &&
+                     item.Profile.AvatarMedia.DeletedAtUtc == null
+                        ? item.Profile.AvatarMedia.Url
+                        : null) ?? ProfileImageUrls.DefaultAvatar(item.Profile.Gender)),
+                item.MutualFriendCount,
+                item.IsFollowing))
             .ToListAsync(cancellationToken);
-        return (rows, total);
+
+        return new PagedResponse<FriendSuggestionResponse>(items, offset, limit, total);
     }
 
     private IQueryable<Guid> QueryCandidateIds(Guid viewerUserId, IQueryable<Guid> viewerFriendIds, int limit) =>
@@ -130,8 +136,4 @@ public sealed class FriendSuggestionsRepository(FookbaseDbContextProvider dbCont
             .Concat(QuerySharedGroupCandidates(viewerUserId).Distinct().OrderBy(id => id).Take(limit))
             .Concat(QuerySharedPageCandidates(viewerUserId).Distinct().OrderBy(id => id).Take(limit))
             .Distinct();
-
-    internal sealed record SuggestionRow(
-        Guid UserId, string DisplayName,
-        int MutualFriendCount, int SharedGroupCount, int SharedPageCount, int Score, bool IsFollowing);
 }

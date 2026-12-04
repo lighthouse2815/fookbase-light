@@ -21,6 +21,10 @@ internal static class UserPair
     internal static Expression<Func<Friendship, bool>> MatchesFriendship((Guid UserId1, Guid UserId2) pair) =>
         friendship => friendship.User1Id == pair.UserId1 && friendship.User2Id == pair.UserId2;
 
+    internal static Expression<Func<UserFollow, bool>> MatchesFollowsBetweenUsers(Guid firstUserId, Guid secondUserId) =>
+        follow => (follow.FollowerUserId == firstUserId && follow.FollowingUserId == secondUserId) ||
+                  (follow.FollowerUserId == secondUserId && follow.FollowingUserId == firstUserId);
+
     internal static Expression<Func<FriendRequest, bool>> MatchesPendingFriendRequest((Guid UserId1, Guid UserId2) pair) =>
         request => request.UserId1 == pair.UserId1 &&
                    request.UserId2 == pair.UserId2 &&

@@ -104,7 +104,6 @@ public sealed class GroupInvitationsService(
                 ApplicationErrorType.CONFLICT);
         }
 
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         var invite = new GroupInvite(
             Guid.NewGuid(),
             groupId,
@@ -120,7 +119,6 @@ public sealed class GroupInvitationsService(
             invite.Id,
             cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
         if (notification is not null)
         {
             await notificationService.PublishAsync(notification, cancellationToken);
@@ -164,7 +162,6 @@ public sealed class GroupInvitationsService(
                 ApplicationErrorType.CONFLICT);
         }
 
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         var now = timeProvider.GetUtcNow();
         if (accept)
         {
@@ -181,7 +178,6 @@ public sealed class GroupInvitationsService(
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
         return ApplicationResult<GroupInviteResponse>.Success(GroupsMapper.ToInviteResponse(invite));
     }
 }

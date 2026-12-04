@@ -1,22 +1,22 @@
 using Fookbase.Api.Modules.Friends.Common;
 using Fookbase.Api.Modules.Friends.DTOs.Responses;
 using Fookbase.Api.Modules.Friends.Repositories;
-using Fookbase.Api.Modules.Profile.Domain.Enums;
 using Fookbase.Api.Modules.Profile.Projections;
 using Fookbase.Api.Modules.Profile.Repositories;
+using Fookbase.Api.Modules.Profile.Services;
 using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories;
-using static Fookbase.Api.Modules.Friends.Common.FriendsOperationErrors;
 
 namespace Fookbase.Api.Modules.Friends.Services;
 
 public sealed class FriendshipService(
     FriendshipRepository friendshipRepository,
-    UserBlockRepository userBlockRepository,
+    UserBlockService userBlockService,
     UserProfileRepository userProfileRepository,
-    UserPrivacySettingsRepository userPrivacySettingsRepository,
+    UserProfileService userProfileService,
+    UserPrivacySettingsService userPrivacySettingsService,
     UserFollowService userFollowService)
 {
     public async Task UnfriendAsync(
@@ -26,7 +26,7 @@ public sealed class FriendshipService(
     {
         if (actorUserId == otherUserId)
         {
-            throw new BusinessException(SELF_UNFRIEND_NOT_ALLOWED);
+            throw new BusinessException(ErrorCode.SELF_UNFRIEND_NOT_ALLOWED);
         }
 
         var pair = UserPair.Create(actorUserId, otherUserId);
@@ -35,11 +35,11 @@ public sealed class FriendshipService(
             UserPair.MatchesFriendship(pair),
             includeDetails: false,
             cancellationToken: cancellationToken)
-            ?? throw new BusinessException(FRIENDSHIP_NOT_FOUND);
+            ?? throw new BusinessException(ErrorCode.FRIENDSHIP_NOT_FOUND);
 
         if (!friendship.Contains(actorUserId))
         {
-            throw new BusinessException(FORBIDDEN);
+            throw new BusinessException(ErrorCode.FORBIDDEN);
         }
 
         await userFollowService.RemoveFollowsBetweenUsersAsync(
@@ -69,42 +69,9 @@ public sealed class FriendshipService(
         CancellationToken cancellationToken = default,
         string? search = null)
     {
-        var hasActiveProfile = await userProfileRepository.AnyAsync(
-            profile => profile.UserId == targetUserId && profile.User.IsActive,
-            cancellationToken);
-
-        if (!hasActiveProfile)
-        {
-            throw new BusinessException(USER_NOT_FOUND);
-        }
-
-        if (viewerUserId != targetUserId)
-        {
-            if (await userBlockRepository.IsBlockedAsync(viewerUserId, targetUserId, cancellationToken))
-            {
-                throw new BusinessException(USER_NOT_FOUND);
-            }
-
-            var visibility = await userPrivacySettingsRepository.FindRelationshipListVisibilityAsync(
-                targetUserId,
-                isFollowList: false,
-                cancellationToken)
-                ?? RelationshipListVisibility.PUBLIC;
-
-            var canView = visibility switch
-            {
-                RelationshipListVisibility.PUBLIC => true,
-                RelationshipListVisibility.FRIENDS => await friendshipRepository.AnyAsync(
-                    UserPair.MatchesFriendship(UserPair.Create(viewerUserId, targetUserId)),
-                    cancellationToken),
-                _ => false
-            };
-
-            if (!canView)
-            {
-                throw new BusinessException(USER_NOT_FOUND);
-            }
-        }
+        await userProfileService.EnsureActiveProfileAsync(targetUserId, cancellationToken);
+        await userPrivacySettingsService.EnsureCanViewRelationshipListAsync(
+            viewerUserId, targetUserId, isFollowList: false, cancellationToken);
 
         return await LoadFriendsPageWithProfilesAsync(viewerUserId, targetUserId, offset, limit, cancellationToken, search);
     }
@@ -146,15 +113,13 @@ public sealed class FriendshipService(
     {
         if (actorUserId == otherUserId)
         {
-            throw new BusinessException(SELF_MUTUAL_FRIENDS_NOT_ALLOWED);
+            throw new BusinessException(ErrorCode.SELF_MUTUAL_FRIENDS_NOT_ALLOWED);
         }
 
-        var hasActiveProfile = await userProfileRepository.AnyAsync(
-            profile => profile.UserId == otherUserId && profile.User.IsActive,
-            cancellationToken);
-        if (!hasActiveProfile || await userBlockRepository.IsBlockedAsync(actorUserId, otherUserId, cancellationToken))
+        await userProfileService.EnsureActiveProfileAsync(otherUserId, cancellationToken);
+        if (await userBlockService.IsBlockedAsync(actorUserId, otherUserId, cancellationToken))
         {
-            throw new BusinessException(USER_NOT_FOUND);
+            throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         }
 
         var firstFriends = friendshipRepository.QueryFriendIds(actorUserId);
@@ -177,9 +142,11 @@ public sealed class FriendshipService(
 
         var profiles = await userProfileRepository.LoadAuthorIdentitiesAsync(
             userIds, cancellationToken, viewerUserId: actorUserId);
+
         var visibleProfiles = userIds.Select(id => profiles.GetValueOrDefault(id))
             .OfType<AuthorDisplayIdentity>()
             .ToList();
+
         return new MutualFriendsResponse(total, userIds, offset, limit, visibleProfiles);
     }
 }

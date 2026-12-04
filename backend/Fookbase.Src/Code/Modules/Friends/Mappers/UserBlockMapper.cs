@@ -7,5 +7,5 @@ namespace Fookbase.Api.Modules.Friends.Mappers;
 internal static class UserBlockMapper
 {
     internal static Expression<Func<UserBlock, BlockedUserResponse>> ProjectBlockedUserResponse { get; } =
-        block => new BlockedUserResponse(block.BlockedUserId, block.CreatedAtUtc);
+        block => new BlockedUserResponse(block.BlockedUserId, block.CreatedAtUtc, null);
 }

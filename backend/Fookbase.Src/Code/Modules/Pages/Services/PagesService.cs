@@ -40,7 +40,6 @@ public sealed class PagesService(
             return ApplicationResult<PageResponse>.Failure(error!);
         }
 
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         try
         {
             var now = timeProvider.GetUtcNow();
@@ -48,18 +47,11 @@ public sealed class PagesService(
             await repository.InsertAsync(page, cancellationToken: cancellationToken);
             repository.AddPageMember(new PageMember(page.Id, actorUserId, PageRole.OWNER, now));
             await unitOfWork.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
             return ApplicationResult<PageResponse>.Success(await ToResponseAsync(page, actorUserId, PageRole.OWNER, cancellationToken));
         }
         catch (DbUpdateException)
         {
-            await transaction.RollbackAsync(CancellationToken.None);
             return Conflict<PageResponse>("page_username_taken", "This Page username is already in use.");
-        }
-        catch
-        {
-            await transaction.RollbackAsync(CancellationToken.None);
-            throw;
         }
     }
 
@@ -144,19 +136,9 @@ public sealed class PagesService(
             }
         }
 
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        try
-        {
-            page.SetMedia(avatarMediaId, coverMediaId, timeProvider.GetUtcNow());
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            return ApplicationResult<PageResponse>.Success(await ToResponseAsync(page, actorUserId, role, cancellationToken));
-        }
-        catch
-        {
-            await transaction.RollbackAsync(CancellationToken.None);
-            throw;
-        }
+        page.SetMedia(avatarMediaId, coverMediaId, timeProvider.GetUtcNow());
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return ApplicationResult<PageResponse>.Success(await ToResponseAsync(page, actorUserId, role, cancellationToken));
     }
 
     public async Task<ApplicationResult> DeleteAsync(Guid actorUserId, Guid pageId, CancellationToken cancellationToken = default)
@@ -172,19 +154,9 @@ public sealed class PagesService(
             return Forbidden();
         }
 
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        try
-        {
-            page.Delete(timeProvider.GetUtcNow());
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            return ApplicationResult.Success();
-        }
-        catch
-        {
-            await transaction.RollbackAsync(CancellationToken.None);
-            throw;
-        }
+        page.Delete(timeProvider.GetUtcNow());
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return ApplicationResult.Success();
     }
 
     public async Task<ApplicationResult<PageResponse>> PublishAsync(Guid actorUserId, Guid pageId,

@@ -39,4 +39,6 @@ internal sealed class UserProfileProjection
     public bool? IsFollowedBy { get; init; }
 
     public string? FriendshipState { get; init; }
+
+    public Guid? RequestId { get; init; }
 }

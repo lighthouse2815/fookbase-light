@@ -205,21 +205,11 @@ public sealed class PageMembershipService(
             return ApplicationResult.Success();
         }
 
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        try
-        {
-            var now = timeProvider.GetUtcNow();
-            actor.ChangeRole(PageRole.ADMIN, now);
-            target.ChangeRole(PageRole.OWNER, now);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            return ApplicationResult.Success();
-        }
-        catch
-        {
-            await transaction.RollbackAsync(CancellationToken.None);
-            throw;
-        }
+        var now = timeProvider.GetUtcNow();
+        actor.ChangeRole(PageRole.ADMIN, now);
+        target.ChangeRole(PageRole.OWNER, now);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return ApplicationResult.Success();
     }
 
     private async Task<ApplicationResult<PageRoleInvitationResponse>> RespondInvitationAsync(Guid actorUserId, Guid invitationId,
@@ -236,7 +226,6 @@ public sealed class PageMembershipService(
             return NotFound<PageRoleInvitationResponse>();
         }
 
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         try
         {
             var now = timeProvider.GetUtcNow();
@@ -256,18 +245,11 @@ public sealed class PageMembershipService(
             }
 
             await unitOfWork.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
             return ApplicationResult<PageRoleInvitationResponse>.Success(PagesMapper.ToInvitationResponse(invitation));
         }
         catch (DbUpdateException)
         {
-            await transaction.RollbackAsync(CancellationToken.None);
             return Conflict<PageRoleInvitationResponse>("already_page_member", "You already manage this Page.");
-        }
-        catch
-        {
-            await transaction.RollbackAsync(CancellationToken.None);
-            throw;
         }
     }
 

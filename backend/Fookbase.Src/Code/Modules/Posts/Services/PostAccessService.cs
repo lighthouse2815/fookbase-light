@@ -11,7 +11,7 @@ namespace Fookbase.Api.Modules.Posts.Services;
 
 public sealed class PostAccessService(
     PostsRepository repository,
-    RelationshipQueryService relationshipQueries,
+    UserBlockService userBlockService,
     GroupPostAccessService groupPostAccessService,
     PagePostAccessService pagePostAccessService,
     EventAccessService eventPostAccessService)
@@ -56,7 +56,7 @@ public sealed class PostAccessService(
 
     internal async Task<PostViewerContext> CreateViewerContextAsync(Guid userId, CancellationToken cancellationToken)
     {
-        var relationships = await relationshipQueries.GetAccessSnapshotAsync(userId, cancellationToken);
+        var relationships = await userBlockService.GetAccessSnapshotAsync(userId, cancellationToken);
         return new PostViewerContext(userId, relationships.FriendUserIds, relationships.BlockedUserIds);
     }
 

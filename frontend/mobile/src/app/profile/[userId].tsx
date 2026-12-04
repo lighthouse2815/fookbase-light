@@ -3,6 +3,7 @@ import { Alert, StyleSheet, Text, View } from 'react-native'
 import { Image } from 'expo-image'
 import { useLocalSearchParams, router } from 'expo-router'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ApiError } from '../../api/client'
 import { maximumDisplayNameLength, resolveProfileImageUrl, usersApi, type UserProfile } from '../../api/users'
 import { pickMedia, uploadMedia } from '../../api/media'
 import { friendsApi } from '../../api/friends'
@@ -52,11 +53,11 @@ export default function Profile() {
   const theme = useTheme()
   const [draft, setDraft] = useState<ReturnType<typeof profileDraft> | null>(null)
   const user = useQuery({ queryKey: ['user', session?.user.id, userId], queryFn: () => own ? usersApi.getCurrent() : usersApi.getById(userId) })
-  const status = useQuery({ queryKey: ['relationship', session?.user.id, userId], queryFn: () => friendsApi.getStatus(userId), enabled: !own })
   const posts = useInfiniteQuery({ queryKey: ['user-posts', session?.user.id, userId], initialPageParam: 0, queryFn: ({ pageParam }) => postsApi.getByUser(userId, pageParam), getNextPageParam: page => page.offset + page.items.length < page.total ? page.offset + page.items.length : undefined })
   const action = useMutation({ mutationFn: (work: () => Promise<unknown>) => work(), onSuccess: () => cache.invalidateQueries() })
 
-  if (!user.data) return <Screen>{user.error ? <ErrorNotice error={user.error} retry={() => void user.refetch()} /> : <Loading />}</Screen>
+  const profileUnavailable = user.error instanceof ApiError && [403, 404].includes(user.error.status)
+  if (!user.data || profileUnavailable) return <Screen>{user.error ? <ErrorNotice error={user.error} retry={() => void user.refetch()} /> : <Loading />}</Screen>
   const profile = user.data
   const avatarUrl = profile.avatarUrl ? resolveProfileImageUrl(profile.avatarUrl) : null
   const coverUrl = profile.coverUrl ? resolveProfileImageUrl(profile.coverUrl) : null
@@ -103,13 +104,17 @@ export default function Profile() {
           })}
         />
       </Card>}
-    </> : <View style={profileStyles.actions}>{status.data?.status !== 'blocked' && <Button title={profile.isFollowing ? 'Đang theo dõi' : 'Theo dõi'} secondary={profile.isFollowing === true} disabled={action.isPending || status.isPending} onPress={() => action.mutate(() => profile.isFollowing ? usersApi.unfollow(userId) : usersApi.follow(userId))} />}{status.data && <FriendActions userId={userId} relationship={status.data} pending={action.isPending} run={work => action.mutate(work)} />}{status.data?.status !== 'blocked' && <Button secondary danger title="Chặn" disabled={action.isPending} onPress={() => Alert.alert('Chặn tài khoản?', 'Bạn sẽ không còn tương tác với tài khoản này.', [{ text: 'Hủy', style: 'cancel' }, { text: 'Chặn', style: 'destructive', onPress: () => action.mutate(() => friendsApi.block(userId)) }])} />}</View>}
-    {status.error && <ErrorNotice error={status.error} retry={() => void status.refetch()} />}{action.error && <ErrorNotice error={action.error} />}
+    </> : <View style={profileStyles.actions}>
+      <Button title={profile.isFollowing ? 'Đang theo dõi' : 'Theo dõi'} secondary={profile.isFollowing === true} disabled={action.isPending} onPress={() => action.mutate(() => profile.isFollowing ? usersApi.unfollow(userId) : usersApi.follow(userId))} />
+      <FriendActions profile={profile} pending={action.isPending} run={work => action.mutate(work)} />
+      <Button secondary danger title="Chặn" disabled={action.isPending} onPress={() => Alert.alert('Chặn tài khoản?', 'Bạn sẽ không còn tương tác với tài khoản này.', [{ text: 'Hủy', style: 'cancel' }, { text: 'Chặn', style: 'destructive', onPress: () => action.mutate(() => friendsApi.block(userId)) }])} />
+    </View>}
+    {action.error && <ErrorNotice error={action.error} />}
     <ProfileDetails details={profile} />
-    {(own || (status.data && status.data.status !== 'blocked')) && <View style={styles.row}>
+    <View style={styles.row}>
       <Button title="Bạn bè" secondary onPress={() => router.push({ pathname: '/friends', params: { userId } })} />
       {!own && <Button title="Bạn chung" secondary onPress={() => router.push({ pathname: '/friends', params: { userId, tab: 'mutual' } })} />}
-    </View>}
+    </View>
     <Button title="Xem album ảnh" secondary onPress={() => router.push({ pathname: '/albums', params: { userId } })} />
     <View style={profileStyles.postHeading}><View><Label style={{ fontWeight: '900', fontSize: 19 }}>Bài viết</Label><Text style={{ color: theme.muted, fontSize: 12 }}>Những điều {own ? 'bạn' : profile.displayName} đã chia sẻ</Text></View>{own && <Button compact title="Viết bài" onPress={() => router.push('/posts/create')} />}</View>
     {posts.isPending && <Loading />}{postItems.map(post => <PostCard key={post.id} post={post} />)}{!posts.isPending && !posts.error && postItems.length === 0 && <Card tone="soft" style={profileStyles.empty}><Icon name="sparkle" color={theme.accent} size={23} /><Label style={{ fontWeight: '800' }}>Chưa có bài viết để hiển thị</Label><Text style={{ color: theme.muted, fontSize: 13, textAlign: 'center' }}>{own ? 'Hãy chia sẻ một điều nhỏ để bắt đầu dòng thời gian của bạn.' : 'Khi có bài viết công khai, chúng sẽ xuất hiện tại đây.'}</Text></Card>}{posts.error && <ErrorNotice error={posts.error} retry={() => void posts.refetch()} />}{posts.hasNextPage && <Button secondary title={posts.isFetchingNextPage ? 'Đang tải…' : 'Xem thêm bài viết'} disabled={posts.isFetchingNextPage} onPress={() => void posts.fetchNextPage()} />}

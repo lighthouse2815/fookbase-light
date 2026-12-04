@@ -3,7 +3,6 @@ using Fookbase.Api.Modules.Admin.DTOs.Responses;
 using Fookbase.Api.Modules.Admin.Domain.Enums;
 using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Posts.Services;
-using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Admin.Services;
 
@@ -11,8 +10,7 @@ public sealed class AdministrationUseCase(
     AdministrationService administrationService,
     ReportsService reportsService,
     PostsService postsService,
-    AdminRepository repository,
-    FookbaseUnitOfWork unitOfWork)
+    AdminRepository repository)
 {
     public async Task<AdminDashboardResponse> GetDashboardAsync(
         CancellationToken cancellationToken = default)
@@ -43,27 +41,8 @@ public sealed class AdministrationUseCase(
         };
     }
 
-    public async Task<ApplicationResult> DeletePostAsync(
+    public Task<ApplicationResult> DeletePostAsync(
         Guid postId,
-        CancellationToken cancellationToken = default)
-    {
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        try
-        {
-            var result = await postsService.DeletePostForModerationAsync(postId, cancellationToken);
-            if (!result.Succeeded)
-            {
-                await transaction.RollbackAsync(cancellationToken);
-                return result;
-            }
-
-            await transaction.CommitAsync(cancellationToken);
-            return ApplicationResult.Success();
-        }
-        catch
-        {
-            await transaction.RollbackAsync(CancellationToken.None);
-            throw;
-        }
-    }
+        CancellationToken cancellationToken = default) =>
+        postsService.DeletePostForModerationAsync(postId, cancellationToken);
 }

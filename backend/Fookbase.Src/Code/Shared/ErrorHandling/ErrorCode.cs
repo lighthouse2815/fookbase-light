@@ -117,6 +117,10 @@ public sealed record ErrorCode(string Code, string Message, ApplicationErrorType
         "Yêu cầu đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.",
         ApplicationErrorType.VALIDATION);
 
+    public static readonly ErrorCode USER_NOT_FOUND = new(
+        "user_not_found",
+        "The user was not found.",
+        ApplicationErrorType.NOT_FOUND);
     public static readonly ErrorCode PROFILE_NOT_FOUND = new(
         nameof(PROFILE_NOT_FOUND),
         "Không tìm thấy hồ sơ người dùng.",
@@ -149,6 +153,77 @@ public sealed record ErrorCode(string Code, string Message, ApplicationErrorType
         nameof(INVALID_PROFILE_MEDIA_TYPE),
         "Tệp dùng cho hồ sơ phải là ảnh.",
         ApplicationErrorType.VALIDATION);
+
+    public static readonly ErrorCode REQUEST_NOT_FOUND = new(
+        "request_not_found",
+        "Không tìm thấy lời mời kết bạn.",
+        ApplicationErrorType.NOT_FOUND);
+    public static readonly ErrorCode USER_INELIGIBLE = new(
+        "user_ineligible",
+        "Không thể thực hiện thao tác này với tài khoản đó.",
+        ApplicationErrorType.CONFLICT);
+    public static readonly ErrorCode NOTIFICATION_NOT_FOUND = new(
+        "notification_not_found",
+        "Không tìm thấy thông báo.",
+        ApplicationErrorType.NOT_FOUND);
+    public static readonly ErrorCode FRIENDSHIP_NOT_FOUND = new(
+        "friendship_not_found",
+        "Không tìm thấy quan hệ bạn bè.",
+        ApplicationErrorType.NOT_FOUND);
+    public static readonly ErrorCode BLOCK_NOT_FOUND = new(
+        "block_not_found",
+        "Không tìm thấy người dùng này trong danh sách chặn.",
+        ApplicationErrorType.NOT_FOUND);
+    public static readonly ErrorCode BLOCK_ALREADY_EXISTS = new(
+        "block_already_exists",
+        "Bạn đã chặn người dùng này.",
+        ApplicationErrorType.CONFLICT);
+    public static readonly ErrorCode FOLLOW_NOT_FOUND = new(
+        "follow_not_found",
+        "Bạn chưa theo dõi người dùng này.",
+        ApplicationErrorType.NOT_FOUND);
+    public static readonly ErrorCode FOLLOW_ALREADY_EXISTS = new(
+        "follow_already_exists",
+        "Bạn đã theo dõi người dùng này.",
+        ApplicationErrorType.CONFLICT);
+    public static readonly ErrorCode ALREADY_FRIENDS = new(
+        "already_friends",
+        "Hai người đã là bạn bè.",
+        ApplicationErrorType.CONFLICT);
+    public static readonly ErrorCode PENDING_REQUEST_EXISTS = new(
+        "pending_request_exists",
+        "Đã có lời mời kết bạn đang chờ phản hồi.",
+        ApplicationErrorType.CONFLICT);
+    public static readonly ErrorCode RELATIONSHIP_BLOCKED = new(
+        "relationship_unavailable",
+        "Không thể thực hiện thao tác này vì có chặn giữa hai tài khoản.",
+        ApplicationErrorType.CONFLICT);
+    public static readonly ErrorCode FRIEND_REQUEST_RESTRICTED = new(
+        "friend_request_restricted",
+        "Người này chỉ nhận lời mời kết bạn từ người có bạn chung.",
+        ApplicationErrorType.FORBIDDEN);
+    public static readonly ErrorCode REQUEST_NOT_PENDING = new(
+        "request_not_pending",
+        "Lời mời kết bạn này không còn chờ phản hồi.",
+        ApplicationErrorType.CONFLICT);
+
+    public static readonly ErrorCode SELF_FRIEND_REQUEST_NOT_ALLOWED = SelfRelationshipError(
+        "Bạn không thể gửi lời mời kết bạn cho chính mình.");
+    public static readonly ErrorCode SELF_UNFRIEND_NOT_ALLOWED = SelfRelationshipError(
+        "Bạn không thể hủy kết bạn với chính mình.");
+    public static readonly ErrorCode SELF_BLOCK_NOT_ALLOWED = SelfRelationshipError(
+        "Bạn không thể chặn chính mình.");
+    public static readonly ErrorCode SELF_UNBLOCK_NOT_ALLOWED = SelfRelationshipError(
+        "Bạn không thể bỏ chặn chính mình.");
+    public static readonly ErrorCode SELF_FOLLOW_NOT_ALLOWED = SelfRelationshipError(
+        "Bạn không thể theo dõi chính mình.");
+    public static readonly ErrorCode SELF_UNFOLLOW_NOT_ALLOWED = SelfRelationshipError(
+        "Bạn không thể bỏ theo dõi chính mình.");
+    public static readonly ErrorCode SELF_MUTUAL_FRIENDS_NOT_ALLOWED = SelfRelationshipError(
+        "Không thể xem danh sách bạn chung với chính mình.");
+
+    private static ErrorCode SelfRelationshipError(string message) =>
+        new("self_relationship_not_allowed", message, ApplicationErrorType.VALIDATION);
 
     public static implicit operator string(ErrorCode errorCode) => errorCode.Code;
 }

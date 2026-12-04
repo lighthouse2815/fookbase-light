@@ -25,7 +25,7 @@ interface DirectoryPerson {
 
 interface DirectoryPage {
   people: DirectoryPerson[]
-  next: number | string | undefined
+  next: number | undefined
 }
 
 const pageSize = 20
@@ -37,12 +37,10 @@ function nextOffset(offset: number, length: number, total: number) {
 async function loadPage(
   userId: string,
   tab: DirectoryTab,
-  pageParam: number | string | undefined,
+  offset: number,
   search: string,
   signal: AbortSignal,
 ): Promise<DirectoryPage> {
-  const offset = typeof pageParam === 'number' ? pageParam : 0
-  const cursor = typeof pageParam === 'string' ? pageParam : undefined
   if (tab === 'friends') {
     const page = await friendsApi.getVisibleFriends(userId, offset, pageSize, { signal }, search)
     return {
@@ -56,8 +54,8 @@ async function loadPage(
   }
 
   const getFollowPage = tab === 'followers' ? usersApi.getFollowers : usersApi.getFollowing
-  const page = await getFollowPage(userId, cursor, pageSize, { signal }, search)
-  return { people: page.items, next: page.nextCursor ?? undefined }
+  const page = await getFollowPage(userId, offset, pageSize, { signal }, search)
+  return { people: page.items, next: nextOffset(page.offset, page.items.length, page.total) }
 }
 
 interface RelationshipDirectoryProps {
@@ -93,7 +91,7 @@ export default function RelationshipDirectory({
 
   const query = useInfiniteQuery({
     queryKey: ['relationship-directory', viewerUserId, userId, tab, search],
-    initialPageParam: undefined as DirectoryPage['next'],
+    initialPageParam: 0,
     queryFn: ({ pageParam, signal }) => loadPage(userId, tab, pageParam, search, signal),
     getNextPageParam: (page) => page.next,
     enabled: !searchPending,

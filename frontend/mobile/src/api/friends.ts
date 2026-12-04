@@ -30,15 +30,10 @@ export interface FriendRequest {
   receiverProfile: ProfileSummary | null
 }
 
-export interface RelationshipStatus {
-  userId: string
-  status: string
-  requestId: string | null
-}
-
 export interface BlockedUser {
   userId: string
   blockedAtUtc: string
+  profile: ProfileSummary | null
 }
 
 export interface FriendNotification {
@@ -50,33 +45,9 @@ export interface FriendNotification {
   readAtUtc: string | null
 }
 
-export interface CursorPageResponse<T> {
-  items: T[]
-  nextCursor: string | null
-  total: number
-}
-
-export interface UserFollow {
-  userId: string
-  username: string
-  displayName: string
-  avatarUrl: string | null
-  followedAtUtc: string
-}
-
-export interface FriendSuggestionProfile {
-  userId: string
-  username: string
-  displayName: string
-  avatarUrl: string | null
-}
-
 export interface FriendSuggestion {
-  profile: FriendSuggestionProfile
+  profile: ProfileSummary
   mutualFriendCount: number
-  sharedGroupCount: number
-  sharedPageCount: number
-  relationshipStatus: string
   isFollowing: boolean
 }
 
@@ -89,15 +60,10 @@ export const friendsApi = {
     apiRequest<PagedResponse<FriendRequest>>(`/api/friends/requests/incoming${pageQuery(offset, limit)}`),
   getOutgoingRequests: (offset = 0, limit = 100) =>
     apiRequest<PagedResponse<FriendRequest>>(`/api/friends/requests/outgoing${pageQuery(offset, limit)}`),
-  getStatus: (userId: string) =>
-    apiRequest<RelationshipStatus>(`/api/friends/status/${userId}`),
   getMutualFriends: (userId: string, offset = 0, limit = 100, init?: RequestInit, search?: string) =>
     apiRequest<MutualFriends>(`/api/friends/mutual/${userId}${pageQuery(offset, limit)}${search ? `&search=${encodeURIComponent(search)}` : ''}`, init),
-  getSuggestions: (cursor?: string, limit = 20, init?: RequestInit) => {
-    const query = new URLSearchParams({ limit: String(limit) })
-    if (cursor) query.set('cursor', cursor)
-    return apiRequest<CursorPageResponse<FriendSuggestion>>(`/api/friends/suggestions?${query.toString()}`, init)
-  },
+  getSuggestions: (offset = 0, limit = 20, init?: RequestInit) =>
+    apiRequest<PagedResponse<FriendSuggestion>>(`/api/friends/suggestions${pageQuery(offset, limit)}`, init),
   sendRequest: (userId: string) =>
     apiRequest<FriendRequest>(`/api/friends/requests/${userId}`, { method: 'POST' }),
   acceptRequest: (requestId: string) =>

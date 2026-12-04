@@ -22,7 +22,7 @@ namespace Fookbase.Api.Modules.Search.Services;
 
 public sealed class SearchService(
     SearchRepository repository,
-    RelationshipQueryService relationshipQueries,
+    UserBlockService userBlockService,
     PostResponseLoader postResponses,
     PostsRepository postsRepository,
     UserProfileRepository authorProfiles,
@@ -404,7 +404,7 @@ public sealed class SearchService(
 
     private async Task<SearchContext> CreateContextAsync(Guid viewerUserId, CancellationToken cancellationToken)
     {
-        var relationships = await relationshipQueries.GetAccessSnapshotAsync(viewerUserId, cancellationToken);
+        var relationships = await userBlockService.GetAccessSnapshotAsync(viewerUserId, cancellationToken);
         return new(new PostViewerContext(
             viewerUserId,
             relationships.FriendUserIds,

@@ -1,4 +1,5 @@
 import { apiBaseUrl, apiRequest, getAccessToken } from './client'
+import type { PagedResponse } from './friends'
 
 export const maximumDisplayNameLength = 20
 
@@ -21,6 +22,7 @@ export interface UserProfile {
   isFollowing: boolean | null
   isFollowedBy: boolean | null
   friendshipState: string | null
+  requestId: string | null
   hometown?: string | null
   workplace?: string | null
   education?: string | null
@@ -38,17 +40,10 @@ export interface BirthdayFriend {
   birthday: Birthday
 }
 
-export interface CursorPageResponse<T> {
-  items: T[]
-  nextCursor: string | null
-  total: number
-}
-
 export interface UserFollow {
   userId: string
-  username: string
   displayName: string
-  avatarUrl: string | null
+  avatarUrl: string
   followedAtUtc: string
 }
 
@@ -84,17 +79,15 @@ export const usersApi = {
     apiRequest<void>(`/api/users/${userId}/follow`, { method: 'POST' }),
   unfollow: (userId: string) =>
     apiRequest<void>(`/api/users/${userId}/follow`, { method: 'DELETE' }),
-  getFollowers: (userId: string, cursor?: string, limit = 20, init?: RequestInit, search?: string) => {
-    const query = new URLSearchParams({ limit: String(limit) })
-    if (cursor) query.set('cursor', cursor)
+  getFollowers: (userId: string, offset = 0, limit = 20, init?: RequestInit, search?: string) => {
+    const query = new URLSearchParams({ offset: String(offset), limit: String(limit) })
     if (search) query.set('search', search)
-    return apiRequest<CursorPageResponse<UserFollow>>(`/api/users/${userId}/followers?${query.toString()}`, init)
+    return apiRequest<PagedResponse<UserFollow>>(`/api/users/${userId}/followers?${query.toString()}`, init)
   },
-  getFollowing: (userId: string, cursor?: string, limit = 20, init?: RequestInit, search?: string) => {
-    const query = new URLSearchParams({ limit: String(limit) })
-    if (cursor) query.set('cursor', cursor)
+  getFollowing: (userId: string, offset = 0, limit = 20, init?: RequestInit, search?: string) => {
+    const query = new URLSearchParams({ offset: String(offset), limit: String(limit) })
     if (search) query.set('search', search)
-    return apiRequest<CursorPageResponse<UserFollow>>(`/api/users/${userId}/following?${query.toString()}`, init)
+    return apiRequest<PagedResponse<UserFollow>>(`/api/users/${userId}/following?${query.toString()}`, init)
   },
 }
 

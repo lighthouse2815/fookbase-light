@@ -17,4 +17,5 @@ public sealed record UserProfileResponse(
     int FollowingCount,
     bool? IsFollowing,
     bool? IsFollowedBy,
-    string? FriendshipState);
+    string? FriendshipState,
+    Guid? RequestId = null);

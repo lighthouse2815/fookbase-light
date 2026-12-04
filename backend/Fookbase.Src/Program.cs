@@ -33,7 +33,6 @@ using Fookbase.Api.Modules.Feed.Config;
 using Fookbase.Api.Modules.Feed.Repositories;
 using Fookbase.Api.Modules.Feed.Services;
 using Fookbase.Api.Modules.Friends.Entities;
-using Fookbase.Api.Modules.Friends.Config;
 using Fookbase.Api.Modules.Friends.Repositories;
 using Fookbase.Api.Modules.Friends.Services;
 using Fookbase.Api.Modules.Games.Services;
@@ -271,18 +270,13 @@ builder.Services.AddScoped<FriendSuggestionsRepository>(
     Program.CreateAbpRepository<UserProfile, FriendSuggestionsRepository>);
 builder.Services.AddScoped<FriendRequestRepository>(Program.CreateAbpRepository<FriendRequest, FriendRequestRepository>);
 builder.Services.AddScoped<FriendshipRepository>(Program.CreateAbpRepository<Friendship, FriendshipRepository>);
-builder.Services.AddScoped<UserBlockRepository>();
-builder.Services.AddScoped<UserFollowRepository>();
-var friendSuggestionOptions = builder.Configuration.GetSection(FriendSuggestionOptions.SectionName)
-    .Get<FriendSuggestionOptions>() ?? new FriendSuggestionOptions();
-friendSuggestionOptions.Validate();
+builder.Services.AddScoped<UserBlockRepository>(Program.CreateAbpRepository<UserBlock, UserBlockRepository>);
+builder.Services.AddScoped<UserFollowRepository>(Program.CreateAbpRepository<UserFollow, UserFollowRepository>);
 builder.Services.AddHttpContextAccessor();
-builder.Services.AddSingleton(friendSuggestionOptions);
 builder.Services.AddScoped<FriendRequestService>();
 builder.Services.AddScoped<FriendshipService>();
 builder.Services.AddScoped<UserBlockService>();
 builder.Services.AddScoped<UserFollowService>();
-builder.Services.AddScoped<RelationshipQueryService>();
 builder.Services.AddScoped<FriendSuggestionService>();
 
 // Feed

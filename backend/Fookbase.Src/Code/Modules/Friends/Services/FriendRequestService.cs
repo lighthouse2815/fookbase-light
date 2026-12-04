@@ -12,14 +12,13 @@ using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories;
-using static Fookbase.Api.Modules.Friends.Common.FriendsOperationErrors;
 
 namespace Fookbase.Api.Modules.Friends.Services;
 
 public sealed class FriendRequestService(
     FriendRequestRepository friendRequestRepository,
     FriendshipRepository friendshipRepository,
-    UserBlockRepository userBlockRepository,
+    UserBlockService userBlockService,
     UserFollowService userFollowService,
     NotificationService notificationService,
     UserPrivacySettingsRepository userPrivacySettingsRepository,
@@ -32,24 +31,24 @@ public sealed class FriendRequestService(
     {
         if (actorUserId == receiverUserId)
         {
-            throw new BusinessException(SELF_FRIEND_REQUEST_NOT_ALLOWED);
+            throw new BusinessException(ErrorCode.SELF_FRIEND_REQUEST_NOT_ALLOWED);
         }
 
         var pair = UserPair.Create(actorUserId, receiverUserId);
 
-        if (await userBlockRepository.IsBlockedAsync(actorUserId, receiverUserId, cancellationToken))
+        if (await userBlockService.IsBlockedAsync(actorUserId, receiverUserId, cancellationToken))
         {
-            throw new BusinessException(RELATIONSHIP_BLOCKED);
+            throw new BusinessException(ErrorCode.RELATIONSHIP_BLOCKED);
         }
 
         if (!await CanSendFriendRequestAsync(actorUserId, receiverUserId, cancellationToken))
         {
-            throw new BusinessException(FRIEND_REQUEST_RESTRICTED);
+            throw new BusinessException(ErrorCode.FRIEND_REQUEST_RESTRICTED);
         }
 
         if (await friendshipRepository.AnyAsync(UserPair.MatchesFriendship(pair), cancellationToken))
         {
-            throw new BusinessException(ALREADY_FRIENDS);
+            throw new BusinessException(ErrorCode.ALREADY_FRIENDS);
         }
 
         var hasPendingRequest = await friendRequestRepository.AnyAsync(
@@ -58,7 +57,7 @@ public sealed class FriendRequestService(
 
         if (hasPendingRequest)
         {
-            throw new BusinessException(PENDING_REQUEST_EXISTS);
+            throw new BusinessException(ErrorCode.PENDING_REQUEST_EXISTS);
         }
 
         var request = new FriendRequest(
@@ -90,31 +89,31 @@ public sealed class FriendRequestService(
             item => item.Id == requestId,
             includeDetails: false,
             cancellationToken: cancellationToken)
-        ?? throw new BusinessException(REQUEST_NOT_FOUND);
+        ?? throw new BusinessException(ErrorCode.REQUEST_NOT_FOUND);
 
         if (actorUserId != request.ReceiverUserId)
         {
-            throw new BusinessException(FORBIDDEN);
+            throw new BusinessException(ErrorCode.FORBIDDEN);
         }
 
         if (request.Status != FriendRequestStatus.PENDING)
         {
-            throw new BusinessException(REQUEST_NOT_PENDING);
+            throw new BusinessException(ErrorCode.REQUEST_NOT_PENDING);
         }
 
-        if (await userBlockRepository.IsBlockedAsync(
+        if (await userBlockService.IsBlockedAsync(
                 request.SenderUserId,
                 request.ReceiverUserId,
                 cancellationToken))
         {
-            throw new BusinessException(RELATIONSHIP_BLOCKED);
+            throw new BusinessException(ErrorCode.RELATIONSHIP_BLOCKED);
         }
 
         var pair = UserPair.Create(request.UserId1, request.UserId2);
 
         if (await friendshipRepository.AnyAsync(UserPair.MatchesFriendship(pair), cancellationToken))
         {
-            throw new BusinessException(ALREADY_FRIENDS);
+            throw new BusinessException(ErrorCode.ALREADY_FRIENDS);
         }
 
         var now = DateTimeOffset.UtcNow;
@@ -194,18 +193,18 @@ public sealed class FriendRequestService(
             item => item.Id == requestId,
             includeDetails: false,
             cancellationToken: cancellationToken)
-            ?? throw new BusinessException(REQUEST_NOT_FOUND);
+            ?? throw new BusinessException(ErrorCode.REQUEST_NOT_FOUND);
 
         var authorizedUserId = decline ? request.ReceiverUserId : request.SenderUserId;
 
         if (actorUserId != authorizedUserId)
         {
-            throw new BusinessException(FORBIDDEN);
+            throw new BusinessException(ErrorCode.FORBIDDEN);
         }
 
         if (request.Status != FriendRequestStatus.PENDING)
         {
-            throw new BusinessException(REQUEST_NOT_PENDING);
+            throw new BusinessException(ErrorCode.REQUEST_NOT_PENDING);
         }
 
         if (decline)

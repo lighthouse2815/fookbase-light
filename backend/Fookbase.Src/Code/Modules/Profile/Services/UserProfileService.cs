@@ -49,6 +49,16 @@ public sealed class UserProfileService(
         }
     }
 
+    internal async Task EnsureActiveProfileAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        if (!await userProfileRepository.AnyAsync(
+            profile => profile.UserId == userId && profile.User.IsActive,
+            cancellationToken))
+        {
+            throw new BusinessException(ErrorCode.USER_NOT_FOUND);
+        }
+    }
+
     public async Task<UserProfileResponse> GetAsync(
         Guid userId,
         Guid? viewerUserId = null,

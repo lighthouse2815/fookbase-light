@@ -6974,7 +6974,7 @@
     {"text": "Quyền riêng tư mặc định: bài viết PUBLIC, lời mời EVERYONE, danh sách bạn bè và theo dõi PUBLIC. Cài đặt được tạo khi chưa tồn tại; PATCH chỉ thay các giá trị được cung cấp.", "source": "Domain/Entities/UserPrivacySettings.cs"},
     {"text": "Ngày sinh đầy đủ chỉ trả cho chủ hồ sơ. Người xem đã đăng nhập có thể nhận tháng/ngày theo PUBLIC hoặc FRIENDS; mặc định BirthdayVisibility là ONLY_ME.", "source": "Services/UserProfileService.cs"},
     {"text": "Sinh nhật chỉ lấy từ bạn bè hoạt động, có ngày sinh, không đặt ONLY_ME và không bị chặn. Upcoming mặc định 7 ngày, cho phép 1 đến 30 ngày, không gồm hôm nay; ngày 29/2 được quy về ngày cuối tháng 2 khi cần.", "source": "Services/UserProfileService.cs"},
-    {"text": "Theo dõi và xem danh sách quan hệ tuân thủ chặn hai chiều và quyền PUBLIC, FRIENDS hoặc ONLY_ME. Chủ danh sách được xem danh sách của mình.", "source": "../Friends/Services/RelationshipQueryService.cs"}
+    {"text": "Theo dõi và xem danh sách quan hệ tuân thủ chặn hai chiều và quyền PUBLIC, FRIENDS hoặc ONLY_ME. Chủ danh sách được xem danh sách của mình.", "source": "Services/UserPrivacySettingsService.cs"}
   ],
   "usecases": [
     {
@@ -7044,26 +7044,26 @@
     {
       "id": "UC-US-08", "name": "Theo dõi người dùng", "group": "relationships",
       "goal": "Tạo quan hệ theo dõi một chiều trên trang cá nhân.", "actor": "Người dùng đã đăng nhập", "preconditions": "Đích khác bản thân, có tài khoản hoạt động và hồ sơ; không bị chặn ở cả hai chiều.",
-      "steps": ["Gọi POST users/{userId}/follow.", "UserFollowService kiểm tra đích và điều kiện chặn, tạo UserFollow trong giao dịch.", "Nếu hai người chưa là bạn, gửi thông báo theo dõi qua Notifications sau commit."],
-      "alternatives": ["Đã theo dõi: trả thành công mà không tạo trùng.", "Tự theo dõi, đích không đủ điều kiện hoặc bị chặn: từ chối."], "postconditions": "Quan hệ theo dõi được tạo; không tự tạo quan hệ bạn bè.",
-      "endpoints": ["POST /api/users/{userId:guid}/follow"], "tables": ["UserFollows", "AspNetUsers", "UserProfiles", "Friendships", "BlockedUsers", "Notifications"],
+      "steps": ["Gọi POST users/{userId}/follow.", "UserFollowService kiểm tra đích và điều kiện chặn, lưu UserFollow cùng thông báo trong một lần ghi.", "Sau khi lưu thành công, gửi thông báo theo dõi qua Notifications kể cả khi hai người đã là bạn bè."],
+      "alternatives": ["Đã theo dõi: trả 409 với mã follow_already_exists.", "Tự theo dõi, đích không đủ điều kiện hoặc bị chặn: từ chối."], "postconditions": "Quan hệ theo dõi được tạo; không tự tạo quan hệ bạn bè.",
+      "endpoints": ["POST /api/users/{userId:guid}/follow"], "tables": ["UserFollows", "AspNetUsers", "UserProfiles", "BlockedUsers", "Notifications"],
       "sources": ["../Friends/Controllers/UserFollowController.cs", "../Friends/Services/UserFollowService.cs"]
     },
     {
       "id": "UC-US-09", "name": "Bỏ theo dõi người dùng", "group": "relationships",
       "goal": "Xóa quan hệ theo dõi do chính người dùng tạo.", "actor": "Người dùng đã đăng nhập", "preconditions": "Đích khác bản thân.",
-      "steps": ["Gọi DELETE users/{userId}/follow.", "UserFollowService khóa cặp người dùng và xóa quan hệ theo dõi của người gọi nếu tồn tại."],
-      "alternatives": ["Chưa theo dõi: thao tác vẫn thành công.", "Đích là bản thân: từ chối."], "postconditions": "Không còn theo dõi theo chiều người gọi đến đích; các quan hệ khác giữ nguyên.",
+      "steps": ["Gọi DELETE users/{userId}/follow.", "UserFollowService tìm và xóa quan hệ theo dõi theo chiều từ người gọi đến đích."],
+      "alternatives": ["Chưa theo dõi: trả 404 với mã follow_not_found.", "Đích là bản thân: từ chối."], "postconditions": "Không còn theo dõi theo chiều người gọi đến đích; các quan hệ khác giữ nguyên.",
       "endpoints": ["DELETE /api/users/{userId:guid}/follow"], "tables": ["UserFollows"],
       "sources": ["../Friends/Controllers/UserFollowController.cs", "../Friends/Services/UserFollowService.cs"]
     },
     {
       "id": "UC-US-10", "name": "Xem danh sách theo dõi", "group": "relationships",
-      "goal": "Xem người theo dõi hoặc người được theo dõi của một tài khoản.", "actor": "Người dùng đã đăng nhập", "preconditions": "Chủ danh sách hoạt động, có hồ sơ; không bị chặn; được phép theo FollowListVisibility. limit từ 1 đến 100.",
-      "steps": ["Gọi users/{userId}/followers hoặc following với cursor và limit.", "UserFollowService kiểm tra quyền PUBLIC, FRIENDS hoặc chủ danh sách; xác minh cursor theo người xem, chủ danh sách và loại danh sách.", "Lọc hồ sơ đủ điều kiện, sắp xếp theo thời điểm theo dõi và trả trang cùng NextCursor."],
-      "alternatives": ["Không được phép xem hoặc đích không hợp lệ: trả không tìm thấy.", "Cursor hoặc limit không hợp lệ: từ chối. Không có quan hệ: trả trang rỗng."], "postconditions": "Trả danh sách được phép xem; không thay đổi quan hệ.",
+      "goal": "Xem người theo dõi hoặc người được theo dõi của một tài khoản.", "actor": "Người dùng đã đăng nhập", "preconditions": "Chủ danh sách có hồ sơ hoạt động và người xem được phép theo FollowListVisibility. offset từ 0, limit từ 1 đến 100.",
+      "steps": ["Gọi users/{userId}/followers hoặc following với offset và limit.", "UserFollowService kiểm tra quyền của người xem và trạng thái chặn hai chiều.", "Lọc hồ sơ đủ điều kiện, sắp xếp theo thời điểm theo dõi và ID giảm dần, rồi trả items, offset, limit và total."],
+      "alternatives": ["Trả 404 nếu người xem thiếu quyền hoặc tài khoản đích không hợp lệ.", "Từ chối offset hoặc limit không hợp lệ. Trả trang rỗng nếu không có kết quả tại offset yêu cầu."], "postconditions": "Trả danh sách được phép xem.",
       "endpoints": ["GET /api/users/{userId:guid}/followers", "GET /api/users/{userId:guid}/following"], "tables": ["UserFollows", "UserProfiles", "AspNetUsers", "UserPrivacySettings", "Friendships", "BlockedUsers"],
-      "sources": ["../Friends/Controllers/UserFollowController.cs", "../Friends/Services/UserFollowService.cs", "../Friends/DTOs/Requests/FollowPageRequest.cs"]
+      "sources": ["../Friends/Controllers/UserFollowController.cs", "../Friends/Services/UserFollowService.cs", "../Friends/DTOs/Responses/PagedResponse.cs"]
     },
     {
       "id": "UC-US-11", "name": "Xem bạn bè trên hồ sơ", "group": "relationships",
@@ -7093,7 +7093,8 @@
     {"id": "user", "name": "Người dùng", "role": "Đã đăng nhập; xem quan hệ, khám phá bạn bè, hủy kết bạn, chặn và quản lý thông báo của mình."}
   ],
   "rules": [
-    {"text": "Mọi endpoint Friends yêu cầu đăng nhập. Không gửi lời mời, hủy kết bạn hoặc chặn chính mình; trạng thái với bản thân được trả là self.", "source": "Controllers/FriendsController.cs"},
+    {"text": "Các API Friends yêu cầu đăng nhập.", "source": "Controllers/FriendSuggestionController.cs"},
+    {"text": "Không gửi lời mời, hủy kết bạn hoặc chặn chính mình.", "source": "../../Shared/ErrorHandling/ErrorCode.cs"},
     {"text": "Cặp người dùng được chuẩn hóa theo thứ tự ID. Mỗi cặp chỉ có một lời mời PENDING và một Friendship; thay đổi quan hệ dùng giao dịch cùng khóa theo cặp để tránh xử lý đồng thời bị trùng.", "source": "Services/FriendRequestService.cs"},
     {"text": "Gửi lời mời bị từ chối khi đã là bạn, đã có lời mời PENDING ở bất kỳ chiều nào, bị chặn hai chiều hoặc không thỏa chính sách FRIENDS_OF_FRIENDS của người nhận.", "source": "Services/FriendRequestService.cs"},
     {"text": "Chỉ người nhận được chấp nhận hoặc từ chối; chỉ người gửi được hủy. Các thao tác này yêu cầu trạng thái PENDING và lưu RespondedAtUtc.", "source": "Domain/Entities/FriendRequest.cs"},
@@ -7200,7 +7201,7 @@
       "alternatives": ["Phân trang không hợp lệ: trả lỗi. Không có thông báo chưa đọc: trả trang rỗng."],
       "postconditions": "Trả thông báo chưa đọc; thao tác xem không tự đánh dấu đã đọc.",
       "endpoints": ["GET /api/friends/notifications/unread"], "tables": ["Notifications", "FriendRequests"],
-      "sources": ["Controllers/FriendsController.cs", "Services/FriendRequestService.cs"]
+      "sources": ["../Notifications/Controllers/NotificationsController.cs", "../Notifications/Services/NotificationService.cs"]
     },
     {
       "id": "UC-FR-12", "name": "Đánh dấu thông báo đã đọc", "group": "notifications",
@@ -7209,16 +7210,7 @@
       "alternatives": ["Thông báo không tồn tại hoặc không thuộc người gọi: trả không tìm thấy.", "Đã đọc: giữ thời điểm đọc đầu tiên và vẫn thành công."],
       "postconditions": "Thông báo đã đọc; không còn xuất hiện trong danh sách unread.",
       "endpoints": ["POST /api/friends/notifications/{notificationId:guid}/read"], "tables": ["Notifications"],
-      "sources": ["Controllers/FriendsController.cs", "Services/FriendRequestService.cs", "../Notifications/Domain/Entities/Notification.cs"]
-    },
-    {
-      "id": "UC-FR-13", "name": "Xem trạng thái quan hệ", "group": "friendships",
-      "goal": "Biết trạng thái bạn bè hoặc lời mời giữa mình và tài khoản khác.", "actor": "Người dùng đã đăng nhập", "preconditions": "Có userId đích hợp lệ.",
-      "steps": ["Gọi friends/status/{userId}.", "Hệ thống ưu tiên kiểm tra self, blocked, friends rồi lời mời PENDING và trả trạng thái tương ứng."],
-      "alternatives": ["Không có quan hệ: trả none. Lời mời được phân biệt request_sent hoặc request_received theo người gọi."],
-      "postconditions": "Trả self, blocked, friends, request_sent, request_received hoặc none; kèm requestId khi có lời mời đang chờ.",
-      "endpoints": ["GET /api/friends/status/{userId:guid}"], "tables": ["BlockedUsers", "Friendships", "FriendRequests"],
-      "sources": ["Controllers/FriendsController.cs", "Services/RelationshipQueryService.cs"]
+      "sources": ["../Notifications/Controllers/NotificationsController.cs", "../Notifications/Services/NotificationService.cs", "../Notifications/Domain/Entities/Notification.cs"]
     },
     {
       "id": "UC-FR-14", "name": "Xem bạn chung", "group": "friendships",
@@ -7231,12 +7223,12 @@
     },
     {
       "id": "UC-FR-15", "name": "Xem gợi ý kết bạn", "group": "friendships",
-      "goal": "Khám phá tài khoản có bạn chung, nhóm chung hoặc trang cùng theo dõi.", "actor": "Người dùng đã đăng nhập", "preconditions": "Cursor hợp lệ cho người xem; limit trong giới hạn cấu hình, không vượt 50.",
-      "steps": ["Gọi friends/suggestions với cursor và limit.", "Hệ thống lấy ứng viên từ bạn của bạn, nhóm chung chưa bị xóa và trang PUBLISHED cùng theo dõi; giới hạn ứng viên theo từng nguồn.", "Loại bản thân, tài khoản không hoạt động, bạn hiện tại, cặp đang chờ và người bị chặn; chấm điểm theo trọng số cấu hình.", "Sắp xếp điểm giảm dần, ID tăng dần và trả trang, NextCursor cùng các số lượng chung."],
-      "alternatives": ["Cursor sai, thuộc người xem khác hoặc limit không hợp lệ: từ chối.", "Không có ứng viên đủ điều kiện: trả trang rỗng."],
-      "postconditions": "Trả gợi ý với trạng thái chưa kết bạn; không tự gửi lời mời.",
+      "goal": "Khám phá tài khoản có bạn chung, nhóm chung hoặc trang cùng theo dõi.", "actor": "Người dùng đã đăng nhập", "preconditions": "Offset không âm, limit từ 1 đến 50 và trong giới hạn cấu hình.",
+      "steps": ["Gọi friends/suggestions với offset và limit.", "Hệ thống lấy ứng viên từ bạn của bạn, nhóm chung chưa bị xóa và trang PUBLISHED cùng theo dõi; giới hạn ứng viên theo từng nguồn.", "Loại bản thân, tài khoản không hoạt động, bạn hiện tại, cặp đang chờ và người bị chặn; chấm điểm theo trọng số cấu hình.", "Sắp xếp điểm giảm dần, ID tăng dần rồi trả items, offset, limit và total."],
+      "alternatives": ["Offset hoặc limit không hợp lệ: từ chối.", "Không có ứng viên đủ điều kiện hoặc offset vượt tổng số: trả trang rỗng."],
+      "postconditions": "Trả hồ sơ gợi ý, số bạn chung và trạng thái theo dõi. Lời mời kết bạn chỉ được gửi khi người dùng chọn Thêm bạn bè.",
       "endpoints": ["GET /api/friends/suggestions"], "tables": ["Friendships", "FriendRequests", "BlockedUsers", "UserProfiles", "AspNetUsers", "UserFollows", "Groups", "GroupMembers", "Pages", "PageFollowers"],
-      "sources": ["Controllers/FriendsController.cs", "Services/FriendSuggestionService.cs", "Config/FriendSuggestionOptions.cs", "Common/FriendSuggestionCursor.cs"]
+      "sources": ["Controllers/FriendSuggestionController.cs", "Services/FriendSuggestionService.cs", "Config/FriendSuggestionOptions.cs"]
     }
   ]
 }
@@ -9910,7 +9902,7 @@
       "sources": [
         "Controllers/StoriesController.cs",
         "Services/StoriesService.cs",
-        "../Friends/Services/RelationshipQueryService.cs",
+        "../Friends/Services/UserBlockService.cs",
         "DTOs/Responses/StoryTrayResponse.cs",
         "DTOs/Responses/StoryTrayAuthorResponse.cs"
       ]
@@ -9953,7 +9945,7 @@
       "sources": [
         "Controllers/StoriesController.cs",
         "Services/StoriesService.cs",
-        "../Friends/Services/RelationshipQueryService.cs",
+        "../Friends/Services/UserBlockService.cs",
         "DTOs/Responses/StoryResponse.cs"
       ]
     },
@@ -10069,7 +10061,7 @@
         "Controllers/StoriesController.cs",
         "Services/StoriesService.cs",
         "Domain/Entities/StoryView.cs",
-        "../Friends/Services/RelationshipQueryService.cs"
+        "../Friends/Services/UserBlockService.cs"
       ]
     },
     {
@@ -10492,7 +10484,7 @@
         "Services/ReelsService.cs",
         "Services/ReelMediaQuery.cs",
         "../Posts/Services/PostVisibility.cs",
-        "../Friends/Services/RelationshipQueryService.cs"
+        "../Friends/Services/UserBlockService.cs"
       ]
     },
     {
@@ -11908,7 +11900,7 @@
         "Services/GroupsService.cs",
         "Services/GroupPostAccessService.cs",
         "../Posts/Services/PostsService.cs",
-        "../Friends/Services/RelationshipQueryService.cs"
+        "../Friends/Services/UserBlockService.cs"
       ],
       "support": [
         "posts"
@@ -12025,7 +12017,7 @@
         "Controllers/GroupsController.cs",
         "Services/GroupsService.cs",
         "../Posts/Services/PostsService.cs",
-        "../Friends/Services/RelationshipQueryService.cs",
+        "../Friends/Services/UserBlockService.cs",
         "DTOs/Responses/GroupFeedItemResponse.cs"
       ],
       "support": [

@@ -1,10 +1,16 @@
+using Fookbase.Api.Modules.Friends.DTOs.Responses;
 using Fookbase.Api.Modules.Friends.Entities;
+using Fookbase.Api.Modules.Friends.Mappers;
 using Microsoft.EntityFrameworkCore;
+using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Friends.Repositories;
 
-public sealed class UserBlockRepository(FookbaseDbContext dbContext)
+public sealed class UserBlockRepository(FookbaseDbContextProvider dbContextProvider)
+    : EfCoreRepository<FookbaseDbContext, UserBlock>(dbContextProvider)
 {
+    private readonly FookbaseDbContext dbContext = dbContextProvider.Context;
+
     internal Task<List<Guid>> LoadBlockedUserIdsAsync(
         Guid actorUserId,
         Guid[] relationshipUserIds,
@@ -28,33 +34,24 @@ public sealed class UserBlockRepository(FookbaseDbContext dbContext)
                 : block.BlockerUserId)
             .ToHashSetAsync(cancellationToken);
 
-    internal Task<bool> HasBlockFromUserAsync(Guid actorUserId, Guid blockedUserId, CancellationToken cancellationToken) =>
-        dbContext.BlockedUsers.AnyAsync(
-                block => block.BlockerUserId == actorUserId && block.BlockedUserId == blockedUserId,
-                cancellationToken);
-
-    internal Task<UserBlock?> FindBlockForUpdateAsync(
-        Guid actorUserId,
-        Guid blockedUserId,
-        CancellationToken cancellationToken) =>
-        dbContext.BlockedUsers.SingleOrDefaultAsync(
-            item => item.BlockerUserId == actorUserId && item.BlockedUserId == blockedUserId,
-            cancellationToken);
-
-    internal IQueryable<UserBlock> QueryBlocksByUser(Guid userId) =>
-        dbContext.BlockedUsers.AsNoTracking()
+    internal async Task<PagedResponse<BlockedUserResponse>> LoadBlockedUsersPageAsync(
+        Guid userId,
+        int offset,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        var query = dbContext.BlockedUsers.AsNoTracking()
             .Where(block => block.BlockerUserId == userId);
 
-    internal Task<bool> IsBlockedAsync(Guid firstUserId, Guid secondUserId, CancellationToken cancellationToken) =>
-        dbContext.BlockedUsers.AnyAsync(
-            block =>
-                (block.BlockerUserId == firstUserId && block.BlockedUserId == secondUserId) ||
-                (block.BlockerUserId == secondUserId && block.BlockedUserId == firstUserId),
-            cancellationToken);
+        var total = await query.CountAsync(cancellationToken);
 
-    internal void AddBlockedUser(UserBlock item) =>
-        dbContext.BlockedUsers.Add(item);
+        var items = await query.OrderByDescending(block => block.CreatedAtUtc)
+            .ThenBy(block => block.BlockedUserId)
+            .Skip(offset)
+            .Take(limit)
+            .Select(UserBlockMapper.ProjectBlockedUserResponse)
+            .ToListAsync(cancellationToken);
 
-    internal void RemoveBlockedUser(UserBlock item) =>
-        dbContext.BlockedUsers.Remove(item);
+        return new PagedResponse<BlockedUserResponse>(items, offset, limit, total);
+    }
 }

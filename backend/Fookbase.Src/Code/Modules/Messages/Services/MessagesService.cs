@@ -23,7 +23,7 @@ public sealed class MessagesService(
     FookbaseUnitOfWork unitOfWork,
     TimeProvider timeProvider,
     IHubContext<MessagesHub> hubContext,
-    RelationshipQueryService relationshipQueries,
+    UserBlockService userBlockService,
     MediaService mediaService,
     MediaReadService mediaRead,
     PushNotificationService pushNotifications)
@@ -41,7 +41,7 @@ public sealed class MessagesService(
         if (!access.Succeeded) return ApplicationResult<MessageHistoryResponse>.Failure(access.Error!);
         var relationshipError = await conversations.ValidateConversationRelationshipAsync(access.Value!.Conversation, actorUserId, cancellationToken);
         if (relationshipError is not null) return ApplicationResult<MessageHistoryResponse>.Failure(relationshipError);
-        var blockedUserIds = (await relationshipQueries.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
+        var blockedUserIds = (await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
         var query = repository.QueryVisibleConversationMessages(conversationId, blockedUserIds);
         if (cursor is not null)
             query = query.Where(message => message.CreatedAtUtc < cursor.CreatedAtUtc ||
@@ -60,7 +60,7 @@ public sealed class MessagesService(
         var (conversation, participant) = access.Value!;
         var relationshipError = await conversations.ValidateConversationRelationshipAsync(conversation, actorUserId, cancellationToken);
         if (relationshipError is not null) return ApplicationResult<bool>.Failure(relationshipError);
-        var blockedUserIds = (await relationshipQueries.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
+        var blockedUserIds = (await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
         var lastRead = request.LastReadMessageId is null
             ? await repository.FindLatestVisibleMessageAsync(conversationId, blockedUserIds, cancellationToken)
             : await repository.FindVisibleMessageForUpdateAsync(conversationId, request.LastReadMessageId.Value, blockedUserIds, cancellationToken);
@@ -156,11 +156,11 @@ public sealed class MessagesService(
             repository.AddMessageNotification(new MessageNotification(Guid.NewGuid(), recipient.UserId, conversationId, message.Id, now));
         }
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        var actorBlockedUserIds = (await relationshipQueries.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
+        var actorBlockedUserIds = (await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
         var response = (await BuildMessageResponsesAsync([message], actorUserId, actorBlockedUserIds, cancellationToken))[0];
         foreach (var recipient in recipients)
         {
-            var recipientBlockedUserIds = (await relationshipQueries.GetAccessSnapshotAsync(recipient, cancellationToken)).BlockedUserIds;
+            var recipientBlockedUserIds = (await userBlockService.GetAccessSnapshotAsync(recipient, cancellationToken)).BlockedUserIds;
             var recipientResponse = (await BuildMessageResponsesAsync([message], recipient, recipientBlockedUserIds, cancellationToken))[0];
             var sidebar = await conversations.BuildConversationResponseAsync(conversation, recipient, cancellationToken);
             await hubContext.Clients.User(recipient.ToString()).SendAsync("MessageReceived", new IncomingMessageResponse(sidebar, recipientResponse), cancellationToken);
@@ -188,7 +188,7 @@ public sealed class MessagesService(
                 "message_cannot_be_edited", "Only active text messages can be edited.", ApplicationErrorType.CONFLICT));
         }
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        var actorBlockedUserIds = (await relationshipQueries.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
+        var actorBlockedUserIds = (await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
         var response = (await BuildMessageResponsesAsync([message], actorUserId, actorBlockedUserIds, cancellationToken))[0];
         await NotifyMessageChangedAsync(access.Value!.Conversation, actorUserId, "MessageEdited", message, cancellationToken);
         return ApplicationResult<MessageResponse>.Success(response);
@@ -216,14 +216,14 @@ public sealed class MessagesService(
         if (!access.Succeeded) return ApplicationResult<IReadOnlyList<MessageResponse>>.Failure(access.Error!);
         var relationshipError = await conversations.ValidateConversationRelationshipAsync(access.Value!.Conversation, actorUserId, cancellationToken);
         if (relationshipError is not null) return ApplicationResult<IReadOnlyList<MessageResponse>>.Failure(relationshipError);
-        var blocked = (await relationshipQueries.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
+        var blocked = (await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
         var messages = await repository.SearchConversationMessagesAsync(conversationId, blocked, query, cancellationToken);
         return ApplicationResult<IReadOnlyList<MessageResponse>>.Success(await BuildMessageResponsesAsync(messages, actorUserId, blocked, cancellationToken));
     }
 
     public async Task<ApplicationResult<MediaReadUrlResponse>> CreateMessageMediaReadUrlAsync(Guid actorUserId, Guid mediaId, CancellationToken cancellationToken = default)
     {
-        var blockedUserIds = (await relationshipQueries.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
+        var blockedUserIds = (await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
         var candidates = await repository.FindMediaConversationIdsAsync(actorUserId, mediaId, blockedUserIds, cancellationToken);
         var authorized = false;
         foreach (var conversation in candidates)
@@ -244,7 +244,7 @@ public sealed class MessagesService(
 
     public async Task<ApplicationResult<PagedResponse<IncomingMessageResponse>>> GetUnreadNotificationsAsync(Guid actorUserId, int offset, int limit, CancellationToken cancellationToken = default)
     {
-        var accessSnapshot = await relationshipQueries.GetAccessSnapshotAsync(actorUserId, cancellationToken);
+        var accessSnapshot = await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken);
         var blocked = accessSnapshot.BlockedUserIds;
         var permittedDirectUsers = accessSnapshot.FriendUserIds.Except(blocked).ToArray();
         var query = repository.QueryUnreadNotifications(actorUserId, blocked, permittedDirectUsers);
@@ -321,7 +321,7 @@ public sealed class MessagesService(
         var storyIds = references.Select(reference => reference.StoryId).Distinct().ToArray();
         var now = timeProvider.GetUtcNow();
         var stories = await repository.LoadStoriesAsync(storyIds, now, cancellationToken);
-        var snapshot = await relationshipQueries.GetAccessSnapshotAsync(viewerUserId, cancellationToken);
+        var snapshot = await userBlockService.GetAccessSnapshotAsync(viewerUserId, cancellationToken);
         var mediaIds = stories.Values.Select(story => story.MediaId).Distinct().ToArray();
         var mediaTypes = mediaIds.Length == 0
             ? new Dictionary<Guid, string>()
@@ -354,7 +354,7 @@ public sealed class MessagesService(
         var recipients = await conversations.GetVisibleRecipientUserIdsForMessageAsync(conversation, actorUserId, message.SenderUserId, cancellationToken);
         foreach (var recipient in recipients)
         {
-            var blockedUserIds = (await relationshipQueries.GetAccessSnapshotAsync(recipient, cancellationToken)).BlockedUserIds;
+            var blockedUserIds = (await userBlockService.GetAccessSnapshotAsync(recipient, cancellationToken)).BlockedUserIds;
             var response = (await BuildMessageResponsesAsync([message], recipient, blockedUserIds, cancellationToken))[0];
             await hubContext.Clients.User(recipient.ToString()).SendAsync(eventName, response, cancellationToken);
         }

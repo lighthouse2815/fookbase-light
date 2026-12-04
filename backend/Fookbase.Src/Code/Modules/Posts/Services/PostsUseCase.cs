@@ -13,7 +13,7 @@ public sealed class PostsUseCase(
     PostsService postsService,
     PostCommentsService commentsService,
     PostReactionsService reactionsService,
-    RelationshipQueryService relationshipQueries,
+    UserBlockService userBlockService,
     GroupPostAccessService groupPostAccessService,
     PagePostAccessService pagePostAccessService,
     MediaService mediaService,
@@ -249,30 +249,11 @@ public sealed class PostsUseCase(
         }
     }
 
-    public async Task<ApplicationResult> DeletePostAsync(
+    public Task<ApplicationResult> DeletePostAsync(
         Guid actorUserId,
         Guid postId,
-        CancellationToken cancellationToken = default)
-    {
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        try
-        {
-            var result = await postsService.DeletePostAsync(actorUserId, postId, cancellationToken);
-            if (!result.Succeeded)
-            {
-                await transaction.RollbackAsync(cancellationToken);
-                return result;
-            }
-
-            await transaction.CommitAsync(cancellationToken);
-            return ApplicationResult.Success();
-        }
-        catch
-        {
-            await transaction.RollbackAsync(CancellationToken.None);
-            throw;
-        }
-    }
+        CancellationToken cancellationToken = default) =>
+        postsService.DeletePostAsync(actorUserId, postId, cancellationToken);
 
     public Task<ApplicationResult<PostResponse>> SetPostPinnedAsync(
         Guid actorUserId,
@@ -281,29 +262,10 @@ public sealed class PostsUseCase(
         CancellationToken cancellationToken = default) =>
         postsService.SetPostPinnedAsync(actorUserId, postId, isPinned, cancellationToken);
 
-    public async Task<ApplicationResult> DeletePostForModerationAsync(
+    public Task<ApplicationResult> DeletePostForModerationAsync(
         Guid postId,
-        CancellationToken cancellationToken = default)
-    {
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        try
-        {
-            var result = await postsService.DeletePostForModerationAsync(postId, cancellationToken);
-            if (!result.Succeeded)
-            {
-                await transaction.RollbackAsync(cancellationToken);
-                return result;
-            }
-
-            await transaction.CommitAsync(cancellationToken);
-            return ApplicationResult.Success();
-        }
-        catch
-        {
-            await transaction.RollbackAsync(CancellationToken.None);
-            throw;
-        }
-    }
+        CancellationToken cancellationToken = default) =>
+        postsService.DeletePostForModerationAsync(postId, cancellationToken);
 
     public async Task<ApplicationResult<PostResponse>> GetPostAsync(
         Guid? viewerUserId,
@@ -425,7 +387,7 @@ public sealed class PostsUseCase(
         }
 
         var page = reactions.Value!;
-        var statuses = await relationshipQueries.GetStatusesAsync(
+        var statuses = await userBlockService.GetStatusesAsync(
             actorUserId,
             page.Items.Select(reaction => reaction.UserId).ToArray(),
             cancellationToken);
@@ -517,7 +479,7 @@ public sealed class PostsUseCase(
         Guid viewerUserId,
         CancellationToken cancellationToken)
     {
-        var relationships = await relationshipQueries.GetAccessSnapshotAsync(viewerUserId, cancellationToken);
+        var relationships = await userBlockService.GetAccessSnapshotAsync(viewerUserId, cancellationToken);
         return new PostViewerContext(
             viewerUserId,
             relationships.FriendUserIds,

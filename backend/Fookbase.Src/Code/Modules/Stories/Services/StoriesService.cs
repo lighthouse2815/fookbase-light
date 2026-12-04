@@ -25,7 +25,7 @@ public sealed class StoriesService(
     StoryViewsRepository storyViewRepository,
     StoryReactionsRepository storyReactionRepository,
     FookbaseUnitOfWork unitOfWork,
-    RelationshipQueryService relationshipQueries,
+    UserBlockService userBlockService,
     MediaService mediaService,
     MediaReadService mediaRead,
     MessagesService messagesService,
@@ -65,20 +65,10 @@ public sealed class StoriesService(
         var story = new Story(
             Guid.NewGuid(), actorUserId, mediaId, caption, parsedPrivacy, now,
             now.AddHours(options.LifetimeHours));
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        try
-        {
-            await repository.InsertAsync(story, cancellationToken: cancellationToken);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            return ApplicationResult<StoryResponse>.Success(
-                (await LoadResponsesAsync([story], actorUserId, cancellationToken))[0]);
-        }
-        catch
-        {
-            await transaction.RollbackAsync(CancellationToken.None);
-            throw;
-        }
+        await repository.InsertAsync(story, cancellationToken: cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return ApplicationResult<StoryResponse>.Success(
+            (await LoadResponsesAsync([story], actorUserId, cancellationToken))[0]);
     }
 
     public async Task<ApplicationResult<StoryTrayResponse>> GetActiveTrayAsync(
@@ -310,7 +300,7 @@ public sealed class StoriesService(
         Guid viewerUserId,
         CancellationToken cancellationToken)
     {
-        var snapshot = await relationshipQueries.GetAccessSnapshotAsync(viewerUserId, cancellationToken);
+        var snapshot = await userBlockService.GetAccessSnapshotAsync(viewerUserId, cancellationToken);
         return new StoryAccessContext(viewerUserId, snapshot.FriendUserIds, snapshot.BlockedUserIds);
     }
 

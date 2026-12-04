@@ -41,11 +41,9 @@ public sealed class GroupsService(
             actorUserId,
             now);
         var owner = new GroupMember(group.Id, actorUserId, GroupMemberRole.OWNER, now);
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         await repository.InsertAsync(group, cancellationToken: cancellationToken);
         repository.AddGroupMember(owner);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
         return ApplicationResult<GroupResponse>.Success(GroupsMapper.ToGroupResponse(group, 1, owner.Role));
     }
 
@@ -175,11 +173,13 @@ public sealed class GroupsService(
             }
         }
 
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        await using var transaction = coverChanged
+            ? await unitOfWork.BeginTransactionAsync(cancellationToken)
+            : null;
         group.Update(request.Name, request.Description, privacy, timeProvider.GetUtcNow());
         group.SetCover(desiredCoverMediaId, timeProvider.GetUtcNow());
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        if (coverChanged)
+        if (transaction is not null)
         {
             await postsService.CreateImageUpdatePostAsync(
                 actorUserId,
@@ -189,8 +189,8 @@ public sealed class GroupsService(
                 group.Id,
                 request.CoverMediaId!.Value,
                 cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
         }
-        await transaction.CommitAsync(cancellationToken);
 
         return ApplicationResult<GroupResponse>.Success(GroupsMapper.ToGroupResponse(group, group.MemberCount, actorRole));
     }
@@ -211,10 +211,8 @@ public sealed class GroupsService(
             return ApplicationResult.Failure(GroupErrors.Forbidden);
         }
 
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         group.Delete(timeProvider.GetUtcNow());
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
         return ApplicationResult.Success();
     }
 

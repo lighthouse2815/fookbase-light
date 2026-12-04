@@ -1,5 +1,4 @@
 using System.ComponentModel.DataAnnotations;
-using Fookbase.Api.Modules.Friends.Common;
 using Fookbase.Api.Modules.Friends.Services;
 using Fookbase.Api.Modules.Identity.Common;
 using Microsoft.AspNetCore.Authorization;
@@ -40,8 +39,8 @@ public sealed class UserFollowController(UserFollowService userFollowService) : 
     public async Task<IResult> GetFollowersAsync(
         Guid userId,
         CancellationToken cancellationToken,
-        [ValidFollowCursor(ErrorMessage = "Con trỏ danh sách theo dõi không hợp lệ.")]
-        string? cursor = null,
+        [Range(0, int.MaxValue, ErrorMessage = "Vị trí bắt đầu phải không âm.")]
+        int offset = 0,
         [Range(1, 100, ErrorMessage = "Số kết quả phải từ {1} đến {2}.")]
         int limit = 20,
         [StringLength(100)] string? search = null)
@@ -50,7 +49,7 @@ public sealed class UserFollowController(UserFollowService userFollowService) : 
             await userFollowService.GetFollowersAsync(
                 User.GetUserId(),
                 userId,
-                cursor,
+                offset,
                 limit,
                 cancellationToken,
                 search));
@@ -60,8 +59,8 @@ public sealed class UserFollowController(UserFollowService userFollowService) : 
     public async Task<IResult> GetFollowingAsync(
         Guid userId,
         CancellationToken cancellationToken,
-        [ValidFollowCursor(ErrorMessage = "Con trỏ danh sách theo dõi không hợp lệ.")]
-        string? cursor = null,
+        [Range(0, int.MaxValue, ErrorMessage = "Vị trí bắt đầu phải không âm.")]
+        int offset = 0,
         [Range(1, 100, ErrorMessage = "Số kết quả phải từ {1} đến {2}.")]
         int limit = 20,
         [StringLength(100)] string? search = null)
@@ -70,7 +69,7 @@ public sealed class UserFollowController(UserFollowService userFollowService) : 
             await userFollowService.GetFollowingAsync(
                 User.GetUserId(),
                 userId,
-                cursor,
+                offset,
                 limit,
                 cancellationToken,
                 search));

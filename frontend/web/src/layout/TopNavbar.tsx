@@ -11,6 +11,7 @@ import { dismissToast, showToast } from '../shared/toastState'
 import NotificationCenter from '../shared/components/NotificationCenter'
 import SystemAnnouncementDialog from '../shared/components/SystemAnnouncementDialog'
 import GlobalSearch from '../pages/search/GlobalSearch'
+import { blockedUsersPath } from '../routes/paths'
 import { Mascot } from 'page-mascot'
 import { SidebarLinks } from './Sidebar'
 
@@ -721,6 +722,11 @@ export default function TopNavbar() {
                   </Link>
                   <div className="my-2 border-t border-border" />
                   <Link to="/settings/privacy" onClick={() => setActiveHeaderPopup(null)} className="flex items-center gap-3 rounded-xl px-2 py-2.5 text-sm text-text no-underline hover:bg-surface-2"><span className="grid h-9 w-9 place-items-center rounded-full bg-surface-2"><SettingsIcon /></span><span className="flex-1 font-medium">Cài đặt và quyền riêng tư</span><span className="text-2xl text-text-muted">›</span></Link>
+                  <Link to={blockedUsersPath} onClick={() => setActiveHeaderPopup(null)} className="flex items-center gap-3 rounded-xl px-2 py-2.5 text-sm text-text no-underline hover:bg-surface-2">
+                    <span aria-hidden="true" className="grid h-9 w-9 place-items-center rounded-full bg-surface-2 text-xl">⊘</span>
+                    <span className="flex-1 font-medium">{t('blockedUsersMenu')}</span>
+                    <span aria-hidden="true" className="text-2xl text-text-muted">›</span>
+                  </Link>
                   <Link to="/settings/security" onClick={() => setActiveHeaderPopup(null)} className="flex items-center gap-3 rounded-xl px-2 py-2.5 text-sm text-text no-underline hover:bg-surface-2"><span className="grid h-9 w-9 place-items-center rounded-full bg-surface-2"><HelpIcon /></span><span className="flex-1 font-medium">Trợ giúp và bảo mật</span><span className="text-2xl text-text-muted">›</span></Link>
                   <button type="button" onClick={() => setIsAppearanceOpen(true)} className="flex w-full items-center gap-3 rounded-xl border-0 bg-transparent px-2 py-2.5 text-left text-sm text-text cursor-pointer hover:bg-surface-2"><span className="grid h-9 w-9 place-items-center rounded-full bg-surface-2"><MoonIcon /></span><span className="flex-1 font-medium">Màn hình và trợ năng</span><span className="text-2xl text-text-muted">›</span></button>
                   <button type="button" onClick={() => void signOut()} className="flex w-full items-center gap-3 rounded-xl border-0 bg-transparent px-2 py-2.5 text-left text-sm text-text cursor-pointer hover:bg-surface-2"><span className="grid h-9 w-9 place-items-center rounded-full bg-surface-2"><LogoutIcon /></span><span className="font-medium">{t('signOut')}</span></button>

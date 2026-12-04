@@ -14,7 +14,7 @@ namespace Fookbase.Api.Modules.Groups.Services;
 public sealed class GroupPostsService(
     GroupsRepository repository,
     GroupPostAccessService groupPostAccessService,
-    RelationshipQueryService relationshipQueries,
+    UserBlockService userBlockService,
     PostsUseCase postsUseCase,
     PostResponseLoader postResponses)
 {
@@ -25,7 +25,7 @@ public sealed class GroupPostsService(
         CancellationToken cancellationToken = default)
     {
         var cursor = GroupCursor.DecodeOrNull(cursorValue);
-        var blockedUserIds = (await relationshipQueries.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
+        var blockedUserIds = (await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
         var joinedGroupIds = repository.QueryJoinedGroupIds(actorUserId);
         var query = repository.QueryJoinedGroupPosts(joinedGroupIds, blockedUserIds);
         if (cursor is not null)
@@ -96,7 +96,7 @@ public sealed class GroupPostsService(
         var cursor = GroupCursor.DecodeOrNull(cursorValue);
         IReadOnlySet<Guid> blockedUserIds = viewerUserId is null
             ? new HashSet<Guid>()
-            : (await relationshipQueries.GetAccessSnapshotAsync(viewerUserId.Value, cancellationToken)).BlockedUserIds;
+            : (await userBlockService.GetAccessSnapshotAsync(viewerUserId.Value, cancellationToken)).BlockedUserIds;
         var query = repository.QueryGroupPosts(groupId, blockedUserIds);
         if (cursor is not null)
         {

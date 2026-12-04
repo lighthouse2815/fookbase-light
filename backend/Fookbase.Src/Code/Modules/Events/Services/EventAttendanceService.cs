@@ -99,7 +99,6 @@ public sealed class EventAttendanceService(
         var item = await repository.QueryEvents().SingleOrDefaultAsync(x => x.Id == invitation.EventId, ct);
         if (item is null || item.Status != EventStatus.PUBLISHED)
             return NotFound<EventInvitationResponse>();
-        await using var tx = await unitOfWork.BeginTransactionAsync(ct);
         if (accept)
         {
             invitation.Accept(time.GetUtcNow());
@@ -116,7 +115,6 @@ public sealed class EventAttendanceService(
         else
             invitation.Decline(time.GetUtcNow());
         await unitOfWork.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
         return ApplicationResult<EventInvitationResponse>.Success(await ToInvitationAsync(invitation, actor, ct));
     }
 

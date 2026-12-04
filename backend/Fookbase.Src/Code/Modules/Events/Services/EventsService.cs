@@ -47,7 +47,6 @@ public sealed class EventsService(
         }
         try
         {
-            await using var tx = await unitOfWork.BeginTransactionAsync(ct);
             var item = new Event(
                 Guid.NewGuid(),
                 request.Name,
@@ -67,7 +66,6 @@ public sealed class EventsService(
             await repository.InsertAsync(item, cancellationToken: ct);
             item.SetCover(request.CoverMediaId, time.GetUtcNow());
             await unitOfWork.SaveChangesAsync(ct);
-            await tx.CommitAsync(ct);
             return ApplicationResult<EventResponse>.Success(await eventResponses.LoadAsync(item, actor, ct));
         }
         catch (ArgumentException ex) { return Bad<EventResponse>("invalid_event", ex.Message); }
@@ -105,7 +103,6 @@ public sealed class EventsService(
         try
         {
             var previousDetails = (item.StartsAtUtc, item.EndsAtUtc, item.LocationType, item.LocationName, item.Address, item.OnlineUrl);
-            await using var tx = await unitOfWork.BeginTransactionAsync(ct);
             item.Update(
                 request.Name,
                 request.Description,
@@ -121,7 +118,6 @@ public sealed class EventsService(
             item.SetCover(desired, time.GetUtcNow());
             var queuedNotifications = changed ? await QueueParticipantNotificationsAsync(item, NotificationType.EVENT_UPDATED, ct) : new List<Notification>();
             await unitOfWork.SaveChangesAsync(ct);
-            await tx.CommitAsync(ct);
             foreach (var notification in queuedNotifications)
                 await notifications.PublishAsync(notification, ct);
             return ApplicationResult<EventResponse>.Success(await eventResponses.LoadAsync(item, actor, ct));
@@ -137,10 +133,8 @@ public sealed class EventsService(
             return NotFound();
         if (!await access.CanManageAsync(item, actor, ct))
             return Forbidden();
-        await using var tx = await unitOfWork.BeginTransactionAsync(ct);
         item.Delete(time.GetUtcNow());
         await unitOfWork.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
         return ApplicationResult.Success();
     }
     public Task<ApplicationResult<EventCursorPageResponse<EventResponse>>> GetMineAsync(

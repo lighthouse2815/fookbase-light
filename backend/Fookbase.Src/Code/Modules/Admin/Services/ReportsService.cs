@@ -20,7 +20,7 @@ namespace Fookbase.Api.Modules.Admin.Services;
 public sealed class ReportsService(
     ReportsRepository repository,
     FookbaseUnitOfWork unitOfWork,
-    RelationshipQueryService relationshipQueries,
+    UserBlockService userBlockService,
     GroupPostAccessService groupPostAccessService,
     PagePostAccessService pagePostAccessService,
     TimeProvider timeProvider)
@@ -58,7 +58,7 @@ public sealed class ReportsService(
 
         if (post.ContainerType == PostContainerType.GROUP)
         {
-            var relationships = await relationshipQueries.GetAccessSnapshotAsync(
+            var relationships = await userBlockService.GetAccessSnapshotAsync(
                 reporterUserId,
                 cancellationToken);
             var reporter = new PostViewerContext(
