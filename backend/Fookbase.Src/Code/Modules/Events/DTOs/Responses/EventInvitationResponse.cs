@@ -8,4 +8,6 @@ public sealed record EventInvitationResponse(
     string Status,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset? RespondedAtUtc,
-    EventResponse? Event = null);
+    EventInvitationSummary? Event = null,
+    string? InviterDisplayName = null,
+    string? InviterAvatarUrl = null);

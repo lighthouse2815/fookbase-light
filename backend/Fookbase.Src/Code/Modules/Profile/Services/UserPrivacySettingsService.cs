@@ -80,10 +80,11 @@ public sealed class UserPrivacySettingsService(
             return;
         }
 
-        if (await userBlockService.IsBlockedAsync(viewerUserId, ownerUserId, cancellationToken))
-        {
-            throw new BusinessException(ErrorCode.USER_NOT_FOUND);
-        }
+        await userBlockService.EnsureNotBlockedAsync(
+            viewerUserId,
+            ownerUserId,
+            cancellationToken,
+            errorCode: ErrorCode.USER_NOT_FOUND);
 
         var visibility = await userPrivacySettingsRepository.FindRelationshipListVisibilityAsync(
             ownerUserId, isFollowList, cancellationToken)

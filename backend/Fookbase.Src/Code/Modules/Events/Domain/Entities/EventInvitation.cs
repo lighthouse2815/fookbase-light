@@ -38,37 +38,37 @@ public sealed class EventInvitation : Entity
     private EventInvitation() { }
 
     public EventInvitation(
-        Guid id,
+        Guid invitationId,
         Guid eventId,
         Guid inviterUserId,
         Guid inviteeUserId,
-        DateTimeOffset now)
+        DateTimeOffset currentTimeUtc)
     {
-        Id = id;
+        Id = invitationId;
         EventId = eventId;
         InviterUserId = inviterUserId;
         InviteeUserId = inviteeUserId;
         Status = EventInvitationStatus.PENDING;
-        CreatedAtUtc = now;
+        CreatedAtUtc = currentTimeUtc;
     }
 
     public override object[] GetKeys() => [Id];
 
-    public void Accept(DateTimeOffset now)
+    public void Accept(DateTimeOffset currentTimeUtc)
     {
         if (Status == EventInvitationStatus.PENDING)
         {
             Status = EventInvitationStatus.ACCEPTED;
-            RespondedAtUtc = now;
+            RespondedAtUtc = currentTimeUtc;
         }
     }
 
-    public void Decline(DateTimeOffset now)
+    public void Decline(DateTimeOffset currentTimeUtc)
     {
         if (Status == EventInvitationStatus.PENDING)
         {
             Status = EventInvitationStatus.DECLINED;
-            RespondedAtUtc = now;
+            RespondedAtUtc = currentTimeUtc;
         }
     }
 }

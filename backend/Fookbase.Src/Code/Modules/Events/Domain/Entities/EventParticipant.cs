@@ -27,20 +27,22 @@ public sealed class EventParticipant : Entity
     public EventParticipant(
         Guid eventId,
         Guid userId,
-        EventParticipantStatus status,
-        DateTimeOffset now)
+        EventParticipantStatus eventParticipantStatus,
+        DateTimeOffset currentTimeUtc)
     {
         EventId = eventId;
         UserId = userId;
-        Status = status;
-        RespondedAtUtc = now;
+        Status = eventParticipantStatus;
+        RespondedAtUtc = currentTimeUtc;
     }
 
     public override object[] GetKeys() => [EventId, UserId];
 
-    public void SetStatus(EventParticipantStatus status, DateTimeOffset now)
+    public void SetStatus(
+        EventParticipantStatus eventParticipantStatus,
+        DateTimeOffset currentTimeUtc)
     {
-        Status = status;
-        RespondedAtUtc = now;
+        Status = eventParticipantStatus;
+        RespondedAtUtc = currentTimeUtc;
     }
 }

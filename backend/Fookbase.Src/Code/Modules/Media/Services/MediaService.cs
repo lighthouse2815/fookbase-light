@@ -332,6 +332,16 @@ public sealed class MediaService(
         await ValidateProfileImageAsync(ownerUserId, mediaId, cancellationToken);
     }
 
+    public async Task ValidateEventCoverImageAsync(
+        Guid ownerUserId,
+        Guid mediaId,
+        CancellationToken cancellationToken = default)
+    {
+        var asset = await repository.FindReadyImageAsync(mediaId, cancellationToken);
+        if (asset is null || asset.OwnerUserId != ownerUserId)
+            throw new BusinessException(ErrorCode.INVALID_EVENT_COVER);
+    }
+
     public async Task<ApplicationResult> ValidateGroupCoverImageAsync(
         Guid ownerUserId,
         Guid mediaId,

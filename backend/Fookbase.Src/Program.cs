@@ -434,10 +434,15 @@ builder.Services.AddScoped<SearchService>();
 
 // Events
 builder.Services.AddScoped<EventsRepository>(Program.CreateAbpRepository<Event, EventsRepository>);
+builder.Services.AddScoped<EventParticipantsRepository>(
+    Program.CreateAbpRepository<EventParticipant, EventParticipantsRepository>);
+builder.Services.AddScoped<EventInvitationsRepository>(
+    Program.CreateAbpRepository<EventInvitation, EventInvitationsRepository>);
 builder.Services.AddScoped<EventAccessService>();
 builder.Services.AddScoped<EventsService>();
-builder.Services.AddScoped<EventAttendanceService>();
-builder.Services.AddScoped<EventResponseLoader>();
+builder.Services.AddScoped<EventParticipantsService>();
+builder.Services.AddScoped<EventInvitationsService>();
+builder.Services.AddScoped<EventPostsService>();
 
 // Memories
 builder.Services.AddScoped<MemoriesRepository>(Program.CreateAbpRepository<Post, MemoriesRepository>);

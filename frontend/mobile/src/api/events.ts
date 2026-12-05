@@ -1,10 +1,6 @@
 import { apiRequest } from './client'
 import type { Post } from './posts'
-
-export interface CursorPage<T> {
-  items: T[]
-  nextCursor: string | null
-}
+import type { PagedResponse } from './friends'
 
 export interface EventHost {
   type: 'user' | 'group' | 'page'
@@ -37,18 +33,23 @@ export interface Event {
   updatedAtUtc: string | null
 }
 
+type EventInvitationSummary = Pick<Event, 'id' | 'name' | 'startsAtUtc' | 'coverUrl' | 'privacy' | 'goingCount' | 'interestedCount'> & {
+  hostName: string
+}
+
 export interface EventInvitation {
   id: string
   eventId: string
   status: string
-  event: Event | null
+  event: EventInvitationSummary | null
+  inviterDisplayName: string | null
+  inviterAvatarUrl: string | null
 }
 
 export interface EventParticipant {
   userId: string
-  username: string
   displayName: string
-  avatarUrl: string | null
+  avatarUrl: string
   status: string
   respondedAtUtc: string
 }
@@ -78,10 +79,8 @@ export interface CreateEventPostDetails {
   mediaIds?: string[]
 }
 
-function cursorQuery(cursor?: string, limit = 20) {
-  const query = new URLSearchParams({ limit: String(limit) })
-  if (cursor) query.set('cursor', cursor)
-  return query.toString()
+function pageQuery(offset = 0, limit = 20) {
+  return new URLSearchParams({ offset: String(offset), limit: String(limit) }).toString()
 }
 
 export const eventsApi = {
@@ -95,29 +94,29 @@ export const eventsApi = {
     apiRequest<Event>(`/api/events/${eventId}/publish`, { method: 'POST' }),
   cancel: (eventId: string) =>
     apiRequest<Event>(`/api/events/${eventId}/cancel`, { method: 'POST' }),
-  discover: (search = '', cursor?: string, init?: RequestInit) => {
-    const query = new URLSearchParams(cursorQuery(cursor))
+  discover: (search = '', offset = 0, init?: RequestInit) => {
+    const query = new URLSearchParams(pageQuery(offset))
     if (search.trim()) query.set('query', search.trim())
-    return apiRequest<CursorPage<Event>>('/api/events/discover?' + query.toString(), init)
+    return apiRequest<PagedResponse<Event>>('/api/events/discover?' + query.toString(), init)
   },
-  mine: (cursor?: string, init?: RequestInit) =>
-    apiRequest<CursorPage<Event>>('/api/events/mine?' + cursorQuery(cursor), init),
-  upcoming: (cursor?: string, init?: RequestInit) =>
-    apiRequest<CursorPage<Event>>('/api/events/upcoming?' + cursorQuery(cursor), init),
-  invitations: (cursor?: string, init?: RequestInit) =>
-    apiRequest<CursorPage<EventInvitation>>('/api/events/invitations/mine?' + cursorQuery(cursor), init),
+  mine: (offset = 0, init?: RequestInit) =>
+    apiRequest<PagedResponse<Event>>('/api/events/mine?' + pageQuery(offset), init),
+  upcoming: (offset = 0, init?: RequestInit) =>
+    apiRequest<PagedResponse<Event>>('/api/events/upcoming?' + pageQuery(offset), init),
+  invitations: (offset = 0, init?: RequestInit) =>
+    apiRequest<PagedResponse<EventInvitation>>('/api/events/invitations/mine?' + pageQuery(offset), init),
   rsvp: (eventId: string, status: 'going' | 'interested') =>
     apiRequest<Event>(`/api/events/${eventId}/rsvp`, { method: 'POST', body: JSON.stringify({ status }) }),
   removeRsvp: (eventId: string) => apiRequest<void>(`/api/events/${eventId}/rsvp`, { method: 'DELETE' }),
-  participants: (eventId: string, cursor?: string, limit = 20) =>
-    apiRequest<CursorPage<EventParticipant>>(`/api/events/${eventId}/participants?${cursorQuery(cursor, limit)}`),
+  participants: (eventId: string, offset = 0, limit = 20) =>
+    apiRequest<PagedResponse<EventParticipant>>(`/api/events/${eventId}/participants?${pageQuery(offset, limit)}`),
   invite: (eventId: string, userId: string) =>
     apiRequest<EventInvitation>(`/api/events/${eventId}/invites`, {
       method: 'POST',
       body: JSON.stringify({ userId }),
     }),
-  posts: (eventId: string, cursor?: string, limit = 20) =>
-    apiRequest<CursorPage<Post>>(`/api/events/${eventId}/posts?${cursorQuery(cursor, limit)}`),
+  posts: (eventId: string, offset = 0, limit = 20) =>
+    apiRequest<PagedResponse<Post>>(`/api/events/${eventId}/posts?${pageQuery(offset, limit)}`),
   createPost: (eventId: string, details: CreateEventPostDetails) =>
     apiRequest<Post>(`/api/events/${eventId}/posts`, { method: 'POST', body: JSON.stringify(details) }),
   acceptInvitation: (invitationId: string) =>

@@ -13312,7 +13312,7 @@
       "source": "Services/EventsService.cs"
     },
     {
-      "text": "Phân trang mặc định 20, limit 1..100, cursor được validate qua DTO/EventCursor. Danh sách event sắp StartsAtUtc/Id tăng dần; invitations sắp CreatedAtUtc/Id giảm; participants RespondedAtUtc/UserId giảm; posts CreatedAtUtc/Id giảm.",
+      "text": "Phân trang offset mặc định 0 (không âm), limit mặc định 20 và trong khoảng 1..100, được validate qua DTO. Response gồm Items, Offset, Limit, Total; Total được đếm trước Skip(offset)/Take(limit). Danh sách event sắp StartsAtUtc/Id tăng dần; invitations sắp CreatedAtUtc/Id giảm; participants RespondedAtUtc/UserId giảm; posts CreatedAtUtc/Id giảm.",
       "source": "DTOs/Requests/EventPageRequest.cs"
     },
     {
@@ -13627,11 +13627,11 @@
       "steps": [
         "Kiểm tra quyền event.",
         "Join participant/UserProfiles, loại chặn hai chiều.",
-        "Sắp RespondedAtUtc/UserId giảm dần, lấy limit+1.",
-        "Trả 200 Items/NextCursor."
+        "Sắp RespondedAtUtc/UserId giảm dần, bỏ qua offset và lấy tối đa limit.",
+        "Trả 200 Items/Offset/Limit/Total."
       ],
       "alternatives": [
-        "Không xem được: 404 event_not_found; cursor/limit sai: 400 validation_failed."
+        "Không xem được: 404 event_not_found; offset/limit sai: 400 validation_failed."
       ],
       "postconditions": "Không đổi RSVP.",
       "endpoints": [
@@ -13758,11 +13758,11 @@
       "preconditions": "EventPageRequest hợp lệ.",
       "steps": [
         "Lọc InviteeUserId=actor, Status=PENDING.",
-        "Sắp CreatedAtUtc/Id giảm dần.",
-        "Nạp EventResponse nếu event chưa xóa; trả 200 Items/NextCursor."
+        "Sắp CreatedAtUtc/Id giảm dần, bỏ qua offset và lấy tối đa limit.",
+        "Nạp EventResponse nếu event chưa xóa; trả 200 Items/Offset/Limit/Total."
       ],
       "alternatives": [
-        "Cursor/limit sai: 400 validation_failed.",
+        "Offset/limit sai: 400 validation_failed.",
         "Event đã xóa: lời mời vẫn có thể xuất hiện, Event=null."
       ],
       "postconditions": "Không đổi status.",
@@ -13786,14 +13786,14 @@
       "group": "events-browse",
       "actor": "Người dùng đã đăng nhập",
       "goal": "Lấy event do mình tạo hoặc quản lý host.",
-      "preconditions": "Cursor và limit hợp lệ.",
+      "preconditions": "Offset và limit hợp lệ.",
       "steps": [
         "Lọc CreatedByUserId hoặc membership quản lý group/page.",
-        "ListAsync sắp StartsAtUtc/Id tăng dần, lấy limit+1 và nạp response.",
-        "Trả 200 Items/NextCursor."
+        "ListAsync sắp StartsAtUtc/Id tăng dần, bỏ qua offset và lấy tối đa limit và nạp response.",
+        "Trả 200 Items/Offset/Limit/Total."
       ],
       "alternatives": [
-        "Cursor/limit sai: 400 validation_failed.",
+        "Offset/limit sai: 400 validation_failed.",
         "Không có kết quả: Items rỗng; ListAsync không lọc CanViewAsync từng dòng."
       ],
       "postconditions": "Không thay đổi dữ liệu.",
@@ -13819,14 +13819,14 @@
       "group": "events-browse",
       "actor": "Người dùng đã đăng nhập",
       "goal": "Lấy event sắp tới mình tạo hoặc đã RSVP.",
-      "preconditions": "Cursor và limit hợp lệ.",
+      "preconditions": "Offset và limit hợp lệ.",
       "steps": [
         "Lọc StartsAtUtc >= now và creator/participant.",
-        "ListAsync sắp StartsAtUtc/Id tăng dần, lấy limit+1 và nạp response.",
-        "Trả 200 Items/NextCursor."
+        "ListAsync sắp StartsAtUtc/Id tăng dần, bỏ qua offset và lấy tối đa limit và nạp response.",
+        "Trả 200 Items/Offset/Limit/Total."
       ],
       "alternatives": [
-        "Cursor/limit sai: 400 validation_failed.",
+        "Offset/limit sai: 400 validation_failed.",
         "Không có kết quả: Items rỗng; ListAsync không lọc CanViewAsync từng dòng."
       ],
       "postconditions": "Không thay đổi dữ liệu.",
@@ -13852,15 +13852,15 @@
       "group": "events-browse",
       "actor": "Người dùng đã đăng nhập",
       "goal": "Tìm event PUBLIC PUBLISHED sắp tới.",
-      "preconditions": "Cursor và limit hợp lệ.",
+      "preconditions": "Offset và limit hợp lệ.",
       "steps": [
         "Lọc status/privacy và thời gian.",
         "Nếu có query, tìm tên/mô tả/LocationName sau trim/lowercase.",
-        "ListAsync sắp StartsAtUtc/Id tăng dần, lấy limit+1 và nạp response.",
-        "Trả 200 Items/NextCursor."
+        "ListAsync sắp StartsAtUtc/Id tăng dần, bỏ qua offset và lấy tối đa limit và nạp response.",
+        "Trả 200 Items/Offset/Limit/Total."
       ],
       "alternatives": [
-        "Cursor/limit sai: 400 validation_failed.",
+        "Offset/limit sai: 400 validation_failed.",
         "Không có kết quả: Items rỗng; ListAsync không lọc CanViewAsync từng dòng."
       ],
       "postconditions": "Không thay đổi dữ liệu.",
@@ -13890,8 +13890,8 @@
       "steps": [
         "Kiểm tra CanViewAsync.",
         "Lọc Posts EVENT, ContainerId=eventId, chưa xóa.",
-        "Sắp CreatedAtUtc/Id giảm dần, nạp PostResponse.",
-        "Trả 200 Items/NextCursor."
+        "Sắp CreatedAtUtc/Id giảm dần, bỏ qua offset, lấy tối đa limit và nạp PostResponse.",
+        "Trả 200 Items/Offset/Limit/Total."
       ],
       "alternatives": [
         "Không có quyền/event thiếu: 404 event_not_found; phân trang sai: 400 validation_failed."

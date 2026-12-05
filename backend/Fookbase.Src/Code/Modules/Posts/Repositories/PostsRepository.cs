@@ -95,6 +95,26 @@ public sealed class PostsRepository(FookbaseDbContextProvider dbContextProvider)
     internal IQueryable<Post> QueryPosts() =>
         dbContext.Posts.AsNoTracking();
 
+    internal async Task<(List<Post> Posts, int Total)> LoadEventPostsPageAsync(
+        Guid eventId,
+        int offset,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        var postsQuery = (await GetQueryableAsync()).AsNoTracking()
+            .Where(post => post.ContainerType == PostContainerType.EVENT &&
+                post.ContainerId == eventId && post.DeletedAtUtc == null);
+        var totalCount = await postsQuery.CountAsync(cancellationToken);
+        var posts = await postsQuery
+            .OrderByDescending(post => post.CreatedAtUtc)
+            .ThenByDescending(post => post.Id)
+            .Skip(offset)
+            .Take(limit)
+            .ToListAsync(cancellationToken);
+
+        return (posts, totalCount);
+    }
+
     internal async Task<Event?> FindEventAsync(Guid eventId, CancellationToken cancellationToken) =>
         await dbContext.Events.AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == eventId, cancellationToken);

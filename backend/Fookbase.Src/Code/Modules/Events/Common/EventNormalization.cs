@@ -1,33 +1,34 @@
-using Fookbase.Api.Modules.Events.Entities;
 using Fookbase.Api.Shared.Common;
 
 namespace Fookbase.Api.Modules.Events.Common;
 
 public static class EventNormalization
 {
-    public static string NormalizeName(string? value)
+    public static string NormalizeName(string? eventName)
     {
-        var text = TextNormalization.NormalizeOptionalText(value) ?? string.Empty;
-        if (text.Length is < 1 or > Event.MaximumNameLength)
-            throw new ArgumentException($"Event name must contain 1-{Event.MaximumNameLength} characters.");
-        return text;
+        var normalizedName = TextNormalization.NormalizeOptionalText(eventName) ?? string.Empty;
+        if (normalizedName.Length is < 1 or > 160)
+            throw new ArgumentException("Tên sự kiện phải có từ 1 đến 160 ký tự.");
+        return normalizedName;
     }
 
-    public static string? NormalizeDescription(string? value)
+    public static string? NormalizeDescription(string? eventDescription)
     {
-        var text = TextNormalization.NormalizeOptionalText(value);
-        if (text?.Length > Event.MaximumDescriptionLength)
-            throw new ArgumentException($"Event description cannot exceed {Event.MaximumDescriptionLength} characters.");
-        return text;
+        var normalizedDescription = TextNormalization.NormalizeOptionalText(eventDescription);
+        if (normalizedDescription?.Length > 10_000)
+            throw new ArgumentException("Mô tả sự kiện không được vượt quá 10000 ký tự.");
+        return normalizedDescription;
     }
 
-    public static DateTimeOffset? NormalizeEnd(DateTimeOffset? end, DateTimeOffset start)
+    public static DateTimeOffset? NormalizeEnd(
+        DateTimeOffset? endsAtUtc,
+        DateTimeOffset startsAtUtc)
     {
-        if (end is null)
+        if (endsAtUtc is null)
             return null;
-        var utc = end.Value.ToUniversalTime();
-        if (utc <= start)
-            throw new ArgumentException("Event end time must be after start time.");
-        return utc;
+        var normalizedEndsAtUtc = endsAtUtc.Value.ToUniversalTime();
+        if (normalizedEndsAtUtc <= startsAtUtc)
+            throw new ArgumentException("Thời gian kết thúc phải sau thời gian bắt đầu.");
+        return normalizedEndsAtUtc;
     }
 }

@@ -20,13 +20,13 @@ export default function EventDetail() {
   const people = useInfiniteQuery({
     queryKey: ['events', 'participants', session?.user.id, eventId],
     queryFn: ({ pageParam }) => eventsApi.participants(eventId, pageParam),
-    initialPageParam: undefined as string | undefined, getNextPageParam: page => page.nextCursor ?? undefined,
+    initialPageParam: 0, getNextPageParam: page => page.items.length && page.offset + page.items.length < page.total ? page.offset + page.items.length : undefined,
     enabled: !!detail && showPeople,
   })
   const posts = useInfiniteQuery({
     queryKey: ['events', 'posts', session?.user.id, eventId],
     queryFn: ({ pageParam }) => eventsApi.posts(eventId, pageParam),
-    initialPageParam: undefined as string | undefined, getNextPageParam: page => page.nextCursor ?? undefined,
+    initialPageParam: 0, getNextPageParam: page => page.items.length && page.offset + page.items.length < page.total ? page.offset + page.items.length : undefined,
     enabled: !!detail,
   })
   const action = useMutation({
@@ -66,7 +66,7 @@ export default function EventDetail() {
       {people.isPending && <Loading />}
       {people.error && <ErrorNotice error={people.error} retry={() => void people.refetch()} />}
       {people.data?.pages.flatMap(page => page.items).map(person => <View key={person.userId} style={styles.row}>
-        <Avatar label={person.displayName} uri={person.avatarUrl ? resolveProfileImageUrl(person.avatarUrl) : null} size={36} />
+        <Avatar label={person.displayName} uri={resolveProfileImageUrl(person.avatarUrl)} size={36} />
         <Label>{person.displayName} · {person.status === 'going' ? 'Tham gia' : 'Quan tâm'}</Label>
       </View>)}
       {people.isSuccess && !people.data.pages[0]?.items.length && <Label muted>Chưa có người phản hồi.</Label>}

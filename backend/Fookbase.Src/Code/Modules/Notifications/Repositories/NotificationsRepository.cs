@@ -31,6 +31,27 @@ public sealed class NotificationsRepository(FookbaseDbContextProvider dbContextP
                 notification.EntityId == entityId &&
                 !notification.IsRead, includeDetails: false, cancellationToken: cancellationToken);
 
+    internal Task<Dictionary<Guid, Notification>> LoadUnreadEventNotificationsForUpdateAsync(
+        Guid[] recipientUserIds,
+        Guid actorUserId,
+        NotificationType type,
+        Guid eventId,
+        CancellationToken cancellationToken) =>
+        dbContext.Notifications
+            .Where(notification => recipientUserIds.Contains(notification.RecipientUserId) &&
+                notification.ActorUserId == actorUserId && notification.Type == type &&
+                notification.EntityType == NotificationEntityType.EVENT &&
+                notification.EntityId == eventId && !notification.IsRead)
+            .ToDictionaryAsync(notification => notification.RecipientUserId, cancellationToken);
+
+    internal Task<HashSet<Guid>> LoadVisibleEventNotificationIdsAsync(
+        Guid[] notificationIds,
+        CancellationToken cancellationToken) =>
+        QueryVisibleEventNotifications(dbContext.Notifications
+                .Where(notification => notificationIds.Contains(notification.Id)))
+            .Select(notification => notification.Id)
+            .ToHashSetAsync(cancellationToken);
+
     internal Task<Notification?> FindNotificationForUpdateAsync(
         Guid notificationId,
         Guid recipientUserId,
@@ -110,24 +131,14 @@ public sealed class NotificationsRepository(FookbaseDbContextProvider dbContextP
                 pages.Any(page => page.Id == invite.PageId))
             .Select(invite => invite.Id);
 
-        var pendingEventInvites = dbContext.EventInvitations.Where(invite =>
-            invite.InviteeUserId == recipientUserId && invite.Status == EventInvitationStatus.PENDING);
-        var activeEvents = dbContext.Events.Where(item => item.DeletedAtUtc == null);
-        var visibleEventInviteIds = pendingEventInvites.Where(invite =>
-                activeEvents.Any(item => item.Id == invite.EventId && item.Status == EventStatus.PUBLISHED))
-            .Select(invite => invite.Id);
-        var visibleEventIds = activeEvents.Where(item => item.Status != EventStatus.DRAFT &&
-            (item.Privacy == EventPrivacy.PUBLIC ||
-             dbContext.EventParticipants.Any(participant => participant.EventId == item.Id && participant.UserId == recipientUserId) ||
-             pendingEventInvites.Any(invite => invite.EventId == item.Id)))
-            .Select(item => item.Id);
-
+        var visibleEventNotifications = QueryVisibleEventNotifications(dbContext.Notifications);
         var visibleFriendRequests = QueryVisibleFriendRequestNotifications(recipientUserId);
         return dbContext.Notifications.AsNoTracking()
             .Where(notification => notification.RecipientUserId == recipientUserId)
             .Where(notification => notification.EntityType == NotificationEntityType.FRIEND_REQUEST
                 ? visibleFriendRequests.Any(request => request.Id == notification.Id)
-                : notification.ActorUserId == null || !blockedUserIds.Contains(notification.ActorUserId.Value) ||
+                : notification.EntityType == NotificationEntityType.EVENT ||
+                  notification.ActorUserId == null || !blockedUserIds.Contains(notification.ActorUserId.Value) ||
                   notification.EntityType == NotificationEntityType.POST && pagePostIds.Any(id => id == notification.EntityId) ||
                   notification.EntityType == NotificationEntityType.COMMENT && pageCommentIds.Any(id => id == notification.EntityId))
             .Where(notification =>
@@ -140,9 +151,30 @@ public sealed class NotificationsRepository(FookbaseDbContextProvider dbContextP
                 (notification.EntityType != NotificationEntityType.PAGE || visiblePageIds.Any(id => id == notification.EntityId)) &&
                 (notification.EntityType != NotificationEntityType.PAGE_ROLE_INVITATION || visiblePageInviteIds.Any(id => id == notification.EntityId)) &&
                 (notification.EntityType != NotificationEntityType.EVENT ||
-                 (notification.Type == NotificationType.EVENT_INVITE
-                     ? visibleEventInviteIds.Any(id => id == notification.EntityId)
-                     : visibleEventIds.Any(id => id == notification.EntityId))));
+                 visibleEventNotifications.Any(item => item.Id == notification.Id)));
+    }
+
+    // Include actor blocking here so single-recipient and batch reads enforce the same event access.
+    private IQueryable<Notification> QueryVisibleEventNotifications(IQueryable<Notification> notifications)
+    {
+        var activeEvents = dbContext.Events.Where(item => item.DeletedAtUtc == null);
+        var pendingInvites = dbContext.EventInvitations.Where(invite => invite.Status == EventInvitationStatus.PENDING);
+
+        return notifications
+            .Where(notification => notification.EntityType == NotificationEntityType.EVENT)
+            .Where(notification => notification.ActorUserId == null || !dbContext.BlockedUsers.Any(block =>
+                (block.BlockerUserId == notification.RecipientUserId && block.BlockedUserId == notification.ActorUserId) ||
+                (block.BlockedUserId == notification.RecipientUserId && block.BlockerUserId == notification.ActorUserId)))
+            .Where(notification => notification.Type == NotificationType.EVENT_INVITE
+                ? pendingInvites.Any(invite => invite.Id == notification.EntityId &&
+                    invite.InviteeUserId == notification.RecipientUserId &&
+                    activeEvents.Any(item => item.Id == invite.EventId && item.Status == EventStatus.PUBLISHED))
+                : activeEvents.Any(item => item.Id == notification.EntityId && item.Status != EventStatus.DRAFT &&
+                    (item.Privacy == EventPrivacy.PUBLIC ||
+                     dbContext.EventParticipants.Any(participant => participant.EventId == item.Id &&
+                         participant.UserId == notification.RecipientUserId) ||
+                     pendingInvites.Any(invite => invite.EventId == item.Id &&
+                         invite.InviteeUserId == notification.RecipientUserId))));
     }
 
     internal Task<Dictionary<Guid, Guid>> LoadCommentPostIdsAsync(Guid[] commentIds, CancellationToken cancellationToken) =>

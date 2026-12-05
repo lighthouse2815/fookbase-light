@@ -42,7 +42,25 @@ function EventCard({ event, pending, onRsvp }: { event: Event; pending: boolean;
 function InvitationCard({ invitation, pending, onAccept, onDecline }: { invitation: EventInvitation; pending: boolean; onAccept: () => void; onDecline: () => void }) {
   const theme = useTheme()
   if (!invitation.event) return null
-  return <Card tone="soft" style={eventStyles.invitation}><View style={[eventStyles.inviteIcon, { backgroundColor: `${theme.primary}1c` }]}><Icon name="bell" color={theme.primary} size={19} /></View><View style={{ flex: 1, gap: 2 }}><Label style={{ fontWeight: '800' }} numberOfLines={1}>{invitation.event.name}</Label><Text style={{ color: theme.muted, fontSize: 12 }}>Bạn có một lời mời sự kiện</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Từ chối lời mời sự kiện" disabled={pending} onPress={onDecline}><Icon name="close" color={theme.muted} size={20} /></Pressable><Button compact title="Chấp nhận" disabled={pending} onPress={onAccept} /></Card>
+  const { inviterDisplayName, inviterAvatarUrl } = invitation
+
+  return (
+    <Card tone="soft" style={eventStyles.invitation}>
+      {inviterDisplayName
+        ? <Avatar label={inviterDisplayName} uri={inviterAvatarUrl ? resolveProfileImageUrl(inviterAvatarUrl) : null} size={40} />
+        : <View style={[eventStyles.inviteIcon, { backgroundColor: `${theme.primary}1c` }]}><Icon name="bell" color={theme.primary} size={19} /></View>}
+      <View style={{ flex: 1, gap: 2 }}>
+        <Label style={{ fontWeight: '800' }} numberOfLines={1}>{invitation.event.name}</Label>
+        <Text style={{ color: theme.muted, fontSize: 12 }} numberOfLines={1}>
+          {inviterDisplayName ? `${inviterDisplayName} đã mời bạn` : 'Bạn có một lời mời sự kiện'}
+        </Text>
+      </View>
+      <Pressable accessibilityRole="button" accessibilityLabel="Từ chối lời mời sự kiện" disabled={pending} onPress={onDecline}>
+        <Icon name="close" color={theme.muted} size={20} />
+      </Pressable>
+      <Button compact title="Chấp nhận" disabled={pending} onPress={onAccept} />
+    </Card>
+  )
 }
 
 export default function EventsScreen() {
@@ -66,11 +84,11 @@ function EventsScreenContent() {
   const [input, setInput] = useState('')
   const [search, setSearch] = useState('')
   const events = useInfiniteQuery({
-    queryKey: ['events', session?.user.id, mode, search], initialPageParam: undefined as string | undefined,
+    queryKey: ['events', session?.user.id, mode, search], initialPageParam: 0,
     queryFn: ({ pageParam, signal }) => mode === 'upcoming' ? eventsApi.upcoming(pageParam, { signal }) : mode === 'mine' ? eventsApi.mine(pageParam, { signal }) : eventsApi.discover(search, pageParam, { signal }),
-    getNextPageParam: page => page.nextCursor ?? undefined,
+    getNextPageParam: page => page.items.length && page.offset + page.items.length < page.total ? page.offset + page.items.length : undefined,
   })
-  const invitations = useInfiniteQuery({ queryKey: ['event-invitations', session?.user.id], initialPageParam: undefined as string | undefined, queryFn: ({ pageParam, signal }) => eventsApi.invitations(pageParam, { signal }), getNextPageParam: page => page.nextCursor ?? undefined })
+  const invitations = useInfiniteQuery({ queryKey: ['event-invitations', session?.user.id], initialPageParam: 0, queryFn: ({ pageParam, signal }) => eventsApi.invitations(pageParam, { signal }), getNextPageParam: page => page.items.length && page.offset + page.items.length < page.total ? page.offset + page.items.length : undefined })
   const rsvp = useMutation({ mutationFn: async ({ event, status }: { event: Event; status: 'going' | 'interested' | null }) => { if (status) await eventsApi.rsvp(event.id, status); else await eventsApi.removeRsvp(event.id) }, onSuccess: () => cache.invalidateQueries({ queryKey: ['events'] }) })
   const inviteAction = useMutation({ mutationFn: (work: () => Promise<unknown>) => work(), onSuccess: () => cache.invalidateQueries({ queryKey: ['event-invitations'] }) })
   const items = events.data?.pages.flatMap(page => page.items) ?? []

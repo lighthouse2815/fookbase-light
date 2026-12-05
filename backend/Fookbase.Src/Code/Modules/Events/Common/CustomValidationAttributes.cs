@@ -2,30 +2,13 @@ using System.ComponentModel.DataAnnotations;
 using Fookbase.Api.Modules.Events.Domain.Enums;
 using Fookbase.Api.Modules.Events.DTOs.Requests;
 using Fookbase.Api.Modules.Posts.Config;
-using Fookbase.Api.Shared.Common;
 
 namespace Fookbase.Api.Modules.Events.Common;
 
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter)]
-public sealed class ValidEventCursorAttribute : ValidationAttribute
-{
-    public override bool IsValid(object? value)
-    {
-        if (value is null) return true;
-        if (value is not string text) return false;
-        try
-        {
-            _ = EventCursor.DecodeOrNull(text);
-            return true;
-        }
-        catch (FormatException) { return false; }
-    }
-}
-
-[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter)]
 public sealed class OptionalNonEmptyGuidAttribute : ValidationAttribute
 {
-    public override bool IsValid(object? value) => value is null || value is Guid id && id != Guid.Empty;
+    public override bool IsValid(object? validatedValue) => validatedValue is null || validatedValue is Guid identifier && identifier != Guid.Empty;
 }
 
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter)]
@@ -33,11 +16,13 @@ public sealed class RequiredEventHostIdAttribute : ValidationAttribute
 {
     public override bool RequiresValidationContext => true;
 
-    protected override ValidationResult? IsValid(object? value, ValidationContext validationContext)
+    protected override ValidationResult? IsValid(
+        object? validatedValue,
+        ValidationContext validationContext)
     {
-        var request = (CreateEventRequest)validationContext.ObjectInstance;
-        return value is null && EnumText.TryParse(request.HostType, true, out EventHostType type) &&
-            type is EventHostType.GROUP or EventHostType.PAGE
+        var createEventRequest = (CreateEventRequest)validationContext.ObjectInstance;
+        return validatedValue is null &&
+            createEventRequest.HostType is EventHostType.GROUP or EventHostType.PAGE
                 ? new ValidationResult(FormatErrorMessage(validationContext.DisplayName))
                 : ValidationResult.Success;
     }
@@ -46,17 +31,14 @@ public sealed class RequiredEventHostIdAttribute : ValidationAttribute
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter)]
 public sealed class InitialEventStatusAttribute : ValidationAttribute
 {
-    public override bool IsValid(object? value) =>
-        value is null ||
-        value is string text &&
-        (string.IsNullOrWhiteSpace(text) ||
-         EnumText.TryParse(text, true, out EventStatus status) && status is EventStatus.DRAFT or EventStatus.PUBLISHED);
+    public override bool IsValid(object? validatedValue) =>
+        validatedValue is null or EventStatus.DRAFT or EventStatus.PUBLISHED;
 }
 
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter)]
 public sealed class EventStartTimeAttribute : ValidationAttribute
 {
-    public override bool IsValid(object? value) => value is DateTimeOffset start && start != default;
+    public override bool IsValid(object? validatedValue) => validatedValue is DateTimeOffset startsAtUtc && startsAtUtc != default;
 }
 
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter)]
@@ -64,15 +46,17 @@ public sealed class EventEndTimeAttribute : ValidationAttribute
 {
     public override bool RequiresValidationContext => true;
 
-    protected override ValidationResult? IsValid(object? value, ValidationContext validationContext)
+    protected override ValidationResult? IsValid(
+        object? validatedValue,
+        ValidationContext validationContext)
     {
-        var start = validationContext.ObjectInstance switch
+        var startsAtUtc = validationContext.ObjectInstance switch
         {
-            CreateEventRequest request => request.StartsAtUtc,
-            UpdateEventRequest request => request.StartsAtUtc,
-            _ => throw new InvalidOperationException("Unsupported event request.")
+            CreateEventRequest createEventRequest => createEventRequest.StartsAtUtc,
+            UpdateEventRequest updateEventRequest => updateEventRequest.StartsAtUtc,
+            _ => throw new InvalidOperationException("Loại yêu cầu sự kiện không được hỗ trợ.")
         };
-        return (DateTimeOffset?)value <= start
+        return (DateTimeOffset?)validatedValue <= startsAtUtc
             ? new ValidationResult(FormatErrorMessage(validationContext.DisplayName))
             : ValidationResult.Success;
     }
@@ -83,21 +67,26 @@ public sealed class EventOnlineUrlAttribute : ValidationAttribute
 {
     public override bool RequiresValidationContext => true;
 
-    protected override ValidationResult? IsValid(object? value, ValidationContext validationContext)
+    protected override ValidationResult? IsValid(
+        object? validatedValue,
+        ValidationContext validationContext)
     {
-        var location = validationContext.ObjectInstance switch
+        var locationType = validationContext.ObjectInstance switch
         {
-            CreateEventRequest request => request.LocationType,
-            UpdateEventRequest request => request.LocationType,
-            _ => throw new InvalidOperationException("Unsupported event request.")
+            CreateEventRequest createEventRequest => createEventRequest.LocationType,
+            UpdateEventRequest updateEventRequest => updateEventRequest.LocationType,
+            _ => throw new InvalidOperationException("Loại yêu cầu sự kiện không được hỗ trợ.")
         };
-        if (!EnumText.TryParse(location, true, out EventLocationType type) || type != EventLocationType.ONLINE)
+        if (locationType != EventLocationType.ONLINE)
         {
             return ValidationResult.Success;
         }
 
-        return Uri.TryCreate((value as string)?.Trim(), UriKind.Absolute, out var uri) &&
-            uri.Scheme is "http" or "https"
+        return Uri.TryCreate(
+            (validatedValue as string)?.Trim(),
+            UriKind.Absolute,
+            out var onlineUri) &&
+            onlineUri.Scheme is "http" or "https"
                 ? ValidationResult.Success
                 : new ValidationResult(FormatErrorMessage(validationContext.DisplayName));
     }
@@ -108,10 +97,12 @@ public sealed class EventPostContentAttribute : ValidationAttribute
 {
     public override bool RequiresValidationContext => true;
 
-    protected override ValidationResult? IsValid(object? value, ValidationContext validationContext)
+    protected override ValidationResult? IsValid(
+        object? validatedValue,
+        ValidationContext validationContext)
     {
-        var request = (CreateEventPostRequest)validationContext.ObjectInstance;
-        return string.IsNullOrWhiteSpace(value as string) && request.MediaIds is not { Count: > 0 }
+        var createEventPostRequest = (CreateEventPostRequest)validationContext.ObjectInstance;
+        return string.IsNullOrWhiteSpace(validatedValue as string) && createEventPostRequest.MediaIds is not { Count: > 0 }
             ? new ValidationResult(FormatErrorMessage(validationContext.DisplayName))
             : ValidationResult.Success;
     }
@@ -122,19 +113,21 @@ public sealed class EventPostMediaIdsAttribute : ValidationAttribute
 {
     public override bool RequiresValidationContext => true;
 
-    protected override ValidationResult? IsValid(object? value, ValidationContext validationContext)
+    protected override ValidationResult? IsValid(
+        object? validatedValue,
+        ValidationContext validationContext)
     {
-        if (value is null)
+        if (validatedValue is null)
         {
             return ValidationResult.Success;
         }
 
-        var mediaIds = (IReadOnlyList<Guid>)value;
-        var maximum = (validationContext.GetService(typeof(PostsOptions)) as PostsOptions)
+        var mediaIds = (IReadOnlyList<Guid>)validatedValue;
+        var maximumAttachmentCount = (validationContext.GetService(typeof(PostsOptions)) as PostsOptions)
             ?.MaximumAttachments ?? new PostsOptions().MaximumAttachments;
-        if (mediaIds.Count > maximum)
+        if (mediaIds.Count > maximumAttachmentCount)
         {
-            return new ValidationResult($"Bài viết chỉ được có tối đa {maximum} tệp đính kèm.");
+            return new ValidationResult($"Bài viết chỉ được có tối đa {maximumAttachmentCount} tệp đính kèm.");
         }
 
         return mediaIds.Contains(Guid.Empty) || mediaIds.Distinct().Count() != mediaIds.Count

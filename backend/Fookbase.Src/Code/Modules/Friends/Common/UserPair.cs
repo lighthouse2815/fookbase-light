@@ -25,6 +25,12 @@ internal static class UserPair
         follow => (follow.FollowerUserId == firstUserId && follow.FollowingUserId == secondUserId) ||
                   (follow.FollowerUserId == secondUserId && follow.FollowingUserId == firstUserId);
 
+    internal static Expression<Func<UserBlock, bool>> MatchesBlocksBetweenUsers(
+        Guid firstUserId,
+        Guid secondUserId) =>
+        block => (block.BlockerUserId == firstUserId && block.BlockedUserId == secondUserId) ||
+                 (block.BlockerUserId == secondUserId && block.BlockedUserId == firstUserId);
+
     internal static Expression<Func<FriendRequest, bool>> MatchesPendingFriendRequest((Guid UserId1, Guid UserId2) pair) =>
         request => request.UserId1 == pair.UserId1 &&
                    request.UserId2 == pair.UserId2 &&

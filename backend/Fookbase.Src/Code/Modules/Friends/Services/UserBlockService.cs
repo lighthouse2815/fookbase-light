@@ -18,12 +18,25 @@ public sealed class UserBlockService(
     UserProfileRepository userProfileRepository,
     FookbaseUnitOfWork fookbaseUnitOfWork)
 {
-    internal Task<bool> IsBlockedAsync(Guid firstUserId, Guid secondUserId, CancellationToken cancellationToken) =>
+    internal Task<bool> IsBlockedAsync(
+        Guid firstUserId,
+        Guid secondUserId,
+        CancellationToken cancellationToken = default) =>
         userBlockRepository.AnyAsync(
-            block =>
-                (block.BlockerUserId == firstUserId && block.BlockedUserId == secondUserId) ||
-                (block.BlockerUserId == secondUserId && block.BlockedUserId == firstUserId),
+            UserPair.MatchesBlocksBetweenUsers(firstUserId, secondUserId),
             cancellationToken);
+
+    internal async Task EnsureNotBlockedAsync(
+        Guid firstUserId,
+        Guid secondUserId,
+        CancellationToken cancellationToken,
+        ErrorCode? errorCode = null)
+    {
+        if (await IsBlockedAsync(firstUserId, secondUserId, cancellationToken))
+        {
+            throw new BusinessException(errorCode ?? ErrorCode.RELATIONSHIP_BLOCKED);
+        }
+    }
 
     public async Task<IReadOnlyDictionary<Guid, RelationshipStatus>> GetStatusesAsync(
         Guid actorUserId,

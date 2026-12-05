@@ -43,10 +43,10 @@ public sealed class UserFollowService(
             throw new BusinessException(targetExists ? ErrorCode.USER_INELIGIBLE : ErrorCode.USER_NOT_FOUND);
         }
 
-        if (await userBlockService.IsBlockedAsync(actorUserId, targetUserId, cancellationToken))
-        {
-            throw new BusinessException(ErrorCode.RELATIONSHIP_BLOCKED);
-        }
+        await userBlockService.EnsureNotBlockedAsync(
+            actorUserId,
+            targetUserId,
+            cancellationToken);
 
         if (await userFollowRepository.AnyAsync(
             follow => follow.FollowerUserId == actorUserId && follow.FollowingUserId == targetUserId,

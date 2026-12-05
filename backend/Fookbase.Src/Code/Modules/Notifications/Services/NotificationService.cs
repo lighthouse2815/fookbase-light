@@ -24,6 +24,7 @@ public sealed class NotificationService(
 {
     public const int DefaultPageSize = 20;
     public const int MaximumPageSize = 100;
+    private const int MaximumRealtimeConcurrency = 16;
 
     // Use for operations whose pending changes are committed by one SaveChangesAsync call.
     internal async Task SaveAndSendAsync(
@@ -42,6 +43,46 @@ public sealed class NotificationService(
         {
             await PublishAsync(notification, cancellationToken);
         }
+    }
+
+    internal async Task SaveAndSendEventAsync(
+        IReadOnlyCollection<Guid> recipientUserIds,
+        Guid actorUserId,
+        NotificationType type,
+        Guid eventId,
+        CancellationToken cancellationToken = default)
+    {
+        var recipientIds = recipientUserIds.Where(userId => userId != actorUserId).Distinct().ToArray();
+        var unreadByRecipient = recipientIds.Length == 0
+            ? []
+            : await repository.LoadUnreadEventNotificationsForUpdateAsync(
+                recipientIds, actorUserId, type, eventId, cancellationToken);
+        var notifications = new List<Notification>(recipientIds.Length);
+        var newNotifications = new List<Notification>();
+        var now = timeProvider.GetUtcNow();
+
+        foreach (var recipientId in recipientIds)
+        {
+            if (unreadByRecipient.TryGetValue(recipientId, out var notification))
+            {
+                notification.Refresh(now);
+            }
+            else
+            {
+                notification = new Notification(
+                    Guid.NewGuid(), recipientId, actorUserId, type, NotificationEntityType.EVENT, eventId, now);
+                newNotifications.Add(notification);
+            }
+
+            notifications.Add(notification);
+        }
+
+        if (newNotifications.Count > 0)
+            await repository.InsertManyAsync(newNotifications, autoSave: false, cancellationToken: cancellationToken);
+
+        // Save pending event changes even when there are no recipients.
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await PublishEventNotificationsAsync(notifications, cancellationToken);
     }
 
     public async Task<Notification?> QueueAsync(
@@ -199,6 +240,44 @@ public sealed class NotificationService(
         }
     }
 
+    private async Task PublishEventNotificationsAsync(
+        IReadOnlyList<Notification> notifications,
+        CancellationToken cancellationToken)
+    {
+        if (notifications.Count == 0) return;
+
+        try
+        {
+            var visibleIds = await repository.LoadVisibleEventNotificationIdsAsync(
+                notifications.Select(notification => notification.Id).ToArray(), cancellationToken);
+            var visibleNotifications = notifications.Where(notification => visibleIds.Contains(notification.Id)).ToList();
+            if (visibleNotifications.Count == 0) return;
+
+            var responses = await ToResponsesAsync(visibleNotifications, cancellationToken);
+            await Parallel.ForEachAsync(responses,
+                new ParallelOptions
+                {
+                    MaxDegreeOfParallelism = MaximumRealtimeConcurrency,
+                    CancellationToken = cancellationToken
+                },
+                async (response, sendCancellationToken) =>
+                {
+                    try
+                    {
+                        await SendRealtimeAsync(response, sendCancellationToken);
+                    }
+                    catch (Exception exception)
+                    {
+                        logger.LogWarning(exception, "Realtime delivery failed for notification {NotificationId}", response.Id);
+                    }
+                });
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "Realtime delivery failed for an event notification batch.");
+        }
+    }
+
     internal async Task PublishAnnouncementAsync(SystemAnnouncement announcement)
     {
         // Inbox delivery is already committed. Limit the time spent notifying live connections.
@@ -207,7 +286,7 @@ public sealed class NotificationService(
         try
         {
             await Parallel.ForEachAsync(announcementsRepository.QueryRecipients(announcement.Id),
-                new ParallelOptions { MaxDegreeOfParallelism = 16, CancellationToken = timeout.Token },
+                new ParallelOptions { MaxDegreeOfParallelism = MaximumRealtimeConcurrency, CancellationToken = timeout.Token },
                 async (notification, cancellationToken) =>
                 {
                     var response = NotificationsMapper.ToNotificationResponse(notification, null, null, null, null, null);

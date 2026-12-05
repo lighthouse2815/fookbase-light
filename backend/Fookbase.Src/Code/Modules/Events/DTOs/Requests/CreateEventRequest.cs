@@ -1,35 +1,37 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using Fookbase.Api.Modules.Events.Common;
 using Fookbase.Api.Modules.Events.Domain.Enums;
-using Fookbase.Api.Modules.Events.Entities;
 using Fookbase.Api.Modules.Identity.Common;
-using Fookbase.Api.Shared.Common;
 
 namespace Fookbase.Api.Modules.Events.DTOs.Requests;
 
 public sealed record CreateEventRequest(
     [Required(ErrorMessage = "Loại chủ sự kiện là bắt buộc.")]
-    [OptionalEnumValue<EventHostType>(ErrorMessage = "Loại chủ sự kiện phải là user, group hoặc page.")]
-    string HostType,
+    [EnumDataType(typeof(EventHostType), ErrorMessage = "Loại chủ sự kiện phải là user, group hoặc page.")]
+    [property: JsonConverter(typeof(JsonStringEnumConverter<EventHostType>))]
+    EventHostType? HostType,
 
     [RequiredEventHostId(ErrorMessage = "Mã nhóm hoặc trang tổ chức sự kiện là bắt buộc.")]
     [OptionalNonEmptyGuid(ErrorMessage = "Mã định danh không được để trống.")]
     Guid? HostId,
 
     [Required(ErrorMessage = "Tên sự kiện là bắt buộc.")]
-    [TrimmedStringLength(Event.MaximumNameLength, ErrorMessage = "Tên sự kiện không được vượt quá {1} ký tự.")]
+    [TrimmedStringLength(160, ErrorMessage = "Tên sự kiện không được vượt quá {1} ký tự.")]
     string Name,
 
-    [TrimmedStringLength(Event.MaximumDescriptionLength, ErrorMessage = "Mô tả không được vượt quá {1} ký tự.")]
+    [TrimmedStringLength(10_000, ErrorMessage = "Mô tả không được vượt quá {1} ký tự.")]
     string? Description,
 
     [Required(ErrorMessage = "Quyền riêng tư là bắt buộc.")]
-    [OptionalEnumValue<EventPrivacy>(ErrorMessage = "Quyền riêng tư phải là public hoặc private.")]
-    string Privacy,
+    [EnumDataType(typeof(EventPrivacy), ErrorMessage = "Quyền riêng tư phải là public hoặc private.")]
+    [property: JsonConverter(typeof(JsonStringEnumConverter<EventPrivacy>))]
+    EventPrivacy? Privacy,
 
     [Required(ErrorMessage = "Loại địa điểm là bắt buộc.")]
-    [OptionalEnumValue<EventLocationType>(ErrorMessage = "Địa điểm phải là physical hoặc online.")]
-    string LocationType,
+    [EnumDataType(typeof(EventLocationType), ErrorMessage = "Địa điểm phải là physical hoặc online.")]
+    [property: JsonConverter(typeof(JsonStringEnumConverter<EventLocationType>))]
+    EventLocationType? LocationType,
     string? LocationName,
     string? Address,
 
@@ -46,4 +48,5 @@ public sealed record CreateEventRequest(
     Guid? CoverMediaId,
 
     [InitialEventStatus(ErrorMessage = "Trạng thái ban đầu phải là draft hoặc published.")]
-    string? Status = null);
+    [property: JsonConverter(typeof(JsonStringEnumConverter<EventStatus>))]
+    EventStatus? Status = null);

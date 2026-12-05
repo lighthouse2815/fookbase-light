@@ -207,6 +207,43 @@ public sealed record ErrorCode(string Code, string Message, ApplicationErrorType
         "Lời mời kết bạn này không còn chờ phản hồi.",
         ApplicationErrorType.CONFLICT);
 
+    public static readonly ErrorCode EVENT_NOT_FOUND = new(
+        "event_not_found",
+        "Không tìm thấy sự kiện.",
+        ApplicationErrorType.NOT_FOUND);
+    public static readonly ErrorCode EVENT_FORBIDDEN = new(
+        "event_forbidden",
+        "Bạn không có quyền thực hiện thao tác này với sự kiện.",
+        ApplicationErrorType.FORBIDDEN);
+    public static readonly ErrorCode EVENT_PARTICIPANT_NOT_FOUND = new(
+        "event_participant_not_found",
+        "Không tìm thấy bản ghi tham gia sự kiện.",
+        ApplicationErrorType.NOT_FOUND);
+    public static readonly ErrorCode INVALID_EVENT = new(
+        "invalid_event",
+        "Thông tin sự kiện không hợp lệ.",
+        ApplicationErrorType.VALIDATION);
+    public static readonly ErrorCode INVALID_EVENT_STATUS = new(
+        "invalid_event_status",
+        "Trạng thái sự kiện không cho phép thực hiện thao tác này.",
+        ApplicationErrorType.CONFLICT);
+    public static readonly ErrorCode INVALID_EVENT_COVER = new(
+        "invalid_event_cover",
+        "Ảnh bìa sự kiện phải là ảnh sẵn sàng sử dụng do bạn tải lên.",
+        ApplicationErrorType.VALIDATION);
+    public static readonly ErrorCode EVENT_POST_FAILED = new(
+        "post_failed",
+        "Không thể tạo bài viết trong sự kiện.",
+        ApplicationErrorType.CONFLICT);
+    public static readonly ErrorCode SELF_EVENT_INVITATION_NOT_ALLOWED = new(
+        "self_invite",
+        "Bạn không thể mời chính mình tham gia sự kiện.",
+        ApplicationErrorType.VALIDATION);
+    public static readonly ErrorCode EVENT_INVITATION_PENDING = new(
+        "event_invitation_pending",
+        "Đã có lời mời tham gia sự kiện đang chờ phản hồi.",
+        ApplicationErrorType.CONFLICT);
+
     public static readonly ErrorCode SELF_FRIEND_REQUEST_NOT_ALLOWED = SelfRelationshipError(
         "Bạn không thể gửi lời mời kết bạn cho chính mình.");
     public static readonly ErrorCode SELF_UNFRIEND_NOT_ALLOWED = SelfRelationshipError(

@@ -1,27 +1,28 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using Fookbase.Api.Modules.Events.Common;
 using Fookbase.Api.Modules.Events.Domain.Enums;
-using Fookbase.Api.Modules.Events.Entities;
 using Fookbase.Api.Modules.Identity.Common;
-using Fookbase.Api.Shared.Common;
 
 namespace Fookbase.Api.Modules.Events.DTOs.Requests;
 
 public sealed record UpdateEventRequest(
     [Required(ErrorMessage = "Tên sự kiện là bắt buộc.")]
-    [TrimmedStringLength(Event.MaximumNameLength, ErrorMessage = "Tên sự kiện không được vượt quá {1} ký tự.")]
+    [TrimmedStringLength(160, ErrorMessage = "Tên sự kiện không được vượt quá {1} ký tự.")]
     string Name,
 
-    [TrimmedStringLength(Event.MaximumDescriptionLength, ErrorMessage = "Mô tả không được vượt quá {1} ký tự.")]
+    [TrimmedStringLength(10_000, ErrorMessage = "Mô tả không được vượt quá {1} ký tự.")]
     string? Description,
 
     [Required(ErrorMessage = "Quyền riêng tư là bắt buộc.")]
-    [OptionalEnumValue<EventPrivacy>(ErrorMessage = "Quyền riêng tư phải là public hoặc private.")]
-    string Privacy,
+    [EnumDataType(typeof(EventPrivacy), ErrorMessage = "Quyền riêng tư phải là public hoặc private.")]
+    [property: JsonConverter(typeof(JsonStringEnumConverter<EventPrivacy>))]
+    EventPrivacy? Privacy,
 
     [Required(ErrorMessage = "Loại địa điểm là bắt buộc.")]
-    [OptionalEnumValue<EventLocationType>(ErrorMessage = "Địa điểm phải là physical hoặc online.")]
-    string LocationType,
+    [EnumDataType(typeof(EventLocationType), ErrorMessage = "Địa điểm phải là physical hoặc online.")]
+    [property: JsonConverter(typeof(JsonStringEnumConverter<EventLocationType>))]
+    EventLocationType? LocationType,
     string? LocationName,
     string? Address,
 

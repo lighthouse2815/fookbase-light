@@ -36,10 +36,10 @@ public sealed class FriendRequestService(
 
         var pair = UserPair.Create(actorUserId, receiverUserId);
 
-        if (await userBlockService.IsBlockedAsync(actorUserId, receiverUserId, cancellationToken))
-        {
-            throw new BusinessException(ErrorCode.RELATIONSHIP_BLOCKED);
-        }
+        await userBlockService.EnsureNotBlockedAsync(
+            actorUserId,
+            receiverUserId,
+            cancellationToken);
 
         if (!await CanSendFriendRequestAsync(actorUserId, receiverUserId, cancellationToken))
         {
@@ -101,13 +101,10 @@ public sealed class FriendRequestService(
             throw new BusinessException(ErrorCode.REQUEST_NOT_PENDING);
         }
 
-        if (await userBlockService.IsBlockedAsync(
-                request.SenderUserId,
-                request.ReceiverUserId,
-                cancellationToken))
-        {
-            throw new BusinessException(ErrorCode.RELATIONSHIP_BLOCKED);
-        }
+        await userBlockService.EnsureNotBlockedAsync(
+            request.SenderUserId,
+            request.ReceiverUserId,
+            cancellationToken);
 
         var pair = UserPair.Create(request.UserId1, request.UserId2);
 

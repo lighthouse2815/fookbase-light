@@ -16,22 +16,18 @@ namespace Fookbase.Api.Modules.Events.Entities;
 [IndexFilter("\"DeletedAtUtc\" IS NULL", nameof(HostType), nameof(HostId), nameof(StartsAtUtc))]
 public sealed class Event : Entity
 {
-    public const int MaximumNameLength = 160;
-    public const int MaximumDescriptionLength = 10_000;
-
     [Key]
     public Guid Id { get; private set; }
 
     [Required]
-    [MaxLength(MaximumNameLength)]
+    [MaxLength(160)]
     public string Name { get; private set; } = string.Empty;
 
-    [MaxLength(MaximumDescriptionLength)]
+    [MaxLength(10_000)]
     public string? Description { get; private set; }
 
     public EventHostType HostType { get; private set; }
 
-    // HostId refers to a User, Group, or Page according to HostType.
     public Guid HostId { get; private set; }
 
     public Guid CreatedByUserId { get; private set; }
@@ -73,35 +69,40 @@ public sealed class Event : Entity
     private Event() { }
 
     public Event(
-        Guid id,
+        Guid eventId,
         string name,
         string? description,
-        EventHostType hostType,
+        EventHostType eventHostType,
         Guid hostId,
         Guid createdByUserId,
-        EventPrivacy privacy,
-        EventLocationType locationType,
+        EventPrivacy eventPrivacy,
+        EventLocationType eventLocationType,
         string? locationName,
         string? address,
         string? onlineUrl,
         DateTimeOffset startsAtUtc,
         DateTimeOffset? endsAtUtc,
-        EventStatus status,
-        DateTimeOffset now)
+        EventStatus eventStatus,
+        DateTimeOffset currentTimeUtc)
     {
-        Id = id;
+        Id = eventId;
         Name = EventNormalization.NormalizeName(name);
         Description = EventNormalization.NormalizeDescription(description);
-        HostType = hostType;
+        HostType = eventHostType;
         HostId = hostId;
         CreatedByUserId = createdByUserId;
-        Privacy = privacy;
-        LocationType = locationType;
-        SetLocation(locationName, address, onlineUrl);
+        Privacy = eventPrivacy;
+        LocationType = eventLocationType;
+        SetLocation(
+            locationName,
+            address,
+            onlineUrl);
         StartsAtUtc = startsAtUtc.ToUniversalTime();
-        EndsAtUtc = EventNormalization.NormalizeEnd(endsAtUtc, StartsAtUtc);
-        Status = status;
-        CreatedAtUtc = now;
+        EndsAtUtc = EventNormalization.NormalizeEnd(
+            endsAtUtc,
+            StartsAtUtc);
+        Status = eventStatus;
+        CreatedAtUtc = currentTimeUtc;
     }
 
     public override object[] GetKeys() => [Id];
@@ -109,74 +110,87 @@ public sealed class Event : Entity
     public void Update(
         string name,
         string? description,
-        EventPrivacy privacy,
-        EventLocationType locationType,
+        EventPrivacy eventPrivacy,
+        EventLocationType eventLocationType,
         string? locationName,
         string? address,
         string? onlineUrl,
         DateTimeOffset startsAtUtc,
         DateTimeOffset? endsAtUtc,
-        DateTimeOffset now)
+        DateTimeOffset currentTimeUtc)
     {
         EnsureActive();
         Name = EventNormalization.NormalizeName(name);
         Description = EventNormalization.NormalizeDescription(description);
-        Privacy = privacy;
-        LocationType = locationType;
-        SetLocation(locationName, address, onlineUrl);
+        Privacy = eventPrivacy;
+        LocationType = eventLocationType;
+        SetLocation(
+            locationName,
+            address,
+            onlineUrl);
         StartsAtUtc = startsAtUtc.ToUniversalTime();
-        EndsAtUtc = EventNormalization.NormalizeEnd(endsAtUtc, StartsAtUtc);
-        UpdatedAtUtc = now;
+        EndsAtUtc = EventNormalization.NormalizeEnd(
+            endsAtUtc,
+            StartsAtUtc);
+        UpdatedAtUtc = currentTimeUtc;
     }
 
-    public void SetCover(Guid? mediaId, DateTimeOffset now)
+    public void SetCover(
+        Guid? mediaId,
+        DateTimeOffset currentTimeUtc)
     {
         EnsureActive();
         CoverMediaId = mediaId;
-        UpdatedAtUtc = now;
+        UpdatedAtUtc = currentTimeUtc;
     }
 
-    public void Publish(DateTimeOffset now)
+    public void Publish(DateTimeOffset currentTimeUtc)
     {
         EnsureActive();
         if (Status != EventStatus.DRAFT)
-            throw new InvalidOperationException("Only draft events can be published.");
+            throw new InvalidOperationException("Chỉ có thể công bố sự kiện ở trạng thái bản nháp.");
         Status = EventStatus.PUBLISHED;
-        UpdatedAtUtc = now;
+        UpdatedAtUtc = currentTimeUtc;
     }
 
-    public void Cancel(DateTimeOffset now)
+    public void Cancel(DateTimeOffset currentTimeUtc)
     {
         EnsureActive();
         if (Status != EventStatus.PUBLISHED)
-            throw new InvalidOperationException("Only published events can be cancelled.");
+            throw new InvalidOperationException("Chỉ có thể hủy sự kiện đã được công bố.");
         Status = EventStatus.CANCELLED;
-        UpdatedAtUtc = now;
+        UpdatedAtUtc = currentTimeUtc;
     }
 
-    public void Delete(DateTimeOffset now)
+    public void Delete(DateTimeOffset currentTimeUtc)
     {
         EnsureActive();
-        DeletedAtUtc = now;
+        DeletedAtUtc = currentTimeUtc;
         CoverMediaId = null;
-        UpdatedAtUtc = now;
+        UpdatedAtUtc = currentTimeUtc;
     }
 
     private void EnsureActive()
     {
         if (DeletedAtUtc is not null)
-            throw new InvalidOperationException("A deleted event cannot be changed.");
+            throw new InvalidOperationException("Không thể thay đổi sự kiện đã bị xóa.");
     }
 
-    private void SetLocation(string? locationName, string? address, string? onlineUrl)
+    private void SetLocation(
+        string? locationName,
+        string? address,
+        string? onlineUrl)
     {
         LocationName = TextNormalization.NormalizeOptionalText(locationName);
         Address = TextNormalization.NormalizeOptionalText(address);
         OnlineUrl = TextNormalization.NormalizeOptionalText(onlineUrl);
         if (LocationType == EventLocationType.ONLINE)
         {
-            if (!Uri.TryCreate(OnlineUrl, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http"))
-                throw new ArgumentException("Online events require a safe http or https URL.");
+            if (!Uri.TryCreate(
+                OnlineUrl,
+                UriKind.Absolute,
+                out var onlineUri) || onlineUri.Scheme is not ("https" or "http"))
+                throw new ArgumentException("Sự kiện trực tuyến cần URL http hoặc https hợp lệ.");
             LocationName = null;
             Address = null;
         }

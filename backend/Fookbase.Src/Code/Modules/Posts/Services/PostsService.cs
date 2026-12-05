@@ -4,6 +4,7 @@ using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Posts.Config;
 using Fookbase.Api.Modules.Groups.Services;
 using Fookbase.Api.Modules.Pages.Services;
+using Fookbase.Api.Modules.Media.Services;
 using Fookbase.Api.Modules.Photos.Domain.Enums;
 using Fookbase.Api.Modules.Photos.Services;
 using Fookbase.Api.Modules.Posts.DTOs.Responses;
@@ -24,6 +25,7 @@ public sealed class PostsService(
     GroupPostAccessService groupPostAccessService,
     PagePostAccessService pagePostAccessService,
     PhotosService photosService,
+    MediaService mediaService,
     PostMetadataService postMetadataService,
     TimeProvider timeProvider,
     PostsOptions options)
@@ -92,6 +94,36 @@ public sealed class PostsService(
             mediaIds,
             cancellationToken,
             textBackground: textBackground)).ToApplicationResult();
+    }
+
+    internal async Task<PostResponse> CreatePostInEventAsync(
+        Guid actorUserId,
+        Guid eventId,
+        string content,
+        IReadOnlyList<Guid> mediaIds,
+        CancellationToken cancellationToken = default)
+    {
+        var mediaValidation = await mediaService.ValidatePostMediaAsync(
+            actorUserId,
+            mediaIds,
+            cancellationToken);
+        if (!mediaValidation.Succeeded)
+            throw new BusinessException(mediaValidation.Error!);
+
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        var post = await CreatePostInContainerAsync(
+            actorUserId,
+            content,
+            PostPrivacy.PUBLIC,
+            PostContainerType.EVENT,
+            eventId,
+            mediaIds,
+            cancellationToken,
+            addToTimelinePhotos: false);
+        await postMetadataService.SynchronizeAsync(post.Id, actorUserId, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return (await postResponses.LoadResponsesAsync([post], actorUserId, cancellationToken))[0];
     }
 
     public async Task<ApplicationResult<PostResponse>> UpdatePostAsync(

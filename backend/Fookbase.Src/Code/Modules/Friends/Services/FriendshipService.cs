@@ -117,10 +117,11 @@ public sealed class FriendshipService(
         }
 
         await userProfileService.EnsureActiveProfileAsync(otherUserId, cancellationToken);
-        if (await userBlockService.IsBlockedAsync(actorUserId, otherUserId, cancellationToken))
-        {
-            throw new BusinessException(ErrorCode.USER_NOT_FOUND);
-        }
+        await userBlockService.EnsureNotBlockedAsync(
+            actorUserId,
+            otherUserId,
+            cancellationToken,
+            errorCode: ErrorCode.USER_NOT_FOUND);
 
         var firstFriends = friendshipRepository.QueryFriendIds(actorUserId);
 
