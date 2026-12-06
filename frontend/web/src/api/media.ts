@@ -38,11 +38,25 @@ export const mediaApi = {
       method: 'POST',
       headers: completionToken ? { 'X-Media-Upload-Token': completionToken } : undefined,
     }),
-  getMetadata: (mediaId: string) => apiRequest<Media>(`/api/media/${mediaId}`),
+  getMetadata: (mediaId: string, signal?: AbortSignal) => apiRequest<Media>(`/api/media/${mediaId}`, { signal }),
   delete: (mediaId: string) => apiRequest<void>(`/api/media/${mediaId}`, { method: 'DELETE' }),
   uploadFile: async (file: File, onProgress?: (progress: number) => void) => {
-    const completed = await mediaApi.uploadFileWithMetadata(file, onProgress)
-    return completed.id
+    let media = await mediaApi.uploadFileWithMetadata(file, onProgress)
+    if (media.status === 'Processing') {
+      const timeout = AbortSignal.timeout(180_000)
+      try {
+        while (media.status === 'Processing') {
+          await new Promise<void>((resolve) => window.setTimeout(resolve, 2_000))
+          timeout.throwIfAborted()
+          media = await mediaApi.getMetadata(media.id, timeout)
+        }
+      } catch (error) {
+        if (timeout.aborted) throw new Error(`Xử lý tệp ${file.name} quá lâu. Vui lòng thử lại.`)
+        throw error
+      }
+    }
+    if (media.status !== 'Ready') throw new Error(`Không thể xử lý tệp ${file.name}. Hãy chọn tệp khác.`)
+    return media.id
   },
   uploadFileWithMetadata: async (file: File, onProgress?: (progress: number) => void) => {
     const uploadIntent = await mediaApi.createUpload(file)

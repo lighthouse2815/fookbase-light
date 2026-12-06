@@ -4,8 +4,10 @@ import { resolveProfileImageUrl, usersApi } from '../../../api/users'
 import { useAuth } from '../../../auth/useAuth'
 import { usePreferences } from '../../../preferences'
 import AppDialog from '../../../shared/components/AppDialog'
+import PostAttachmentPreviews from './PostAttachmentPreviews'
 import { POST_BACKGROUNDS, getPostBackgroundClass } from './postBackgrounds'
 import { postDraftKey, readPostDraft, savePostDraft, type PostPrivacy } from './postDraft'
+import { usePostAttachments } from './usePostAttachments'
 
 const PRIVACY_OPTIONS: { value: PostPrivacy; label: string; description: string; icon: string }[] = [
   { value: 'public', label: 'Công khai', description: 'Mọi người đều có thể xem', icon: '🌐' },
@@ -31,11 +33,6 @@ const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 const MAX_VIDEO_BYTES = 500 * 1024 * 1024
 const SUPPORTED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/webm'])
 const FEELINGS = ['😊', '🎉', '❤️', '💪', '🎵', '✈️']
-
-interface Attachment {
-  file: File
-  previewUrl: string
-}
 
 function VideoCameraIcon() {
   return <svg viewBox="0 0 24 24" aria-hidden="true" className="h-6 w-6 fill-current"><path d="M4.5 5.5A2.5 2.5 0 0 0 2 8v8a2.5 2.5 0 0 0 2.5 2.5h9A2.5 2.5 0 0 0 16 16V8a2.5 2.5 0 0 0-2.5-2.5h-9ZM18 10.25l3.17-1.9c.37-.22.83.04.83.47v6.36c0 .43-.46.7-.83.47L18 13.75v-3.5Z" /></svg>
@@ -78,7 +75,7 @@ function PostComposer({ onPost, identityName, postingLabel, draftKey }: NewPostB
   const submitRef = useRef(false)
   const [isExpanded, setIsExpanded] = useState(Boolean(restoredDraft))
   const [content, setContent] = useState(restoredDraft?.content ?? '')
-  const [attachments, setAttachments] = useState<Attachment[]>([])
+  const { attachments, addAttachments, removeAttachment, clearAttachments } = usePostAttachments()
   const [needsAttachmentReselect, setNeedsAttachmentReselect] = useState(restoredDraft?.hasAttachments ?? false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(0)
@@ -92,7 +89,6 @@ function PostComposer({ onPost, identityName, postingLabel, draftKey }: NewPostB
   const [isPrivacyMenuOpen, setIsPrivacyMenuOpen] = useState(false)
   const displayName = identityName ?? profileName ?? fallbackDisplayName
   const initials = displayName.slice(0, 2).toUpperCase()
-  const previewUrlsRef = useRef(new Set<string>())
   const privacyMenuRef = useRef<HTMLDivElement>(null)
   const blocker = useBlocker(({ currentLocation, nextLocation }) =>
     (submitRef.current || attachments.length > 0) && currentLocation.pathname !== nextLocation.pathname)
@@ -110,10 +106,6 @@ function PostComposer({ onPost, identityName, postingLabel, draftKey }: NewPostB
     window.addEventListener('beforeunload', warnBeforeUnload)
     return () => window.removeEventListener('beforeunload', warnBeforeUnload)
   }, [isSubmitting, attachments.length])
-
-  useEffect(() => () => {
-    previewUrlsRef.current.forEach((url) => URL.revokeObjectURL(url))
-  }, [])
 
   useEffect(() => {
     if (!isPrivacyMenuOpen) return
@@ -149,8 +141,9 @@ function PostComposer({ onPost, identityName, postingLabel, draftKey }: NewPostB
   }, [identityName, session?.user.id])
 
   const selectFiles = (selectedFiles: FileList | null) => {
-    if (!selectedFiles || submitRef.current) return
+    if (!selectedFiles?.length || submitRef.current) return
 
+    setIsExpanded(true)
     const nextFiles = Array.from(selectedFiles)
     const invalidMessage = nextFiles.map((file) => validateFile(file, t)).find((message) => message !== null)
     if (invalidMessage) {
@@ -164,24 +157,16 @@ function PostComposer({ onPost, identityName, postingLabel, draftKey }: NewPostB
       return
     }
 
-    const newAttachments = nextFiles.slice(0, availableSlots).map((file) => {
-      const previewUrl = URL.createObjectURL(file)
-      previewUrlsRef.current.add(previewUrl)
-      return { file, previewUrl }
-    })
+    addAttachments(nextFiles.slice(0, availableSlots))
     setError(nextFiles.length > availableSlots ? `${t('onlyFirstAttachments')} ${availableSlots} ${t('attachmentsWereAdded')}` : null)
-    setAttachments((currentAttachments) => [...currentAttachments, ...newAttachments])
-    if (newAttachments.length > 0) setNeedsAttachmentReselect(false)
+    setNeedsAttachmentReselect(false)
+    setTextBackground(null)
   }
 
   const resetComposer = () => {
     setShowDraftRestored(false)
     setContent('')
-    attachments.forEach((attachment) => {
-      URL.revokeObjectURL(attachment.previewUrl)
-      previewUrlsRef.current.delete(attachment.previewUrl)
-    })
-    setAttachments([])
+    clearAttachments()
     setNeedsAttachmentReselect(false)
     setUploadProgress(0)
     setError(null)
@@ -224,18 +209,20 @@ function PostComposer({ onPost, identityName, postingLabel, draftKey }: NewPostB
   const circ = 2 * Math.PI * radius
   const offset = circ - (pct / 100) * circ
   const openComposer = () => setIsExpanded(true)
+  const openFilePicker = () => fileInputRef.current?.click()
   const privacyLabel = privacy === 'public' ? 'Công khai' : privacy === 'friends' ? 'Bạn bè' : 'Chỉ mình tôi'
   const backgroundClass = getPostBackgroundClass(textBackground)
 
   return (
     <div className="bg-surface rounded-xl border border-border p-3 transition-all shadow-sm">
+      <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" multiple className="hidden" onChange={(event) => { selectFiles(event.target.files); event.target.value = '' }} />
       {!isExpanded ? (
         <div className="grid grid-cols-[2.5rem_minmax(0,1fr)] items-center gap-2 sm:flex">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-[12px] font-bold text-white">{avatarUrl ? <img src={resolveProfileImageUrl(avatarUrl)} alt="" className="h-full w-full object-cover" /> : initials}</span>
           <button type="button" onClick={openComposer} className="h-10 min-w-0 flex-1 truncate bg-surface-2 hover:bg-surface-3 text-text-muted text-left rounded-full px-4 text-[14px] cursor-pointer transition-colors border-none focus-visible:outline-2 focus-visible:outline-primary">{postingLabel ?? t('whatsOnMind')}, {displayName}?</button>
           <div className="col-span-2 grid grid-cols-3 items-center gap-1 sm:flex sm:shrink-0">
-            <button type="button" onClick={openComposer} className="flex min-h-10 items-center justify-center gap-1.5 sm:w-10 rounded-lg border-0 bg-transparent text-[#f02849] cursor-pointer transition-colors hover:bg-surface-2" title={t('video')} aria-label={t('video')}><VideoCameraIcon /><span className="text-[11px] font-medium sm:hidden">{t('video')}</span></button>
-            <button type="button" onClick={openComposer} className="flex min-h-10 items-center justify-center gap-1.5 sm:w-10 rounded-lg border-0 bg-transparent text-[#45bd62] cursor-pointer transition-colors hover:bg-surface-2" title={t('photoVideo')} aria-label={t('photoVideo')}><PhotoIcon /><span className="text-[11px] font-medium sm:hidden">{t('photoVideo')}</span></button>
+            <button type="button" onClick={openFilePicker} className="flex min-h-10 items-center justify-center gap-1.5 sm:w-10 rounded-lg border-0 bg-transparent text-[#f02849] cursor-pointer transition-colors hover:bg-surface-2" title={t('video')} aria-label={t('video')}><VideoCameraIcon /><span className="text-[11px] font-medium sm:hidden">{t('video')}</span></button>
+            <button type="button" onClick={openFilePicker} className="flex min-h-10 items-center justify-center gap-1.5 sm:w-10 rounded-lg border-0 bg-transparent text-[#45bd62] cursor-pointer transition-colors hover:bg-surface-2" title={t('photoVideo')} aria-label={t('photoVideo')}><PhotoIcon /><span className="text-[11px] font-medium sm:hidden">{t('photoVideo')}</span></button>
             <button type="button" onClick={openComposer} className="flex min-h-10 items-center justify-center gap-1.5 sm:w-10 rounded-lg border-0 bg-transparent text-[#f7b928] cursor-pointer transition-colors hover:bg-surface-2" title={t('feelingActivity')} aria-label={t('feelingActivity')}><FeelingIcon /><span className="text-[11px] font-medium sm:hidden">{t('feelingActivity')}</span></button>
           </div>
         </div>
@@ -264,25 +251,21 @@ function PostComposer({ onPost, identityName, postingLabel, draftKey }: NewPostB
           </div>}
 
           {attachments.length > 0 && (
-            <div className={`grid gap-2 ${attachments.length > 1 ? 'sm:grid-cols-2' : 'grid-cols-1'}`}>
-              {attachments.map((attachment, index) => (
-                <div key={attachment.previewUrl} className="relative rounded-lg border border-border bg-surface-2 overflow-hidden">
-                  {attachment.file.type.startsWith('image/') ? <img src={attachment.previewUrl} alt={`${t('attachment')} ${index + 1}`} className="max-h-72 w-full object-cover" /> : <video src={attachment.previewUrl} controls className="max-h-72 w-full" />}
-                  <button type="button" onClick={() => { URL.revokeObjectURL(attachment.previewUrl); previewUrlsRef.current.delete(attachment.previewUrl); setAttachments((currentAttachments) => currentAttachments.filter((_, currentIndex) => currentIndex !== index)) }} disabled={isSubmitting} className="absolute right-2 top-2 w-7 h-7 rounded-full bg-surface/90 hover:bg-surface text-text border border-border cursor-pointer disabled:opacity-60" title={t('removeAttachment')} aria-label={`${t('removeAttachment')} ${index + 1}`}>✕</button>
-                </div>
-              ))}
-            </div>
+            <PostAttachmentPreviews attachments={attachments} onRemove={removeAttachment} disabled={isSubmitting} />
           )}
 
-          {isSubmitting && attachments.length > 0 && <div className="flex items-center gap-3 text-xs text-text-muted"><div role="progressbar" aria-label={t('uploadingAttachments')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={uploadProgress} className="h-2 flex-1 rounded-full bg-surface-3 overflow-hidden"><div className="h-full bg-primary transition-[width] duration-150" style={{ width: `${uploadProgress}%` }} /></div><span>{uploadProgress}%</span></div>}
+          {isSubmitting && attachments.length > 0 && (uploadProgress === 100 ? (
+            <p role="status" className="text-xs text-text-muted">{t('preparingAttachments')}</p>
+          ) : (
+            <div className="flex items-center gap-3 text-xs text-text-muted"><div role="progressbar" aria-label={t('uploadingAttachments')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={uploadProgress} className="h-2 flex-1 rounded-full bg-surface-3 overflow-hidden"><div className="h-full bg-primary transition-[width] duration-150" style={{ width: `${uploadProgress}%` }} /></div><span>{uploadProgress}%</span></div>
+          ))}
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border">
             <div className="relative flex flex-wrap items-center gap-1">
-              <button type="button" onClick={() => fileInputRef.current?.click()} disabled={isSubmitting} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-surface-2 text-text-muted hover:text-text transition-colors cursor-pointer bg-transparent border-none text-[13px] disabled:opacity-60"><span className="text-base">🎬</span><span>{t('video')}</span></button>
-              <button type="button" onClick={() => fileInputRef.current?.click()} disabled={isSubmitting} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-surface-2 text-text-muted hover:text-text transition-colors cursor-pointer bg-transparent border-none text-[13px] disabled:opacity-60"><span className="text-base">🖼️</span><span>{t('photoVideo')} {attachments.length > 0 ? `(${attachments.length}/${MAX_ATTACHMENTS})` : ''}</span></button>
+              <button type="button" onClick={openFilePicker} disabled={isSubmitting} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-surface-2 text-text-muted hover:text-text transition-colors cursor-pointer bg-transparent border-none text-[13px] disabled:opacity-60"><span className="text-base">🎬</span><span>{t('video')}</span></button>
+              <button type="button" onClick={openFilePicker} disabled={isSubmitting} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-surface-2 text-text-muted hover:text-text transition-colors cursor-pointer bg-transparent border-none text-[13px] disabled:opacity-60"><span className="text-base">🖼️</span><span>{t('photoVideo')} {attachments.length > 0 ? `(${attachments.length}/${MAX_ATTACHMENTS})` : ''}</span></button>
               <button type="button" onClick={() => setIsFeelingPickerOpen((current) => !current)} disabled={isSubmitting} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-surface-2 text-text-muted hover:text-text transition-colors cursor-pointer bg-transparent border-none text-[13px] disabled:opacity-60"><span className="text-base">😊</span><span>{t('feelingActivity')}</span></button>
               {isFeelingPickerOpen && <div className="absolute left-0 top-full z-10 mt-2 flex gap-1 rounded-xl border border-border bg-surface p-2 shadow-xl">{FEELINGS.map((feeling) => <button key={feeling} type="button" onClick={() => addFeeling(feeling)} className="h-8 w-8 rounded-lg bg-surface-2 text-base hover:bg-surface-3">{feeling}</button>)}</div>}
-              <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" multiple className="hidden" onChange={(event) => { setTextBackground(null); selectFiles(event.target.files); event.target.value = '' }} />
             </div>
 
             {content.length > 0 && <div aria-hidden="true" className="relative w-6 h-6 shrink-0"><svg className="w-6 h-6 -rotate-90" viewBox="0 0 24 24"><circle cx="12" cy="12" r={radius} fill="none" stroke="#3e4042" strokeWidth="2.5" /><circle cx="12" cy="12" r={radius} fill="none" stroke={isOverLimit ? '#e15f5f' : isNearLimit ? '#e7a33e' : '#2374e1'} strokeWidth="2.5" strokeDasharray={circ} strokeDashoffset={offset} strokeLinecap="round" /></svg>{(isNearLimit || isOverLimit) && <span className={`absolute inset-0 flex items-center justify-center text-[9px] font-bold ${isOverLimit ? 'text-danger' : 'text-warning'}`}>{remaining}</span>}</div>}

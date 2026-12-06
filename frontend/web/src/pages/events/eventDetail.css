@@ -45,11 +45,6 @@
 .event-discussion-composer textarea:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .event-discussion-composer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .event-discussion-composer-actions > span { margin-left: auto; color: var(--color-text-muted); font-size: 10px; }
-.event-discussion-files { display: grid; gap: 6px; margin: 10px 0; }
-.event-discussion-files li { display: flex; align-items: center; gap: 8px; border-radius: 6px; background: var(--color-surface-2); padding: 6px 8px; }
-.event-discussion-files svg { width: 16px; height: 16px; color: var(--color-text-muted); }
-.event-discussion-files span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
-.event-discussion-files button { border-radius: 4px; padding: 0 5px; color: var(--color-text-muted); font-size: 18px; }
 @media (width < 900px) {
   .event-detail-columns { grid-template-columns: minmax(0, 1fr); }
   .event-detail-people { position: static; }
