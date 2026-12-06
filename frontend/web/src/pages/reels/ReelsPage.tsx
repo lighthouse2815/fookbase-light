@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../../api/client'
 import { mediaApi, type Media } from '../../api/media'
@@ -62,7 +62,15 @@ export default function ReelsPage() {
   const [volume, setVolume] = useState(1)
   const [isMuted, setIsMuted] = useState(true)
   const listRef = useRef<HTMLDivElement>(null)
+  const pendingPublishedReelId = useRef<string | null>(null)
+  const firstReelId = reels[0]?.id
   const currentUserProfile = viewerProfile?.userId === session?.user.id ? viewerProfile : undefined
+
+  useLayoutEffect(() => {
+    if (!firstReelId || pendingPublishedReelId.current !== firstReelId) return
+    pendingPublishedReelId.current = null
+    listRef.current?.scrollTo({ top: 0, behavior: 'instant' })
+  }, [firstReelId])
 
   useEffect(() => {
     if (!session?.user.id) return
@@ -109,6 +117,13 @@ export default function ReelsPage() {
 
   const updateReel = (updated: Reel) => {
     setReels((current) => current.map((reel) => reel.id === updated.id ? { ...reel, ...updated } : reel))
+  }
+
+  const showPublishedReel = (reel: Reel) => {
+    pendingPublishedReelId.current = reel.id
+    setReels((current) => [reel, ...current])
+    setActiveIndex(0)
+    setIsCreateOpen(false)
   }
 
   return (
@@ -159,7 +174,7 @@ export default function ReelsPage() {
         <button type="button" disabled={activeIndex >= reels.length - 1} onClick={() => selectIndex(activeIndex + 1)} className="grid h-10 w-10 place-items-center rounded-full border-2 border-white bg-transparent text-xl text-white disabled:opacity-30 cursor-pointer" aria-label="Reel tiếp theo">⌄</button>
         {nextCursor && activeIndex >= reels.length - 1 && <button type="button" disabled={isLoadingMore} onClick={() => void load(nextCursor, true)} className="rounded-full bg-primary px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">Thêm</button>}
       </div>}
-      {isCreateOpen && <CreateReelDialog onClose={() => setIsCreateOpen(false)} onCreated={(reel) => { setReels((current) => [reel, ...current]); setActiveIndex(0); setIsCreateOpen(false) }} />}
+      {isCreateOpen && <CreateReelDialog onClose={() => setIsCreateOpen(false)} onCreated={showPublishedReel} />}
     </div>
   )
 }
