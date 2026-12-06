@@ -37,6 +37,7 @@ function FeedContent({ userId }: { userId: string }) {
   const [error, setError] = useState<string | null>(null)
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null)
   const [todayBirthdayCount, setTodayBirthdayCount] = useState(0)
+  const newlyPostedRef = useRef(new Set<string>())
   const requestRef = useRef<AbortController | null>(null)
   const snapshotRef = useRef<{ asOfUtc: string; nextCursor: string | null; mode: FeedMode } | null>(initial)
   const currentModeRef = useRef(mode)
@@ -100,7 +101,11 @@ function FeedContent({ userId }: { userId: string }) {
       }
       snapshotRef.current = { asOfUtc: page.asOfUtc, nextCursor: page.nextCursor, mode }
       setPosts((currentPosts) => {
-        if (!append) return page.items
+        if (!append) {
+          const recentIds = newlyPostedRef.current
+          const recent = currentPosts.filter((item) => recentIds.has(item.id))
+          return [...recent, ...page.items.filter((item) => !recentIds.has(item.id))]
+        }
         const existingIds = new Set(currentPosts.map((item) => item.id))
         return [...currentPosts, ...page.items.filter((item) => !existingIds.has(item.id))]
       })
@@ -142,6 +147,7 @@ function FeedContent({ userId }: { userId: string }) {
     requestRef.current = null
     snapshotRef.current = null
     currentModeRef.current = nextMode
+    newlyPostedRef.current.clear()
     setPosts([])
     setNextCursor(null)
     setError(null)
@@ -160,8 +166,26 @@ function FeedContent({ userId }: { userId: string }) {
     textBackground: string | null,
   ) => {
     const mediaIds = await mediaApi.uploadFiles(files, onUploadProgress)
-    await postsApi.create({ content, privacy, mediaIds, textBackground })
-    if (mountedRef.current && currentModeRef.current === mode) await loadFeed()
+    const post = await postsApi.create({ content, privacy, mediaIds, textBackground })
+    if (!mountedRef.current || currentModeRef.current !== mode || !session) return
+
+    const identity = post.displayAuthor ?? {
+      type: 'user' as const, id: userId, username: session.user.username, name: session.user.username, avatarUrl: null,
+    }
+    const item: FeedItem = {
+      ...post,
+      contentType: 'standardPost',
+      containerType: 'profile',
+      container: { id: userId, name: identity.name },
+      displayAuthor: identity,
+      author: { userId, username: identity.username, displayName: identity.name, avatarUrl: identity.avatarUrl },
+      media: [],
+      video: null,
+      reactionCount: 0,
+      isSuggested: false,
+    }
+    newlyPostedRef.current.add(item.id)
+    setPosts((current) => [item, ...current.filter((entry) => entry.id !== item.id)])
   }
 
   const mergeUpdatedPost = (updatedPost: Post) => {
@@ -248,7 +272,10 @@ function FeedContent({ userId }: { userId: string }) {
                 group={post.containerType === 'group' ? post.container : undefined}
                 currentUserId={session!.user.id}
                 onPostUpdated={mergeUpdatedPost}
-                onPostDeleted={(postId) => setPosts((currentPosts) => currentPosts.filter((item) => item.id !== postId))}
+                onPostDeleted={(postId) => {
+                  newlyPostedRef.current.delete(postId)
+                  setPosts((currentPosts) => currentPosts.filter((item) => item.id !== postId))
+                }}
               />
             </div>
           ))}

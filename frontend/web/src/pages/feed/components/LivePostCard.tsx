@@ -281,6 +281,7 @@ export default function LivePostCard({
   const [isMediaVisible, setIsMediaVisible] = useState(false)
   const [editingPostContent, setEditingPostContent] = useState<string | null>(null)
   const [editingPostPrivacy, setEditingPostPrivacy] = useState<string | null>(null)
+  const [expandedContent, setExpandedContent] = useState<string | null>(null)
   const [isTextBackgroundExpanded, setIsTextBackgroundExpanded] = useState(false)
   const [hasTextBackgroundOverflow, setHasTextBackgroundOverflow] = useState(false)
   const [editingComment, setEditingComment] = useState<Comment | null>(null)
@@ -336,6 +337,10 @@ export default function LivePostCard({
   const canEditPost = isAuthor && !profileMediaUpdateStatus
   const canEditPostPrivacy = canEditPost || Boolean(isAuthor && profileMediaUpdateStatus)
   const textBackgroundClass = getPostBackgroundClass(post.textBackground)
+  const contentLines = post.content.split('\n')
+  const previewContent = Array.from(contentLines.slice(0, 5).join('\n')).slice(0, 200).join('').trimEnd()
+  const canExpandContent = previewContent.length < post.content.trimEnd().length
+  const isContentExpanded = expandedContent === post.content
 
   useEffect(() => {
     const content = textBackgroundContentRef.current
@@ -596,11 +601,18 @@ export default function LivePostCard({
       </header>
 
       {post.content && !profileMediaUpdateStatus && (textBackgroundClass
-        ? <div className={`relative mx-3 mb-3 aspect-square overflow-hidden rounded-xl text-center ${textBackgroundClass}`}>
-          <div ref={textBackgroundContentRef} className={`grid h-full place-items-center px-7 py-12 ${isTextBackgroundExpanded ? 'overflow-y-auto pb-20' : 'overflow-hidden'}`}><TextWithReferences content={post.content} mentions={post.mentions} renderText={renderText} className={`whitespace-pre-wrap text-2xl font-bold leading-tight text-white sm:text-3xl ${!isTextBackgroundExpanded ? 'line-clamp-7' : ''}`} /></div>
-          {hasTextBackgroundOverflow && <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/45 to-transparent px-4 pb-4 pt-10"><button type="button" onClick={() => setIsTextBackgroundExpanded((current) => !current)} className="rounded-full border border-white/35 bg-black/45 px-4 py-2 text-sm font-bold text-white shadow-lg backdrop-blur-sm hover:bg-black/60">{isTextBackgroundExpanded ? 'Thu gọn' : 'Xem thêm'}</button></div>}
+        ? <div className={`relative mx-3 mb-3 overflow-hidden rounded-xl text-center ${isTextBackgroundExpanded ? '' : 'aspect-square'} ${textBackgroundClass}`}>
+          <div ref={textBackgroundContentRef} className={`grid h-full place-items-center px-7 py-12 ${isTextBackgroundExpanded ? 'pb-4' : 'overflow-hidden'}`}><TextWithReferences content={post.content} mentions={post.mentions} renderText={renderText} className={`whitespace-pre-wrap break-words text-2xl font-bold leading-tight text-white sm:text-3xl ${!isTextBackgroundExpanded ? 'line-clamp-7' : ''}`} /></div>
+          {hasTextBackgroundOverflow && <div className={isTextBackgroundExpanded ? 'pb-4' : 'absolute inset-x-0 bottom-0 bg-linear-to-t from-black/45 to-transparent px-4 pb-4 pt-10'}><button type="button" onClick={() => setIsTextBackgroundExpanded((current) => !current)} aria-expanded={isTextBackgroundExpanded} className="rounded-full bg-surface px-4 py-2 text-sm font-bold text-primary shadow-lg hover:underline">{isTextBackgroundExpanded ? 'Ẩn bớt' : '… Xem thêm'}</button></div>}
         </div>
-        : <div className="px-4 pb-3 pt-1"><TextWithReferences content={post.content} mentions={post.mentions} renderText={renderText} className="text-[15px] leading-[1.45] text-text whitespace-pre-wrap" /></div>)}
+        : <div className="px-4 pb-3 pt-1">
+          <TextWithReferences content={canExpandContent && !isContentExpanded ? previewContent : post.content} mentions={post.mentions} renderText={renderText} className="whitespace-pre-wrap break-words text-[15px] leading-[1.45] text-text" />
+          {canExpandContent && <button type="button" aria-expanded={isContentExpanded}
+            onClick={() => setExpandedContent(isContentExpanded ? null : post.content)}
+            className={`${isContentExpanded ? 'mt-1 block' : 'ml-1'} text-[15px] font-semibold text-primary hover:underline`}>
+            {isContentExpanded ? 'Ẩn bớt' : '… Xem thêm'}
+          </button>}
+        </div>)}
       {post.mediaIds.length > 0 && (
         <div className={`grid overflow-hidden bg-surface-2 ${post.mediaIds.length > 1 ? 'grid-cols-2 gap-0.5' : 'grid-cols-1'}`}>
           {post.mediaIds.map(mediaId => {

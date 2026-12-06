@@ -1,7 +1,9 @@
 import { useRef, useState, type FormEvent } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { eventsApi } from '../../api/events'
 import { mediaApi } from '../../api/media'
+import type { PagedResponse } from '../../api/friends'
+import type { Post } from '../../api/posts'
 import { useAuth } from '../../auth/useAuth'
 import { showToast } from '../../shared/toastState'
 import PostAttachmentPreviews from '../feed/components/PostAttachmentPreviews'
@@ -47,12 +49,26 @@ export default function EventPostComposer({ eventId }: { eventId: string }) {
         mediaIds.push(id)
       }
       setProgress(null)
-      await eventsApi.createPost(eventId, content.trim(), mediaIds)
+      const post = await eventsApi.createPost(eventId, content.trim(), mediaIds)
+      const queryKey = ['events', session?.user.id, 'posts', eventId]
+      await cache.cancelQueries({ queryKey, exact: true })
+      cache.setQueryData<InfiniteData<PagedResponse<Post>, number>>(queryKey, (current) => {
+        if (!current || current.pages.some((page) => page.items.some((item) => item.id === post.id))) return current
+        return {
+          pageParams: current.pageParams.map((offset, index) => index === 0 ? offset : offset + 1),
+          pages: current.pages.map((page, index) => ({
+            ...page,
+            offset: index === 0 ? page.offset : page.offset + 1,
+            total: page.total + 1,
+            items: index === 0 ? [post, ...page.items] : page.items,
+          })),
+        }
+      })
       setContent('')
       clearAttachments()
       uploaded.current.clear()
       showToast('Đã đăng bài thảo luận.', 'success')
-      await cache.invalidateQueries({ queryKey: ['events', session?.user.id, 'posts', eventId] })
+      void cache.invalidateQueries({ queryKey, exact: true })
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Không thể đăng bài. Vui lòng thử lại.')
     } finally {
