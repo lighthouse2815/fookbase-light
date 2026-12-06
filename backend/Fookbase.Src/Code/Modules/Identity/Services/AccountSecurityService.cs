@@ -112,6 +112,12 @@ public sealed class AccountSecurityService(
             return;
         }
 
+        var email = user.Email;
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            throw new BusinessException(ErrorCode.EMAIL_NOT_LINKED);
+        }
+
         if (!emailSender.IsEnabled)
         {
             throw new BusinessException(ErrorCode.EMAIL_UNAVAILABLE);
@@ -120,9 +126,9 @@ public sealed class AccountSecurityService(
         try
         {
             var token = await userManager.GenerateEmailConfirmationTokenAsync(user);
-            var verificationUrl = BuildFrontendUrl("verify", user.Email!, token);
+            var verificationUrl = BuildFrontendUrl("verify", email, token);
             await emailSender.SendAsync(
-                user.Email!,
+                email,
                 "Verify your Fookbase email",
                 $"<p>Thanks for joining Fookbase.</p><p><a href=\"{verificationUrl}\">Verify email address</a></p>",
                 cancellationToken);

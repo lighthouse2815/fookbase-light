@@ -144,7 +144,7 @@ export default function SecuritySettingsPage() {
         </>
       )}
     </section>
-    {session?.user.emailConfirmed === false && (
+    {session?.user.email && !session.user.emailConfirmed && (
       <section className="space-y-3 rounded-xl border border-border bg-surface p-4" aria-labelledby="email-verification-title">
         <h2 id="email-verification-title" className="font-bold">{t('emailNotVerified')}</h2>
         <button type="button" onClick={() => void resendVerificationEmail()} disabled={isResendingVerification} className="rounded bg-primary px-3 py-2 text-white disabled:opacity-60">

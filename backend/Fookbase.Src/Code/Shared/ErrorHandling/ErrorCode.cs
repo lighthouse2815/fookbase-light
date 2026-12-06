@@ -148,6 +148,10 @@ public sealed record ErrorCode(string Code, string Message, ApplicationErrorType
         nameof(SESSION_NOT_FOUND),
         "Không tìm thấy phiên đăng nhập.",
         ApplicationErrorType.NOT_FOUND);
+    public static readonly ErrorCode EMAIL_NOT_LINKED = new(
+        nameof(EMAIL_NOT_LINKED),
+        "Tài khoản chưa có địa chỉ email để xác minh.",
+        ApplicationErrorType.VALIDATION);
     public static readonly ErrorCode EMAIL_UNAVAILABLE = new(
         nameof(EMAIL_UNAVAILABLE),
         "Dịch vụ gửi email chưa được cấu hình hoặc đang tạm ngừng.",
