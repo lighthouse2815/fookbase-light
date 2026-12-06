@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { ApiError } from '../../api/client'
-import { friendsApi } from '../../api/friends'
+import { friendsApi, type Friend, type PagedResponse } from '../../api/friends'
 import { postsApi } from '../../api/posts'
 import type { Post } from '../../api/posts'
 import { resolveProfileImageUrl, usersApi } from '../../api/users'
@@ -13,6 +13,7 @@ import { usePreferences } from '../../preferences'
 import ReportButton from '../../shared/components/ReportButton'
 import PaginationControls from '../../shared/components/PaginationControls'
 import LivePostCard from '../feed/components/LivePostCard'
+import PostActionsMenu from '../feed/components/PostActionsMenu'
 
 export default function UserProfilePage() {
   const { userId } = useParams()
@@ -21,8 +22,9 @@ export default function UserProfilePage() {
   const { t } = usePreferences()
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [mutualFriendCount, setMutualFriendCount] = useState(0)
-  const [visibleFriendCount, setVisibleFriendCount] = useState<number | null>(null)
+  const [visibleFriends, setVisibleFriends] = useState<PagedResponse<Friend> | null>(null)
   const [posts, setPosts] = useState<Post[]>([])
+  const [photoPreview, setPhotoPreview] = useState<{ userId: string; items: { mediaId: string; url: string }[] } | null>(null)
   const [postsTotal, setPostsTotal] = useState(0)
   const [postsOffset, setPostsOffset] = useState(0)
   const [isLoading, setIsLoading] = useState(true)
@@ -32,30 +34,55 @@ export default function UserProfilePage() {
   const [postsPageError, setPostsPageError] = useState<string | null>(null)
   const profileRequestGenerationRef = useRef(0)
   const canShowAudienceDetails = profile?.userId === userId && !isLoading && !isUpdating
-  const friendCount = canShowAudienceDetails ? visibleFriendCount : null
+  const friendCount = canShowAudienceDetails ? visibleFriends?.total ?? null : null
   const dateOfBirth = canShowAudienceDetails ? profile?.dateOfBirth : null
+  const photos = photoPreview && photoPreview.userId === userId ? photoPreview.items : null
   const birthday = dateOfBirth
     ? new Date(dateOfBirth).toLocaleDateString('vi-VN', { day: 'numeric', month: 'numeric', timeZone: 'UTC' })
     : null
 
+  useEffect(() => {
+    if (!userId || !canShowAudienceDetails) return
+
+    let active = true
+    const media = new Map(posts.flatMap((post) =>
+      post.mediaIds.map((mediaId) => [mediaId, post.id] as const)))
+
+    void (async () => {
+      const items: { mediaId: string; url: string }[] = []
+      const entries = [...media]
+      for (let index = 0; active && items.length < 6 && index < entries.length; index += 6) {
+        const results = await Promise.allSettled(entries.slice(index, index + 6).map(([mediaId, postId]) =>
+          postsApi.getMediaAccess(postId, mediaId)))
+        for (const result of results) {
+          if (result.status === 'fulfilled' && result.value.mediaType === 'image') items.push(result.value)
+        }
+      }
+      if (active) setPhotoPreview({ userId, items: items.slice(0, 6) })
+    })()
+
+    return () => { active = false }
+  }, [canShowAudienceDetails, posts, userId])
+
   const loadProfile = useCallback(async () => {
     if (!userId) return
     const requestGeneration = ++profileRequestGenerationRef.current
+    setPhotoPreview(null)
     setIsLoading(true)
     setError(null)
 
-    const [profileResult, mutualFriendsResult, postsResult, friendCountResult] = await Promise.allSettled([
+    const [profileResult, mutualFriendsResult, postsResult, visibleFriendsResult] = await Promise.allSettled([
       usersApi.getById(userId),
       friendsApi.getMutualFriends(userId, 0, 1),
       postsApi.getByUser(userId),
-      friendsApi.getVisibleFriendCount(userId),
+      friendsApi.getVisibleFriends(userId, 0, 6, { cache: 'no-store' }),
     ])
     if (requestGeneration !== profileRequestGenerationRef.current) return
 
     if (profileResult.status === 'rejected') {
       setProfile(null)
       setMutualFriendCount(0)
-      setVisibleFriendCount(null)
+      setVisibleFriends(null)
       setPosts([])
       setPostsTotal(0)
       setPostsOffset(0)
@@ -66,7 +93,7 @@ export default function UserProfilePage() {
     }
 
     setProfile(profileResult.value)
-    setVisibleFriendCount(friendCountResult.status === 'fulfilled' ? friendCountResult.value : null)
+    setVisibleFriends(visibleFriendsResult.status === 'fulfilled' ? visibleFriendsResult.value : null)
     setMutualFriendCount(mutualFriendsResult.status === 'fulfilled' ? mutualFriendsResult.value.count : 0)
     if (postsResult.status === 'fulfilled') {
       setPosts(postsResult.value.items)
@@ -83,14 +110,15 @@ export default function UserProfilePage() {
   const refreshProfileRelationshipState = useCallback(async () => {
     if (!userId) return
     const requestGeneration = ++profileRequestGenerationRef.current
-    const [profileResult, mutualFriendsResult, friendCountResult] = await Promise.allSettled([
+    setPhotoPreview(null)
+    const [profileResult, mutualFriendsResult, visibleFriendsResult] = await Promise.allSettled([
       usersApi.getById(userId),
       friendsApi.getMutualFriends(userId, 0, 1),
-      friendsApi.getVisibleFriendCount(userId),
+      friendsApi.getVisibleFriends(userId, 0, 6, { cache: 'no-store' }),
     ])
     if (requestGeneration !== profileRequestGenerationRef.current) return
 
-    setVisibleFriendCount(friendCountResult.status === 'fulfilled' ? friendCountResult.value : null)
+    setVisibleFriends(visibleFriendsResult.status === 'fulfilled' ? visibleFriendsResult.value : null)
     if (profileResult.status === 'fulfilled') {
       setProfile(profileResult.value)
     } else if (profileResult.reason instanceof ApiError && [403, 404].includes(profileResult.reason.status)) {
@@ -172,7 +200,7 @@ export default function UserProfilePage() {
       setProfile(null)
       setError(t('relationshipUnavailable'))
       setMutualFriendCount(0)
-      setVisibleFriendCount(null)
+      setVisibleFriends(null)
       setPosts([])
       setPostsTotal(0)
       setPostsOffset(0)
@@ -266,8 +294,10 @@ export default function UserProfilePage() {
                           {profile.isFollowing ? t('following') : t('follow')}
                         </button>
                       )}
-                      <button type="button" onClick={() => void blockProfile()} disabled={isUpdating} className="rounded-lg border border-border bg-surface-2 px-4 py-2 text-sm font-semibold text-text transition-colors hover:bg-surface-hover disabled:opacity-60">{t('block')}</button>
-                      <ReportButton targetType="user" targetId={userId} />
+                      <PostActionsMenu key={userId} label={t('moreOptions')} icon={<span aria-hidden="true" className="text-xl leading-none">⋯</span>}>
+                        <button role="menuitem" type="button" onClick={() => void blockProfile()} disabled={isUpdating} className="w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-text hover:bg-surface-2 disabled:opacity-60">{t('block')}</button>
+                        <ReportButton role="menuitem" targetType="user" targetId={userId} className="w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-text hover:bg-surface-2 disabled:opacity-60" />
+                      </PostActionsMenu>
                     </div>
                   </div>
                 </div>
@@ -301,6 +331,39 @@ export default function UserProfilePage() {
                   {profile.isFollowedBy && <span>{t('followsYou')}</span>}
                 </div>
               </section>
+              {canShowAudienceDetails && (
+                <section className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 card-shadow">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="font-heading text-[18px] font-bold text-text">{t('photos')}</h2>
+                    <Link to={`/photos?userId=${profile.userId}`} className="text-sm font-medium text-primary hover:underline">{t('seeAllPhotos')}</Link>
+                  </div>
+                  {photos === null ? <p className="text-sm text-text-muted">{t('loadingPhotos')}</p>
+                    : photos.length === 0 ? <p className="text-sm text-text-muted">{t('noPhotosPosted')}</p>
+                    : <div className="grid grid-cols-3 gap-2">
+                        {photos.map((photo) => <img key={photo.mediaId} src={photo.url} alt="" loading="lazy" className="aspect-square w-full rounded-lg object-cover" />)}
+                      </div>}
+                </section>
+              )}
+              {canShowAudienceDetails && visibleFriends && visibleFriends.items.length > 0 && (
+                <section className="rounded-xl border border-border bg-surface p-4 card-shadow">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="font-heading text-[18px] font-bold text-text">{t('friends')}</h2>
+                    <Link to={`/profile/${profile.userId}/friends`} className="text-sm font-medium text-primary hover:underline">{t('seeAllFriends')}</Link>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {visibleFriends.items.map(({ userId: friendId, profile: friend }) => (
+                      <Link key={friendId} to={`/profile/${friendId}`} className="group min-w-0 text-center text-xs font-medium text-text">
+                        <div className="mb-1.5 grid aspect-square w-full place-items-center overflow-hidden rounded-lg bg-primary text-base font-bold text-white">
+                          {friend?.avatarUrl
+                            ? <img src={resolveProfileImageUrl(friend.avatarUrl)} alt="" loading="lazy" className="h-full w-full object-cover" />
+                            : <span aria-hidden="true">{friend?.displayName.slice(0, 2).toUpperCase() || '?'}</span>}
+                        </div>
+                        <span className="block truncate group-hover:underline">{friend?.displayName || t('user')}</span>
+                      </Link>
+                    ))}
+                  </div>
+                </section>
+              )}
             </aside>
 
             <section className="flex flex-col gap-3 lg:col-span-7 xl:col-span-8">

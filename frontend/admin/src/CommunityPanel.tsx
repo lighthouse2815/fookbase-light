@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { adminApi, type AdminCommunity, type CommunityKind, type PagedResponse } from './api/admin'
 import { ApiError } from './api/client'
+import { ImageAvatar } from './ImageAvatar'
 import ModerationReasonDialog from './ModerationReasonDialog'
 import { ModerationHistory } from './ModerationHistory'
 import { usePreferences } from './preferences'
@@ -85,14 +86,17 @@ export default function CommunityPanel({ kind }: { kind: CommunityKind }) {
             {page.items.map((item) => (
               <article key={item.id} className="p-4">
                 <div className="flex flex-wrap justify-between gap-3">
-                  <div className="min-w-0">
-                    <h2 className="break-words text-sm font-bold">{item.name}</h2>
-                    {item.username && <p className="text-xs text-text-muted">@{item.username}</p>}
-                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-text-muted">
-                      <span>{t('owner')} <span title={item.ownerUserId ?? undefined}>{item.ownerUsername ? `@${item.ownerUsername}` : item.ownerUserId?.slice(0, 8) ?? '—'}</span></span>
-                      <span>{formatNumber.format(item.audienceCount)} {t(isPage ? 'followers' : 'members')}</span>
-                      <span>{t(isPage ? (item.isPublic ? 'publishedPage' : 'unpublishedPage') : (item.isPublic ? 'publicGroup' : 'privateGroup'))}</span>
-                      {item.moderationRestrictedAtUtc && <span className="font-semibold text-warning">{t(isPage ? 'hiddenPage' : 'lockedGroup')}</span>}
+                  <div className="flex min-w-0 items-center gap-3">
+                    {isPage && <ImageAvatar name={item.name} avatarUrl={item.avatarUrl} />}
+                    <div className="min-w-0">
+                      <h2 className="break-words text-sm font-bold">{item.name}</h2>
+                      {item.username && <p className="text-xs text-text-muted">@{item.username}</p>}
+                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-text-muted">
+                        <span>{t('owner')} <span title={item.ownerUserId ?? undefined}>{item.ownerUsername ? `@${item.ownerUsername}` : item.ownerUserId?.slice(0, 8) ?? '—'}</span></span>
+                        <span>{formatNumber.format(item.audienceCount)} {t(isPage ? 'followers' : 'members')}</span>
+                        <span>{t(isPage ? (item.isPublic ? 'publishedPage' : 'unpublishedPage') : (item.isPublic ? 'publicGroup' : 'privateGroup'))}</span>
+                        {item.moderationRestrictedAtUtc && <span className="font-semibold text-warning">{t(isPage ? 'hiddenPage' : 'lockedGroup')}</span>}
+                      </div>
                     </div>
                   </div>
                   <div className="flex flex-wrap items-start gap-2">

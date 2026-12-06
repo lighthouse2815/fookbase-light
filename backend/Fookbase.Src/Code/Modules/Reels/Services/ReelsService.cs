@@ -16,6 +16,7 @@ using Fookbase.Api.Modules.Posts.Services;
 using Fookbase.Api.Modules.Reels.DTOs.Responses;
 using Fookbase.Api.Modules.Reels.Entities;
 using Fookbase.Api.Modules.Profile.Repositories;
+using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories;
 using ProfileImageUrls = Fookbase.Api.Modules.Profile.Common.ProfileImageUrls;
@@ -23,21 +24,20 @@ using ProfileImageUrls = Fookbase.Api.Modules.Profile.Common.ProfileImageUrls;
 namespace Fookbase.Api.Modules.Reels.Services;
 
 public sealed class ReelsService(
-    ReelsRepository repository,
+    ReelsRepository reelsRepository,
     PostsRepository postsRepository,
-    UserProfileRepository authorProfiles,
+    UserProfileRepository userProfileRepository,
     IRepository<PostMedia> postMediaRepository,
-    FookbaseUnitOfWork unitOfWork,
+    FookbaseUnitOfWork fookbaseUnitOfWork,
     UserBlockService userBlockService,
     MediaService mediaService,
-    MediaReadService mediaRead,
-    PostMetadataService postMetadataService,
-    TimeProvider timeProvider)
+    MediaReadService mediaReadService,
+    PostMetadataService postMetadataService)
 {
     public const int DefaultPageSize = 20;
     public const int MaximumPageSize = 50;
 
-    public async Task<ApplicationResult<ReelResponse>> CreateAsync(
+    public async Task<ReelResponse> CreateAsync(
         Guid actorUserId,
         string? caption,
         string privacy,
@@ -47,27 +47,21 @@ public sealed class ReelsService(
         var normalizedCaption = caption?.Trim() ?? string.Empty;
         EnumText.TryParse(privacy, true, out PostPrivacy parsedPrivacy);
 
-        var mediaValidation = await mediaService.ValidateReelVideoAsync(
-            actorUserId, videoMediaId, cancellationToken);
-        if (!mediaValidation.Succeeded)
-        {
-            return ApplicationResult<ReelResponse>.Failure(mediaValidation.Error!);
-        }
+        await mediaService.ValidateReelVideoAsync(actorUserId, videoMediaId, cancellationToken);
 
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await fookbaseUnitOfWork.BeginTransactionAsync(cancellationToken);
         try
         {
             var post = new Post(
-                Guid.NewGuid(), actorUserId, normalizedCaption, parsedPrivacy, timeProvider.GetUtcNow(), postType: PostType.REEL);
-            await repository.InsertAsync(post, cancellationToken: cancellationToken);
+                Guid.NewGuid(), actorUserId, normalizedCaption, parsedPrivacy, DateTimeOffset.UtcNow, postType: PostType.REEL);
+            await reelsRepository.InsertAsync(post, cancellationToken: cancellationToken);
             await postMediaRepository.InsertAsync(
                 new PostMedia(post.Id, videoMediaId, 0), cancellationToken: cancellationToken);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
+            await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
             await postMetadataService.SynchronizeAsync(post.Id, actorUserId, cancellationToken);
 
             await transaction.CommitAsync(cancellationToken);
-            return ApplicationResult<ReelResponse>.Success(
-                (await LoadResponsesAsync([post], actorUserId, cancellationToken))[0]);
+            return (await LoadResponsesAsync([post], actorUserId, cancellationToken))[0];
         }
         catch
         {
@@ -76,27 +70,26 @@ public sealed class ReelsService(
         }
     }
 
-    public async Task<ApplicationResult<ReelResponse>> GetAsync(
+    public async Task<ReelResponse> GetAsync(
         Guid? viewerUserId,
         Guid reelId,
         CancellationToken cancellationToken = default)
     {
         var viewer = await CreateViewerContextAsync(viewerUserId, cancellationToken);
-        var reel = await repository.ApplyReadyMedia(repository.QueryPosts())
+        var reel = await reelsRepository.ApplyReadyMedia(reelsRepository.QueryPosts())
             .SingleOrDefaultAsync(
             post => post.Id == reelId && post.PostType == PostType.REEL &&
                     post.ContainerType == PostContainerType.PROFILE && post.DeletedAtUtc == null,
             cancellationToken);
         if (reel is null || !PostVisibility.CanDirectlyAccess(reel, viewer))
         {
-            return NotFound<ReelResponse>();
+            throw new BusinessException(ErrorCode.REEL_NOT_FOUND);
         }
 
-        return ApplicationResult<ReelResponse>.Success(
-            (await LoadResponsesAsync([reel], viewerUserId, cancellationToken))[0]);
+        return (await LoadResponsesAsync([reel], viewerUserId, cancellationToken))[0];
     }
 
-    public async Task<ApplicationResult<ReelPageResponse>> GetFeedAsync(
+    public async Task<ReelPageResponse> GetFeedAsync(
         Guid viewerUserId,
         string? mode,
         string? cursorValue,
@@ -105,33 +98,25 @@ public sealed class ReelsService(
     {
         var following = string.Equals(mode, "following", StringComparison.OrdinalIgnoreCase);
 
-        ReelCursor? cursor;
-        try
-        {
-            cursor = string.IsNullOrWhiteSpace(cursorValue) ? null : DecodeCursor(cursorValue);
-        }
-        catch (FormatException)
-        {
-            return Validation<ReelPageResponse>("invalid_reel_cursor", "The reel cursor is invalid.");
-        }
+        var cursor = string.IsNullOrWhiteSpace(cursorValue) ? null : DecodeCursor(cursorValue);
 
         var viewer = await CreateRequiredViewerContextAsync(viewerUserId, cancellationToken);
-        var query = repository.ApplyReadyMedia(PostVisibility.ApplyDirectAccess(repository.QueryPosts(), viewer))
+        var query = reelsRepository.ApplyReadyMedia(PostVisibility.ApplyDirectAccess(reelsRepository.QueryPosts(), viewer))
             .Where(post => post.PostType == PostType.REEL);
         if (following)
         {
-            var followingUserIds = repository.QueryFollowingUserIds(viewerUserId);
+            var followingUserIds = reelsRepository.QueryFollowingUserIds(viewerUserId);
             query = query.Where(post => followingUserIds.Contains(post.AuthorUserId));
         }
         List<Post> reels;
         string? nextCursor;
         if (!following)
         {
-            var followedAuthorIds = repository.QueryFollowedAuthorIds(viewerUserId);
-            var reactedReelIds = repository.QueryReactedReelIds(viewerUserId);
-            var commentedReelIds = repository.QueryCommentedReelIds(viewerUserId);
-            var completedReelIds = repository.QueryCompletedReelIds(viewerUserId);
-            var viewedReelIds = repository.QueryViewedReelIds(viewerUserId);
+            var followedAuthorIds = reelsRepository.QueryFollowedAuthorIds(viewerUserId);
+            var reactedReelIds = reelsRepository.QueryReactedReelIds(viewerUserId);
+            var commentedReelIds = reelsRepository.QueryCommentedReelIds(viewerUserId);
+            var completedReelIds = reelsRepository.QueryCompletedReelIds(viewerUserId);
+            var viewedReelIds = reelsRepository.QueryViewedReelIds(viewerUserId);
             var ranked = query.Select(reel => new
             {
                 Reel = reel,
@@ -179,42 +164,42 @@ public sealed class ReelsService(
             reels = candidates.Take(limit).ToList();
             nextCursor = candidates.Count > limit ? EncodeCursor(0, reels[^1]) : null;
         }
-        return ApplicationResult<ReelPageResponse>.Success(new ReelPageResponse(
+        return new ReelPageResponse(
             await LoadResponsesAsync(reels, viewerUserId, cancellationToken),
-            nextCursor));
+            nextCursor);
     }
 
-    public async Task<ApplicationResult<ReelMediaAccessResponse>> GetMediaAccessAsync(
+    public async Task<ReelMediaAccessResponse> GetMediaAccessAsync(
         Guid viewerUserId,
         Guid reelId,
         bool poster,
         CancellationToken cancellationToken = default)
     {
         var viewer = await CreateRequiredViewerContextAsync(viewerUserId, cancellationToken);
-        var reel = await repository.FindActiveReelAsync(reelId, cancellationToken);
+        var reel = await reelsRepository.FindActiveReelAsync(reelId, cancellationToken);
         if (reel is null || !PostVisibility.CanDirectlyAccess(reel, viewer))
         {
-            return NotFound<ReelMediaAccessResponse>();
+            throw new BusinessException(ErrorCode.REEL_NOT_FOUND);
         }
 
         var videoMediaId = await GetReadyVideoMediaIdAsync(reelId, cancellationToken);
         if (videoMediaId is null)
         {
-            return NotFound<ReelMediaAccessResponse>();
+            throw new BusinessException(ErrorCode.REEL_NOT_FOUND);
         }
 
         var access = poster
-            ? await mediaRead.CreatePosterReadUrlAsync(videoMediaId.Value, cancellationToken)
-            : await mediaRead.CreateReadUrlAsync(videoMediaId.Value, cancellationToken);
-        if (!access.Succeeded)
+            ? await mediaReadService.FindPosterReadUrlAsync(videoMediaId.Value, cancellationToken)
+            : await mediaReadService.FindReadUrlAsync(videoMediaId.Value, cancellationToken);
+        if (access is null)
         {
-            return NotFound<ReelMediaAccessResponse>();
+            throw new BusinessException(ErrorCode.REEL_NOT_FOUND);
         }
 
-        return ApplicationResult<ReelMediaAccessResponse>.Success(ReelsMapper.ToMediaAccessResponse(access.Value!));
+        return ReelsMapper.ToMediaAccessResponse(access);
     }
 
-    public async Task<ApplicationResult> RecordViewAsync(
+    public async Task RecordViewAsync(
         Guid viewerUserId,
         Guid reelId,
         int watchDurationMs,
@@ -223,34 +208,32 @@ public sealed class ReelsService(
         CancellationToken cancellationToken = default)
     {
         var viewer = await CreateRequiredViewerContextAsync(viewerUserId, cancellationToken);
-        var reel = await repository.FindActiveReelAsync(reelId, cancellationToken);
+        var reel = await reelsRepository.FindActiveReelAsync(reelId, cancellationToken);
         if (reel is null || !PostVisibility.CanDirectlyAccess(reel, viewer))
         {
-            return NotFound();
+            throw new BusinessException(ErrorCode.REEL_NOT_FOUND);
         }
 
         var video = await GetReadyVideoAsync(reelId, cancellationToken);
         if (video is null)
         {
-            return NotFound();
+            throw new BusinessException(ErrorCode.REEL_NOT_FOUND);
         }
 
         if (watchDurationMs > video.DurationMs)
         {
-            return Validation("invalid_watch_duration",
-                "Watch duration cannot exceed the reel duration.");
+            throw new BusinessException(ErrorCode.INVALID_WATCH_DURATION);
         }
 
-        repository.AddReelView(new ReelView(
+        reelsRepository.AddReelView(new ReelView(
             Guid.NewGuid(),
             reelId,
             viewerUserId,
             watchDurationMs,
             completed,
             replayed,
-            timeProvider.GetUtcNow()));
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ApplicationResult.Success();
+            DateTimeOffset.UtcNow));
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
     }
 
     private async Task<IReadOnlyList<ReelResponse>> LoadResponsesAsync(
@@ -265,21 +248,21 @@ public sealed class ReelsService(
 
         var reelIds = reels.Select(reel => reel.Id).ToArray();
         var authorIds = reels.Select(reel => reel.AuthorUserId).Distinct().ToArray();
-        var mediaRows = await repository.LoadReadyMediaAsync(reelIds, cancellationToken);
-        var authors = await authorProfiles.LoadAuthorIdentitiesAsync(authorIds, cancellationToken);
+        var mediaRows = await reelsRepository.LoadReadyMediaAsync(reelIds, cancellationToken);
+        var authors = await userProfileRepository.LoadAuthorIdentitiesAsync(authorIds, cancellationToken);
         var statsByPost = await postsRepository.LoadStatsAsync(reelIds, cancellationToken);
         var viewerReactions = viewerUserId is null
             ? []
-            : await repository.LoadViewerReactionsAsync(reelIds, viewerUserId.Value, cancellationToken);
+            : await reelsRepository.LoadViewerReactionsAsync(reelIds, viewerUserId.Value, cancellationToken);
         var savedReelIds = viewerUserId is null
             ? new HashSet<Guid>()
-            : (await repository.LoadSavedReelIdsAsync(viewerUserId.Value, reelIds, cancellationToken))
+            : (await reelsRepository.LoadSavedReelIdsAsync(viewerUserId.Value, reelIds, cancellationToken))
                 .ToHashSet();
         var followedAuthorIds = viewerUserId is null
             ? new HashSet<Guid>()
-            : (await repository.LoadFollowedAuthorIdsAsync(viewerUserId.Value, authorIds, cancellationToken))
+            : (await reelsRepository.LoadFollowedAuthorIdsAsync(viewerUserId.Value, authorIds, cancellationToken))
                 .ToHashSet();
-        var mentionRows = await repository.QueryMentionRows(reelIds)
+        var mentionRows = await reelsRepository.QueryMentionRows(reelIds)
             .Select(mention => new ContentMentionRow(
                 mention.PostId,
                 mention.MentionedUserId,
@@ -289,7 +272,7 @@ public sealed class ReelsService(
         var mentionedUserIds = mentionRows.Select(mention => mention.UserId).Distinct().ToArray();
         var mentionedProfiles = mentionedUserIds.Length == 0
             ? new Dictionary<Guid, string>()
-            : await repository.LoadMentionedProfilesAsync(mentionedUserIds, cancellationToken);
+            : await reelsRepository.LoadMentionedProfilesAsync(mentionedUserIds, cancellationToken);
         return reels.Select(reel =>
         {
             var media = mediaRows[reel.Id];
@@ -325,10 +308,10 @@ public sealed class ReelsService(
     }
 
     private async Task<Guid?> GetReadyVideoMediaIdAsync(Guid reelId, CancellationToken cancellationToken) =>
-        await repository.LoadReadyVideoMediaIdAsync(reelId, cancellationToken);
+        await reelsRepository.LoadReadyVideoMediaIdAsync(reelId, cancellationToken);
 
     private async Task<MediaAsset?> GetReadyVideoAsync(Guid reelId, CancellationToken cancellationToken) =>
-        await repository.FindReadyVideoAssetAsync(reelId, cancellationToken);
+        await reelsRepository.FindReadyVideoAssetAsync(reelId, cancellationToken);
 
     private async Task<PostViewerContext?> CreateViewerContextAsync(
         Guid? viewerUserId,
@@ -365,30 +348,16 @@ public sealed class ReelsService(
                 !long.TryParse(isLegacyCursor ? parts[0] : parts[1], CultureInfo.InvariantCulture, out var ticks) ||
                 !Guid.TryParseExact(isLegacyCursor ? parts[1] : parts[2], "N", out var id))
             {
-                throw new FormatException("The reel cursor is invalid.");
+                throw new BusinessException(ErrorCode.INVALID_REEL_CURSOR);
             }
 
             return new ReelCursor(score, new DateTimeOffset(new DateTime(ticks, DateTimeKind.Utc)), id);
         }
-        catch (ArgumentException exception)
+        catch (Exception exception) when (exception is FormatException or ArgumentException)
         {
-            throw new FormatException("The reel cursor is invalid.", exception);
+            throw new BusinessException(ErrorCode.INVALID_REEL_CURSOR);
         }
     }
-
-    private static ApplicationResult<T> Validation<T>(string code, string message) =>
-        ApplicationResult<T>.Failure(new ApplicationError(code, message, ApplicationErrorType.VALIDATION));
-
-    private static ApplicationResult Validation(string code, string message) =>
-        ApplicationResult.Failure(new ApplicationError(code, message, ApplicationErrorType.VALIDATION));
-
-    private static ApplicationResult<T> NotFound<T>() =>
-        ApplicationResult<T>.Failure(new ApplicationError(
-            "reel_not_found", "The reel was not found.", ApplicationErrorType.NOT_FOUND));
-
-    private static ApplicationResult NotFound() =>
-        ApplicationResult.Failure(new ApplicationError(
-            "reel_not_found", "The reel was not found.", ApplicationErrorType.NOT_FOUND));
 
     private sealed record ReelCursor(int Score, DateTimeOffset CreatedAtUtc, Guid Id);
 }

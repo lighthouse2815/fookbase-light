@@ -8,6 +8,7 @@ using Fookbase.Api.Modules.Posts.Repositories;
 using Fookbase.Api.Modules.Profile.Projections;
 using Fookbase.Api.Modules.Profile.Repositories;
 using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Posts.Services;
@@ -22,70 +23,6 @@ public sealed class PostCommentsService(
     PostAccessService postAccess,
     TimeProvider timeProvider)
 {
-    public async Task<ApplicationResult<CommentResponse>> CreateCommentAsync(
-        PostViewerContext actor,
-        Guid postId,
-        Guid? parentCommentId,
-        string content,
-        CancellationToken cancellationToken = default)
-    {
-        var error = ValidateContent(content, 5_000, "comment");
-        if (error is not null)
-        {
-            return ApplicationResult<CommentResponse>.Failure(error);
-        }
-
-        return (await CreateCommentCoreAsync(
-            actor.UserId,
-            postId,
-            parentCommentId,
-            content,
-            actor,
-            cancellationToken)).ToApplicationResult();
-    }
-
-    public async Task<ApplicationResult<CommentResponse>> UpdateCommentAsync(
-        Guid actorUserId,
-        Guid commentId,
-        string content,
-        CancellationToken cancellationToken = default)
-    {
-        var error = ValidateContent(content, 5_000, "comment");
-        if (error is not null)
-        {
-            return ApplicationResult<CommentResponse>.Failure(error);
-        }
-
-        return (await UpdateCommentCoreAsync(actorUserId, commentId, content, cancellationToken)).ToApplicationResult();
-    }
-
-    public async Task<ApplicationResult> DeleteCommentAsync(
-        Guid actorUserId,
-        Guid commentId,
-        CancellationToken cancellationToken = default) =>
-        (await DeleteCommentCoreAsync(actorUserId, commentId, cancellationToken)).ToApplicationResult();
-
-    public async Task<ApplicationResult<PagedResponse<CommentResponse>>> GetCommentsAsync(
-        PostViewerContext? viewer,
-        Guid postId,
-        int offset,
-        int limit,
-        CancellationToken cancellationToken = default)
-    {
-        var error = PostsService.ValidatePagination(offset, limit);
-        if (error is not null)
-        {
-            return ApplicationResult<PagedResponse<CommentResponse>>.Failure(error);
-        }
-
-        return (await GetCommentsCoreAsync(
-            viewer,
-            postId,
-            offset,
-            limit,
-            cancellationToken)).ToApplicationResult();
-    }
-
     internal async Task<CommentResponse?> GetCommentResponseAsync(
         Guid commentId,
         Guid? viewerUserId,
@@ -97,50 +34,42 @@ public sealed class PostCommentsService(
             : (await LoadCommentResponsesAsync([comment], viewerUserId, cancellationToken))[0];
     }
 
-    private static ApplicationError? ValidateContent(string? content, int maximumLength, string resource)
+    private static void ValidateContent(string content)
     {
-        if (string.IsNullOrWhiteSpace(content) || content.Trim().Length > maximumLength)
+        if (string.IsNullOrWhiteSpace(content) || content.Trim().Length > 5_000)
         {
-            return new ApplicationError(
-                $"invalid_{resource}_content",
-                $"The {resource} content must contain between 1 and {maximumLength} characters.",
-                ApplicationErrorType.VALIDATION);
+            throw new BusinessException(ErrorCode.INVALID_COMMENT_CONTENT);
         }
-
-        return null;
     }
 
-    private async Task<PostsServiceResult<CommentResponse>> CreateCommentCoreAsync(
-        Guid authorUserId,
+    public async Task<CommentResponse> CreateCommentAsync(
+        PostViewerContext actor,
         Guid postId,
         Guid? parentCommentId,
         string content,
-        PostViewerContext actor,
         CancellationToken cancellationToken = default)
     {
+        ValidateContent(content);
+        var authorUserId = actor.UserId;
         var post = await postsRepository.FindActivePostAsync(postId, cancellationToken);
         if (post is null)
         {
-            return PostsServiceResult<CommentResponse>.Failure(PostsServiceError.POST_NOT_FOUND);
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
 
-        var accessError = await postAccess.GetInteractionAccessErrorAsync(actor, post, cancellationToken);
-        if (accessError != PostsServiceError.NONE)
-        {
-            return PostsServiceResult<CommentResponse>.Failure(accessError);
-        }
+        await postAccess.EnsureInteractionAccessAsync(actor, post, cancellationToken);
 
         if (parentCommentId is not null)
         {
             var parent = await repository.FindActiveCommentAsync(parentCommentId.Value, cancellationToken);
             if (parent is null)
             {
-                return PostsServiceResult<CommentResponse>.Failure(PostsServiceError.PARENT_COMMENT_NOT_FOUND);
+                throw new BusinessException(ErrorCode.PARENT_COMMENT_NOT_FOUND);
             }
 
             if (parent.PostId != postId || parent.ParentCommentId is not null)
             {
-                return PostsServiceResult<CommentResponse>.Failure(PostsServiceError.INVALID_PARENT_COMMENT);
+                throw new BusinessException(ErrorCode.INVALID_PARENT_COMMENT);
             }
         }
 
@@ -160,39 +89,38 @@ public sealed class PostCommentsService(
         {
             await notificationService.PublishAsync(notification, cancellationToken);
         }
-        return PostsServiceResult<CommentResponse>.Success(
-            (await LoadCommentResponsesAsync([comment], actor.UserId, cancellationToken))[0]);
+        return (await LoadCommentResponsesAsync([comment], actor.UserId, cancellationToken))[0];
     }
 
-    private async Task<PostsServiceResult<CommentResponse>> UpdateCommentCoreAsync(
+    public async Task<CommentResponse> UpdateCommentAsync(
         Guid actorUserId,
         Guid commentId,
         string content,
         CancellationToken cancellationToken = default)
     {
+        ValidateContent(content);
         var comment = await repository.FindActiveCommentForUpdateAsync(commentId, cancellationToken);
         if (comment is null)
         {
-            return PostsServiceResult<CommentResponse>.Failure(PostsServiceError.COMMENT_NOT_FOUND);
+            throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
         }
 
         if (comment.AuthorUserId != actorUserId)
         {
-            return PostsServiceResult<CommentResponse>.Failure(PostsServiceError.FORBIDDEN);
+            throw new BusinessException(ErrorCode.FORBIDDEN);
         }
 
         if (!await postsRepository.ActivePostExistsAsync(comment.PostId, cancellationToken))
         {
-            return PostsServiceResult<CommentResponse>.Failure(PostsServiceError.POST_NOT_FOUND);
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
 
         comment.Update(content, timeProvider.GetUtcNow());
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return PostsServiceResult<CommentResponse>.Success(
-            (await LoadCommentResponsesAsync([comment], actorUserId, cancellationToken))[0]);
+        return (await LoadCommentResponsesAsync([comment], actorUserId, cancellationToken))[0];
     }
 
-    private async Task<PostsServiceError> DeleteCommentCoreAsync(
+    public async Task DeleteCommentAsync(
         Guid actorUserId,
         Guid commentId,
         CancellationToken cancellationToken = default)
@@ -200,31 +128,31 @@ public sealed class PostCommentsService(
         var comment = await repository.FindActiveCommentForUpdateAsync(commentId, cancellationToken);
         if (comment is null)
         {
-            return PostsServiceError.COMMENT_NOT_FOUND;
+            throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
         }
 
         if (comment.AuthorUserId != actorUserId &&
             !await pagePostAccessService.CanModerateCommentAsync(comment.PostId, actorUserId, cancellationToken))
         {
-            return PostsServiceError.FORBIDDEN;
+            throw new BusinessException(ErrorCode.FORBIDDEN);
         }
 
         comment.Delete(timeProvider.GetUtcNow());
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return PostsServiceError.NONE;
     }
 
-    private async Task<PostsServiceResult<PagedResponse<CommentResponse>>> GetCommentsCoreAsync(
+    public async Task<PagedResponse<CommentResponse>> GetCommentsAsync(
         PostViewerContext? viewer,
         Guid postId,
         int offset,
         int limit,
         CancellationToken cancellationToken = default)
     {
+        PostsService.ValidatePagination(offset, limit);
         var post = await postsRepository.FindActivePostAsync(postId, cancellationToken);
         if (post is null || !await postAccess.CanViewPostAsync(post, viewer, cancellationToken))
         {
-            return PostsServiceResult<PagedResponse<CommentResponse>>.Failure(PostsServiceError.POST_NOT_FOUND);
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
 
         var query = repository.QueryActivePostComments(postId);
@@ -235,9 +163,8 @@ public sealed class PostCommentsService(
             .Skip(offset)
             .Take(limit)
             .ToListAsync(cancellationToken);
-        return PostsServiceResult<PagedResponse<CommentResponse>>.Success(
-            new PagedResponse<CommentResponse>(
-                await LoadCommentResponsesAsync(comments, viewer?.UserId, cancellationToken), offset, limit, total));
+        return new PagedResponse<CommentResponse>(
+            await LoadCommentResponsesAsync(comments, viewer?.UserId, cancellationToken), offset, limit, total);
     }
 
     private async Task<IReadOnlyList<CommentResponse>> LoadCommentResponsesAsync(

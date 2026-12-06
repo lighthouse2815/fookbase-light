@@ -207,8 +207,9 @@ export const searchApi = {
 }
 
 export const messengerApi = {
-  conversations: (before?: string, includeArchived = false) => request<CursorPage<Conversation>>(
-    `/api/messages/conversations?${query({ before, limit: '30', includeArchived: includeArchived ? 'true' : undefined })}`,
+  conversations: ({ before, includeArchived, search, signal }: { before?: string; includeArchived?: boolean; search?: string; signal?: AbortSignal } = {}) => request<CursorPage<Conversation>>(
+    `/api/messages/conversations?${query({ before, limit: '30', includeArchived: includeArchived ? 'true' : undefined, q: search })}`,
+    { signal },
   ),
   conversation: (id: string) => request<Conversation>(`/api/messages/conversations/${id}`),
   direct: (userId: string) => request<Conversation>('/api/messages/conversations/direct', {
@@ -230,7 +231,7 @@ export const messengerApi = {
   }),
   edit: (id: string, content: string) => request<Message>(`/api/messages/${id}`, { method: 'PATCH', body: JSON.stringify({ content }) }),
   unsend: (id: string) => request<void>(`/api/messages/${id}`, { method: 'DELETE' }),
-  react: (id: string, type: string) => request<void>(`/api/messages/${id}/reactions`, { method: 'POST', body: JSON.stringify({ type }) }),
+  react: (id: string, type: string) => request<MessageReaction>(`/api/messages/${id}/reactions`, { method: 'POST', body: JSON.stringify({ type }) }),
   removeReaction: (id: string) => request<void>(`/api/messages/${id}/reactions`, { method: 'DELETE' }),
   addParticipants: (id: string, userIds: string[]) => request<Conversation>(`/api/messages/conversations/${id}/participants`, { method: 'POST', body: JSON.stringify({ userIds }) }),
   removeParticipant: (id: string, userId: string) => request<void>(`/api/messages/conversations/${id}/participants/${userId}`, { method: 'DELETE' }),

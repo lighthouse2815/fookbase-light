@@ -5,6 +5,7 @@ public sealed record AdminCommunityResponse
     public Guid Id { get; init; }
     public required string Name { get; init; }
     public string? Username { get; init; }
+    public string? AvatarUrl { get; init; }
     public Guid? OwnerUserId { get; init; }
     public string? OwnerUsername { get; init; }
     public int AudienceCount { get; init; }

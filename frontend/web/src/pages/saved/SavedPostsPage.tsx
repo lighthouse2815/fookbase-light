@@ -1,62 +1,233 @@
-import { useInfiniteQuery, useQueries } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { useInfiniteQuery, useMutation, useQueryClient, type InfiniteData } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
 import { ApiError } from '../../api/client'
-import { postsApi } from '../../api/posts'
-import { usersApi } from '../../api/users'
+import { postsApi, type SavedPostsPage as SavedPostsResult } from '../../api/posts'
 import { useAuth } from '../../auth/useAuth'
-import { Mascot } from 'page-mascot'
 import PaginationControls from '../../shared/components/PaginationControls'
-import LivePostCard from '../feed/components/LivePostCard'
+import { showToast } from '../../shared/toastState'
+import PostActionsMenu from '../feed/components/PostActionsMenu'
+import ShareDialog from '../feed/components/ShareDialog'
+import SavedCollectionDialog from './SavedCollectionDialog'
+import SavedIcon from './SavedIcon'
+import SavedPostCard from './SavedPostCard'
+import { readSavedCollections, type SavedCollection } from './savedCollections'
+import './savedPosts.css'
+
+const filters = {
+  all: 'Tất cả nội dung',
+  media: 'Có ảnh hoặc video',
+  text: 'Chỉ văn bản',
+  reels: 'Thước phim',
+} as const
+type Filter = keyof typeof filters
+type SavedDialog = { type: 'collection'; postId?: string } | { type: 'share'; postId: string }
 
 export default function SavedPostsPage() {
   const { session } = useAuth()
-  const queryKey = ['saved-posts', session?.user.id]
+  return session ? <SavedPostsLibrary key={session.user.id} userId={session.user.id} /> : null
+}
+
+function SavedPostsLibrary({ userId }: { userId: string }) {
+  const [params, setParams] = useSearchParams()
+  const [filter, setFilter] = useState<Filter>('all')
+  const [dialog, setDialog] = useState<SavedDialog | null>(null)
+  const storageKey = `fookbase.saved.collections.${userId}`
+  const [collections, setCollections] = useState(() => readSavedCollections(storageKey))
+  const selected = collections.find((collection) => collection.id === params.get('collection'))
+  const cache = useQueryClient()
+  const queryKey = ['saved-posts', userId]
   const query = useInfiniteQuery({
     queryKey,
-    enabled: Boolean(session),
     initialPageParam: undefined as string | undefined,
-    queryFn: async ({ pageParam, signal }) => {
-      await new Promise((resolve) => setTimeout(resolve, 0))
-      signal.throwIfAborted()
-      return postsApi.getSaved(pageParam, 20, signal)
-    },
+    queryFn: ({ pageParam, signal }) => postsApi.getSaved(pageParam, 20, signal),
     getNextPageParam: (page) => page.nextCursor ?? undefined,
   })
-  const posts = [...new Map(query.data?.pages.flatMap((page) => page.items).map((post) => [post.id, post])).values()]
-  const authorIds = [...new Set(posts.flatMap((post) => post.authorUserId ? [post.authorUserId] : []))]
-  const profiles = useQueries({ queries: authorIds.map((authorId) => ({
-    queryKey: ['profile', session?.user.id, authorId],
-    queryFn: ({ signal }: { signal: AbortSignal }) => usersApi.getById(authorId, { signal }),
-  })) })
-  const authors = Object.fromEntries(authorIds.map((id, index) => [id, profiles[index].data]))
-  const isLoading = query.isPending
-  const isLoadingMore = query.isFetchingNextPage
-  const error = query.error && !query.isFetchNextPageError
-    ? query.error instanceof ApiError ? query.error.message : 'Không thể tải bài viết đã lưu.'
+
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === storageKey || event.key === null) setCollections(readSavedCollections(storageKey))
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [storageKey])
+
+  const selectCollection = (id?: string) => {
+    setParams(id ? { collection: id } : {})
+    setFilter('all')
+    window.scrollTo(0, 0)
+  }
+
+  const updateCollections = (update: (current: SavedCollection[]) => SavedCollection[]) => {
+    const current = readSavedCollections(storageKey)
+    const next = update(current)
+    try {
+      if (next !== current) localStorage.setItem(storageKey, JSON.stringify(next))
+      setCollections(next)
+      return true
+    } catch {
+      showToast('Không thể lưu bộ sưu tập trên trình duyệt này.')
+      return false
+    }
+  }
+
+  const createCollection = (name: string) => {
+    const postId = dialog?.type === 'collection' ? dialog.postId : undefined
+    const collection = { id: crypto.randomUUID(), name, postIds: postId ? [postId] : [] }
+    if (updateCollections((current) => [...current, collection])) {
+      setDialog(null)
+      if (!postId) selectCollection(collection.id)
+      showToast(postId ? 'Đã tạo bộ sưu tập và thêm nội dung.' : 'Đã tạo bộ sưu tập.', 'success')
+    }
+  }
+
+  const toggleCollection = (collectionId: string, checked: boolean) => {
+    const postId = dialog?.type === 'collection' ? dialog.postId : undefined
+    if (!postId) return
+    updateCollections((current) => current.map((collection) => collection.id === collectionId
+      ? { ...collection, postIds: checked ? [...new Set([...collection.postIds, postId])] : collection.postIds.filter((id) => id !== postId) }
+      : collection))
+  }
+
+  const remove = useMutation({
+    mutationFn: postsApi.removeSaved,
+    onSuccess: async (_, postId) => {
+      await cache.cancelQueries({ queryKey })
+      cache.setQueryData<InfiniteData<SavedPostsResult>>(queryKey, (data) => data && ({
+        ...data,
+        pages: data.pages.map((page) => ({ ...page, items: page.items.filter((post) => post.id !== postId) })),
+      }))
+      updateCollections((current) => current.some((collection) => collection.postIds.includes(postId))
+        ? current.map((collection) => ({ ...collection, postIds: collection.postIds.filter((id) => id !== postId) }))
+        : current)
+      showToast('Đã bỏ lưu nội dung.', 'success')
+    },
+    onError: (reason) => showToast(reason instanceof ApiError ? reason.message : 'Không thể bỏ lưu nội dung.'),
+  })
+
+  const posts = new Map(query.data?.pages.flatMap((page) => page.items).map((post) => [post.id, post]))
+  const assignedIds = new Set(collections.flatMap((collection) => collection.postIds))
+  const selectedIds = new Set(selected?.postIds)
+  const visiblePosts = [...posts.values()].filter((post) => {
+    if (selected && !selectedIds.has(post.id)) return false
+    const isReel = post.contentType === 'reel'
+    const hasMedia = isReel || post.mediaIds.length > 0
+    if (filter === 'media') return hasMedia
+    if (filter === 'text') return !hasMedia
+    if (filter === 'reels') return isReel
+    return true
+  })
+  const hasUnloadedCollectionPosts = selected?.postIds.some((id) => !posts.has(id)) ?? false
+  const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError, isPending } = query
+  const canLoadMore = hasNextPage && (!selected || hasUnloadedCollectionPosts)
+  const isFindingPosts = canLoadMore && !isFetchNextPageError &&
+    (Boolean(selected) || (filter !== 'all' && visiblePosts.length === 0))
+  const error = query.error && !isFetchNextPageError
+    ? query.error instanceof ApiError ? query.error.message : 'Không thể tải mục đã lưu.'
     : null
 
+  useEffect(() => {
+    if (isFindingPosts && !isFetching && !error) void fetchNextPage({ cancelRefetch: false })
+  }, [error, fetchNextPage, isFetching, isFindingPosts])
+
+  const emptyTitle = filter !== 'all'
+    ? 'Chưa có mục phù hợp'
+    : selected ? 'Bộ sưu tập chưa có nội dung' : 'Chưa có mục đã lưu'
+
   return (
-    <main className="mx-auto min-h-screen w-full max-w-[680px] px-3 py-5 sm:px-4">
-      <h1 className="font-heading text-3xl font-bold text-text">Đã lưu</h1>
-      <p className="mt-1 text-sm text-text-muted">Bài viết bạn muốn xem lại.</p>
-      <div className="mt-5 flex flex-col gap-4" aria-busy={isLoading || isLoadingMore}>
-        {error && <div role="alert" className="rounded-lg border border-[#e41e3f]/40 bg-[#e41e3f]/10 p-3 text-sm text-[#ff8a9b]"><p>{error}</p><button type="button" onClick={() => void query.refetch()} className="mt-2 rounded-md border border-[#ff8a9b]/50 bg-transparent px-3 py-1 text-xs font-semibold text-[#ff8a9b] cursor-pointer">Thử lại</button></div>}
-        {isLoading && <><div className="h-52 animate-pulse rounded-xl bg-surface-2" /><div className="h-52 animate-pulse rounded-xl bg-surface-2" /></>}
-        {!isLoading && !error && posts.length === 0 && (
-          <div className="flex flex-col items-center gap-3 rounded-xl border border-border bg-surface py-10 px-4 text-center">
-            <Mascot
-              directions="/mascots/postbot-directions.webp"
-              reactions="/mascots/postbot-reactions.webp"
-              size={96}
-              label="Saved posts bot"
-            />
-            <p className="text-base font-semibold text-text">Chưa có bài viết đã lưu</p>
-            <p className="text-sm text-text-muted">Nhấn biểu tượng bookmark trên bất kỳ bài viết nào để lưu lại!</p>
+    <div className="saved-library">
+      <aside className="saved-sidebar" aria-labelledby="saved-heading">
+        <h1 id="saved-heading"><span className="saved-heading-icon"><SavedIcon name="bookmark" /></span> Đã lưu</h1>
+        <nav aria-label="Mục đã lưu" className="saved-navigation">
+          <button type="button" className="saved-nav-item" aria-current={selected ? undefined : 'page'} onClick={() => selectCollection()}>
+            <SavedIcon name="bookmark" /> Tất cả mục đã lưu
+          </button>
+          <div className="saved-collections">
+            <h2>Bộ sưu tập của tôi</h2>
+            <div className="saved-collection-list">
+              {collections.map((collection) => (
+                <button key={collection.id} type="button" className="saved-nav-item" aria-current={selected?.id === collection.id ? 'page' : undefined} onClick={() => selectCollection(collection.id)}>
+                  <SavedIcon name="folder" /> <span>{collection.name}</span>
+                </button>
+              ))}
+            </div>
+            <button type="button" className="saved-create" onClick={() => setDialog({ type: 'collection' })}>
+              <SavedIcon name="plus" /> Tạo bộ sưu tập
+            </button>
+          </div>
+        </nav>
+      </aside>
+
+      <section className="saved-content" aria-labelledby="saved-list-heading" aria-busy={isFetching}>
+        <header className="saved-toolbar">
+          <h2 id="saved-list-heading">{selected?.name ?? 'Tất cả mục đã lưu'}</h2>
+          <div className="saved-filter">
+            <PostActionsMenu label="Lọc mục đã lưu" icon={<><SavedIcon name="filter" /><span>{filter === 'all' ? 'Bộ lọc' : filters[filter]}</span></>}>
+              {(Object.keys(filters) as Filter[]).map((option) => (
+                <button key={option} type="button" role="menuitemradio" aria-checked={filter === option} className="saved-menu-item" onClick={() => setFilter(option)}>
+                  <span className="size-5 shrink-0">{filter === option && <SavedIcon name="check" />}</span>{filters[option]}
+                </button>
+              ))}
+            </PostActionsMenu>
+          </div>
+        </header>
+
+        {error && <div role="alert" className="saved-alert">
+          <p>{error}</p><button type="button" onClick={() => void query.refetch()}>Thử lại</button>
+        </div>}
+
+        {isPending && (
+          <div className="saved-list" role="status" aria-label="Đang tải mục đã lưu">
+            {[0, 1, 2].map((index) => <div key={index} className="saved-skeleton" aria-hidden="true"><span /><span /></div>)}
           </div>
         )}
 
-        {posts.map((post) => <LivePostCard key={post.id} post={{ ...post, viewerHasSaved: true }} author={post.authorUserId ? authors[post.authorUserId] : undefined} currentUserId={session!.user.id} />)}
-        {!isLoading && <PaginationControls hasMore={query.hasNextPage} isLoading={isLoadingMore} error={query.isFetchNextPageError ? query.error?.message ?? null : null} label="Tải thêm bài viết đã lưu" onLoadMore={() => { if (!query.isFetching) void query.fetchNextPage() }} />}
-      </div>
-    </main>
+        {!isPending && !error && !isFetchNextPageError && visiblePosts.length === 0 && (
+          <div className="saved-empty">
+            <span><SavedIcon name={selected ? 'folder' : 'bookmark'} /></span>
+            <h3>{isFindingPosts ? 'Đang tìm mục đã lưu…' : emptyTitle}</h3>
+            {filter === 'all' && !isFindingPosts && (
+              <p>{selected ? 'Bạn có thể thêm nội dung từ danh sách Đã lưu.' : 'Lưu bài viết hoặc thước phim để xem lại tại đây.'}</p>
+            )}
+          </div>
+        )}
+
+        {visiblePosts.length > 0 && <div className="saved-list">
+          {visiblePosts.map((post) => (
+            <SavedPostCard
+              key={post.id}
+              post={post}
+              userId={userId}
+              inCollection={assignedIds.has(post.id)}
+              removing={remove.isPending}
+              onOrganize={() => setDialog({ type: 'collection', postId: post.id })}
+              onShare={() => setDialog({ type: 'share', postId: post.id })}
+              onRemove={() => remove.mutate(post.id)}
+            />
+          ))}
+        </div>}
+
+        {canLoadMore && <div className="saved-pagination">
+          <PaginationControls
+            hasMore={!isFetchNextPageError}
+            isLoading={query.isFetchingNextPage || isFindingPosts}
+            error={isFetchNextPageError ? query.error?.message ?? 'Không thể tải thêm mục đã lưu.' : null}
+            label="Tải thêm mục đã lưu"
+            onLoadMore={() => { if (!isFetching) void fetchNextPage({ cancelRefetch: false }) }}
+          />
+        </div>}
+      </section>
+
+      {dialog?.type === 'collection' && (
+        <SavedCollectionDialog
+          collections={collections}
+          postId={dialog.postId}
+          onClose={() => setDialog(null)}
+          onCreate={createCollection}
+          onToggle={toggleCollection}
+        />
+      )}
+      {dialog?.type === 'share' && <ShareDialog postId={dialog.postId} onClose={() => setDialog(null)} onShared={() => showToast('Đã chia sẻ nội dung.', 'success')} />}
+    </div>
   )
 }

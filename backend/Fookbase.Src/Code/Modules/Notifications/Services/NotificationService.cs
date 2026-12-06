@@ -125,12 +125,18 @@ public sealed class NotificationService(
         Guid recipientUserId,
         string? before,
         int limit,
+        NotificationEntityType? entityType,
         CancellationToken cancellationToken = default)
     {
         var cursor = string.IsNullOrWhiteSpace(before)
             ? (NotificationCursor?)null
             : NotificationCursor.Decode(before);
         var query = visibility.VisibleNotifications(recipientUserId);
+        if (entityType is { } requestedEntityType)
+        {
+            query = query.Where(notification => notification.EntityType == requestedEntityType);
+        }
+
         if (cursor is not null)
         {
             query = query.Where(notification =>

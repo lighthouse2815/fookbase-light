@@ -4,19 +4,19 @@ using Fookbase.Api.Modules.Stories.Domain.Enums;
 using Fookbase.Api.Modules.Stories.DTOs.Responses;
 using Fookbase.Api.Modules.Stories.Entities;
 using Fookbase.Api.Modules.Stories.Repositories;
-using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Shared.ErrorHandling;
 
 namespace Fookbase.Api.Modules.Stories.Services;
 
 public sealed class StoryReactionsService(
-    StoryReactionsRepository repository,
+    StoryReactionsRepository storyReactionsRepository,
     StoriesRepository storiesRepository,
     StoriesService storiesService,
-    FookbaseUnitOfWork unitOfWork,
+    FookbaseUnitOfWork fookbaseUnitOfWork,
     NotificationService notificationService,
     TimeProvider timeProvider)
 {
-    public async Task<ApplicationResult<StoryResponse>> SetReactionAsync(
+    public async Task<StoryResponse> SetReactionAsync(
         Guid actorUserId,
         Guid storyId,
         string? reactionType,
@@ -24,31 +24,25 @@ public sealed class StoryReactionsService(
     {
         if (!TryParseReaction(reactionType, out var parsedReaction))
         {
-            return ApplicationResult<StoryResponse>.Failure(new ApplicationError(
-                "invalid_story_reaction",
-                "Story reaction must be one of: like, love, haha, wow, sad, angry.",
-                ApplicationErrorType.VALIDATION));
+            throw new BusinessException(ErrorCode.INVALID_STORY_REACTION);
         }
 
         var story = await storiesRepository.FindStoryForUpdateAsync(storyId, cancellationToken);
         if (story is null || !await storiesService.CanAccessAsync(story, actorUserId, false, cancellationToken))
         {
-            return StoriesService.NotFound<StoryResponse>();
+            throw new BusinessException(ErrorCode.STORY_NOT_FOUND);
         }
 
         if (story.AuthorUserId == actorUserId)
         {
-            return ApplicationResult<StoryResponse>.Failure(new ApplicationError(
-                "cannot_react_to_own_story",
-                "You cannot react to your own story.",
-                ApplicationErrorType.FORBIDDEN));
+            throw new BusinessException(ErrorCode.CANNOT_REACT_TO_OWN_STORY);
         }
 
         var now = timeProvider.GetUtcNow();
-        var reaction = await repository.FindForUpdateAsync(storyId, actorUserId, cancellationToken);
+        var reaction = await storyReactionsRepository.FindForUpdateAsync(storyId, actorUserId, cancellationToken);
         if (reaction is null)
         {
-            await repository.InsertAsync(
+            await storyReactionsRepository.InsertAsync(
                 new StoryReaction(storyId, actorUserId, parsedReaction, now), cancellationToken: cancellationToken);
         }
         else
@@ -63,17 +57,16 @@ public sealed class StoryReactionsService(
             NotificationEntityType.STORY,
             story.Id,
             cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
         if (notification is not null)
         {
             await notificationService.PublishAsync(notification, cancellationToken);
         }
 
-        return ApplicationResult<StoryResponse>.Success(
-            (await storiesService.LoadResponsesAsync([story], actorUserId, cancellationToken))[0]);
+        return (await storiesService.LoadResponsesAsync([story], actorUserId, cancellationToken))[0];
     }
 
-    public async Task<ApplicationResult> RemoveReactionAsync(
+    public async Task RemoveReactionAsync(
         Guid actorUserId,
         Guid storyId,
         CancellationToken cancellationToken = default)
@@ -81,17 +74,15 @@ public sealed class StoryReactionsService(
         var story = await storiesRepository.FindStoryAsync(storyId, cancellationToken);
         if (story is null || !await storiesService.CanAccessAsync(story, actorUserId, false, cancellationToken))
         {
-            return StoriesService.NotFound();
+            throw new BusinessException(ErrorCode.STORY_NOT_FOUND);
         }
 
-        var reaction = await repository.FindForUpdateAsync(storyId, actorUserId, cancellationToken);
+        var reaction = await storyReactionsRepository.FindForUpdateAsync(storyId, actorUserId, cancellationToken);
         if (reaction is not null)
         {
-            await repository.DeleteAsync(reaction, cancellationToken: cancellationToken);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
+            await storyReactionsRepository.DeleteAsync(reaction, cancellationToken: cancellationToken);
+            await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
         }
-
-        return ApplicationResult.Success();
     }
 
     private static bool TryParseReaction(string? value, out StoryReactionType reaction)

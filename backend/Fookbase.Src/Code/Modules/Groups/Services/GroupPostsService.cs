@@ -6,19 +6,19 @@ using Fookbase.Api.Modules.Groups.Repositories;
 using Fookbase.Api.Modules.Posts.DTOs.Requests;
 using Fookbase.Api.Modules.Posts.DTOs.Responses;
 using Fookbase.Api.Modules.Posts.Services;
-using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Groups.Services;
 
 public sealed class GroupPostsService(
-    GroupsRepository repository,
+    GroupsRepository groupsRepository,
     GroupPostAccessService groupPostAccessService,
     UserBlockService userBlockService,
     PostsUseCase postsUseCase,
-    PostResponseLoader postResponses)
+    PostResponseLoader postResponseLoader)
 {
-    public async Task<ApplicationResult<GroupFeedPageResponse>> GetFeedAsync(
+    public async Task<GroupFeedPageResponse> GetFeedAsync(
         Guid actorUserId,
         string? cursorValue,
         int limit,
@@ -26,8 +26,8 @@ public sealed class GroupPostsService(
     {
         var cursor = GroupCursor.DecodeOrNull(cursorValue);
         var blockedUserIds = (await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
-        var joinedGroupIds = repository.QueryJoinedGroupIds(actorUserId);
-        var query = repository.QueryJoinedGroupPosts(joinedGroupIds, blockedUserIds);
+        var joinedGroupIds = groupsRepository.QueryJoinedGroupIds(actorUserId);
+        var query = groupsRepository.QueryJoinedGroupPosts(joinedGroupIds, blockedUserIds);
         if (cursor is not null)
         {
             query = query.Where(post =>
@@ -42,9 +42,9 @@ public sealed class GroupPostsService(
             .ToListAsync(cancellationToken);
         var page = candidates.Take(limit).ToList();
         var groupIds = page.Select(post => post.ContainerId).Distinct().ToArray();
-        var groups = await repository.LoadGroupsAsync(groupIds, cancellationToken);
-        var roles = await repository.LoadRolesAsync(actorUserId, groupIds, cancellationToken);
-        var posts = await postResponses.LoadResponsesAsync(page, actorUserId, cancellationToken);
+        var groups = await groupsRepository.LoadGroupsAsync(groupIds, cancellationToken);
+        var roles = await groupsRepository.LoadRolesAsync(actorUserId, groupIds, cancellationToken);
+        var posts = await postResponseLoader.LoadResponsesAsync(page, actorUserId, cancellationToken);
         var items = posts.Zip(page, (post, entity) => new { Post = post, GroupId = entity.ContainerId })
             .Where(item => groups.ContainsKey(item.GroupId))
             .Select(item => new GroupFeedItemResponse(
@@ -54,50 +54,45 @@ public sealed class GroupPostsService(
                     roles.GetValueOrDefault(item.GroupId)),
                 item.Post))
             .ToList();
-        return ApplicationResult<GroupFeedPageResponse>.Success(new GroupFeedPageResponse(
+        return new GroupFeedPageResponse(
             items,
-            candidates.Count > limit ? GroupCursor.Encode(page[^1].CreatedAtUtc, page[^1].Id) : null));
+            candidates.Count > limit ? GroupCursor.Encode(page[^1].CreatedAtUtc, page[^1].Id) : null);
     }
 
-    public async Task<ApplicationResult<PostResponse>> CreatePostAsync(
+    public async Task<PostResponse> CreatePostAsync(
         Guid actorUserId,
         Guid groupId,
         CreatePostRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (await repository.FindActiveGroupAsync(groupId, cancellationToken) is null)
+        if (await groupsRepository.FindActiveGroupAsync(groupId, cancellationToken) is null)
         {
-            return ApplicationResult<PostResponse>.Failure(GroupErrors.NotFound);
+            throw new BusinessException(ErrorCode.GROUP_NOT_FOUND);
         }
 
         return await postsUseCase.CreateGroupPostAsync(
-            actorUserId,
-            groupId,
-            request.Content,
-            request.MediaIds ?? [],
-            cancellationToken,
-            request.TextBackground);
+            actorUserId, groupId, request.Content, request.MediaIds ?? [], cancellationToken, request.TextBackground);
     }
 
-    public async Task<ApplicationResult<GroupCursorPageResponse<PostResponse>>> GetPostsAsync(
+    public async Task<GroupCursorPageResponse<PostResponse>> GetPostsAsync(
         Guid groupId,
         Guid? viewerUserId,
         string? cursorValue,
         int limit,
         CancellationToken cancellationToken = default)
     {
-        var group = await repository.FindActiveGroupAsync(groupId, cancellationToken);
+        var group = await groupsRepository.FindActiveGroupAsync(groupId, cancellationToken);
         if (group is null ||
             !await groupPostAccessService.CanViewGroupAsync(group, viewerUserId, cancellationToken))
         {
-            return ApplicationResult<GroupCursorPageResponse<PostResponse>>.Failure(GroupErrors.NotFound);
+            throw new BusinessException(ErrorCode.GROUP_NOT_FOUND);
         }
 
         var cursor = GroupCursor.DecodeOrNull(cursorValue);
         IReadOnlySet<Guid> blockedUserIds = viewerUserId is null
             ? new HashSet<Guid>()
             : (await userBlockService.GetAccessSnapshotAsync(viewerUserId.Value, cancellationToken)).BlockedUserIds;
-        var query = repository.QueryGroupPosts(groupId, blockedUserIds);
+        var query = groupsRepository.QueryGroupPosts(groupId, blockedUserIds);
         if (cursor is not null)
         {
             query = query.Where(post =>
@@ -112,14 +107,13 @@ public sealed class GroupPostsService(
             .Take(limit + 1)
             .ToListAsync(cancellationToken);
         var page = candidates.Take(limit).ToList();
-        var items = await postResponses.LoadResponsesAsync(page, viewerUserId, cancellationToken);
-        return ApplicationResult<GroupCursorPageResponse<PostResponse>>.Success(
-            new GroupCursorPageResponse<PostResponse>(
-                items,
-                candidates.Count > limit ? GroupCursor.Encode(page[^1].CreatedAtUtc, page[^1].Id) : null));
+        var items = await postResponseLoader.LoadResponsesAsync(page, viewerUserId, cancellationToken);
+        return new GroupCursorPageResponse<PostResponse>(
+            items,
+            candidates.Count > limit ? GroupCursor.Encode(page[^1].CreatedAtUtc, page[^1].Id) : null);
     }
 
-    public async Task<ApplicationResult> RemovePostAsync(
+    public async Task RemovePostAsync(
         Guid actorUserId,
         Guid groupId,
         Guid postId,
@@ -127,16 +121,19 @@ public sealed class GroupPostsService(
     {
         if (!await groupPostAccessService.CanModerateGroupAsync(actorUserId, groupId, cancellationToken))
         {
-            return ApplicationResult.Failure(GroupErrors.Forbidden);
+            throw new BusinessException(ErrorCode.GROUP_FORBIDDEN);
         }
 
-        var post = await repository.FindGroupPostForModerationAsync(postId, groupId, cancellationToken);
+        var post = await groupsRepository.FindGroupPostForModerationAsync(postId, groupId, cancellationToken);
         if (post is null)
         {
-            return ApplicationResult.Failure(GroupErrors.NotFound);
+            throw new BusinessException(ErrorCode.GROUP_NOT_FOUND);
         }
 
         var deleted = await postsUseCase.DeletePostForModerationAsync(postId, cancellationToken);
-        return deleted;
+        if (!deleted.Succeeded)
+        {
+            throw new BusinessException(deleted.Error!);
+        }
     }
 }

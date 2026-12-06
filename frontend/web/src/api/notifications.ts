@@ -62,10 +62,11 @@ interface NotificationCount {
 }
 
 export const notificationsApi = {
-  getPage: (before?: string, limit = 20) => {
+  getPage: (before?: string, limit = 20, entityType?: 'Event', init?: RequestInit) => {
     const query = new URLSearchParams({ limit: String(limit) })
     if (before) query.set('before', before)
-    return apiRequest<NotificationPage>('/api/notifications?' + query.toString())
+    if (entityType) query.set('entityType', entityType)
+    return apiRequest<NotificationPage>('/api/notifications?' + query.toString(), init)
   },
   getUnreadCount: () =>
     apiRequest<NotificationCount>('/api/notifications/unread-count'),

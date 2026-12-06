@@ -1,4 +1,3 @@
-using Fookbase.Api.Modules.Posts.Mappers;
 using Fookbase.Api.Modules.Posts.Repositories;
 using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Posts.Config;
@@ -24,7 +23,7 @@ public sealed class PostsService(
     PostResponseLoader postResponses,
     GroupPostAccessService groupPostAccessService,
     PagePostAccessService pagePostAccessService,
-    PhotosService photosService,
+    AlbumMediaService albumMediaService,
     MediaService mediaService,
     PostMetadataService postMetadataService,
     TimeProvider timeProvider,
@@ -34,58 +33,37 @@ public sealed class PostsService(
     private static readonly HashSet<string> TextBackgrounds =
         ["purple", "pink", "midnight", "sunset", "ocean", "neon"];
 
-    public async Task<ApplicationResult<PostResponse>> CreatePostAsync(
+    internal Task<Post> CreatePostAsync(
         Guid actorUserId,
         string content,
-        string privacy,
+        PostPrivacy privacy,
         IReadOnlyList<Guid> mediaIds,
-        string? textBackground = null,
-        CancellationToken cancellationToken = default)
+        string? textBackground,
+        CancellationToken cancellationToken)
     {
-        var validation = ValidatePostRequest(content, privacy, mediaIds);
-        if (!validation.Succeeded)
-        {
-            return ApplicationResult<PostResponse>.Failure(validation.Error!);
-        }
-
-        TryParsePrivacy(privacy, out var parsedPrivacy);
-
-        var textBackgroundError = ValidateTextBackground(textBackground, content, mediaIds);
-        if (textBackgroundError is not null)
-        {
-            return ApplicationResult<PostResponse>.Failure(textBackgroundError);
-        }
-
-        return (await CreatePostCoreAsync(
+        ValidateTextBackground(textBackground, content, mediaIds);
+        return CreatePostInContainerAsync(
             actorUserId,
             content,
-            parsedPrivacy,
+            privacy,
+            PostContainerType.PROFILE,
+            actorUserId,
             mediaIds,
             cancellationToken,
-            textBackground: textBackground)).ToApplicationResult();
+            addToTimelinePhotos: true,
+            textBackground: textBackground);
     }
 
-    public async Task<ApplicationResult<PostResponse>> CreatePostInGroupAsync(
+    internal Task<Post> CreatePostInGroupAsync(
         Guid actorUserId,
         Guid groupId,
         string content,
         IReadOnlyList<Guid> mediaIds,
-        CancellationToken cancellationToken = default,
-        string? textBackground = null)
+        CancellationToken cancellationToken,
+        string? textBackground)
     {
-        var validation = ValidatePostRequest(content, "public", mediaIds);
-        if (!validation.Succeeded)
-        {
-            return ApplicationResult<PostResponse>.Failure(validation.Error!);
-        }
-
-        var textBackgroundError = ValidateTextBackground(textBackground, content, mediaIds);
-        if (textBackgroundError is not null)
-        {
-            return ApplicationResult<PostResponse>.Failure(textBackgroundError);
-        }
-
-        return (await CreatePostInContainerCoreAsync(
+        ValidateTextBackground(textBackground, content, mediaIds);
+        return CreatePostInContainerAsync(
             actorUserId,
             content,
             PostPrivacy.PUBLIC,
@@ -93,7 +71,8 @@ public sealed class PostsService(
             groupId,
             mediaIds,
             cancellationToken,
-            textBackground: textBackground)).ToApplicationResult();
+            addToTimelinePhotos: false,
+            textBackground: textBackground);
     }
 
     internal async Task<PostResponse> CreatePostInEventAsync(
@@ -103,13 +82,10 @@ public sealed class PostsService(
         IReadOnlyList<Guid> mediaIds,
         CancellationToken cancellationToken = default)
     {
-        var mediaValidation = await mediaService.ValidatePostMediaAsync(
+        await mediaService.ValidatePostMediaAsync(
             actorUserId,
             mediaIds,
             cancellationToken);
-        if (!mediaValidation.Succeeded)
-            throw new BusinessException(mediaValidation.Error!);
-
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         var post = await CreatePostInContainerAsync(
             actorUserId,
@@ -126,43 +102,25 @@ public sealed class PostsService(
         return (await postResponses.LoadResponsesAsync([post], actorUserId, cancellationToken))[0];
     }
 
-    public async Task<ApplicationResult<PostResponse>> UpdatePostAsync(
+    internal async Task DeletePostAsync(
         Guid actorUserId,
         Guid postId,
-        string content,
-        string privacy,
-        IReadOnlyList<Guid> mediaIds,
         CancellationToken cancellationToken = default)
     {
-        var validation = ValidatePostRequest(content, privacy, mediaIds);
-        if (!validation.Succeeded)
+        if (!await DeletePostCoreAsync(actorUserId, postId, cancellationToken))
         {
-            return ApplicationResult<PostResponse>.Failure(validation.Error!);
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
-
-        TryParsePrivacy(privacy, out var parsedPrivacy);
-
-        return (await UpdatePostCoreAsync(
-            actorUserId,
-            postId,
-            content,
-            parsedPrivacy,
-            mediaIds,
-            cancellationToken)).ToApplicationResult();
     }
-
-    public async Task<ApplicationResult> DeletePostAsync(
-        Guid actorUserId,
-        Guid postId,
-        CancellationToken cancellationToken = default) =>
-        (await DeletePostCoreAsync(actorUserId, postId, cancellationToken)).ToApplicationResult();
 
     public async Task<ApplicationResult> DeletePostForModerationAsync(
         Guid postId,
         CancellationToken cancellationToken = default) =>
-        (await DeletePostCoreAsync(null, postId, cancellationToken)).ToApplicationResult();
+        await DeletePostCoreAsync(null, postId, cancellationToken)
+            ? ApplicationResult.Success()
+            : ApplicationResult.Failure(new ApplicationError(ErrorCode.POST_NOT_FOUND));
 
-    public async Task<ApplicationResult<PostResponse>> SetPostPinnedAsync(
+    internal async Task<PostResponse> SetPostPinnedAsync(
         Guid actorUserId,
         Guid postId,
         bool isPinned,
@@ -171,12 +129,12 @@ public sealed class PostsService(
         var post = await repository.FindActivePostForUpdateAsync(postId, cancellationToken);
         if (post is null)
         {
-            return ApplicationResult<PostResponse>.Failure(PostsServiceError.POST_NOT_FOUND.ToApplicationError());
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
 
         if (post.AuthorUserId != actorUserId || post.ContainerType != PostContainerType.PROFILE)
         {
-            return ApplicationResult<PostResponse>.Failure(PostsServiceError.FORBIDDEN.ToApplicationError());
+            throw new BusinessException(ErrorCode.FORBIDDEN);
         }
 
         if (isPinned)
@@ -186,115 +144,81 @@ public sealed class PostsService(
 
         post.SetPinned(isPinned);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ApplicationResult<PostResponse>.Success(
-            (await postResponses.LoadResponsesAsync([post], actorUserId, cancellationToken))[0]);
+        return (await postResponses.LoadResponsesAsync([post], actorUserId, cancellationToken))[0];
     }
 
-    public ApplicationResult ValidatePostRequest(
+    internal PostPrivacy ValidatePostRequest(
         string content,
         string privacy,
         IReadOnlyList<Guid> mediaIds)
     {
-        var error = ValidatePost(content, mediaIds);
-        if (error is not null)
+        if (string.IsNullOrWhiteSpace(content) && mediaIds.Count == 0)
         {
-            return ApplicationResult.Failure(error);
+            throw new BusinessException(ErrorCode.EMPTY_POST);
         }
 
-        return TryParsePrivacy(privacy, out _)
-            ? ApplicationResult.Success()
-            : ApplicationResult.Failure(InvalidPrivacy());
+        if ((content?.Trim().Length ?? 0) > 10_000)
+        {
+            throw new BusinessException(ErrorCode.INVALID_POST_CONTENT);
+        }
+
+        if (mediaIds.Count > options.MaximumAttachments)
+        {
+            throw new BusinessException(ErrorCode.TOO_MANY_ATTACHMENTS with
+            {
+                Message = $"Một bài viết chỉ được đính kèm tối đa {options.MaximumAttachments} tệp."
+            });
+        }
+
+        if (mediaIds.Count != mediaIds.Distinct().Count())
+        {
+            throw new BusinessException(ErrorCode.DUPLICATE_ATTACHMENT);
+        }
+
+        if (!EnumText.TryParse<PostPrivacy>(privacy, true, out var parsedPrivacy) || !Enum.IsDefined(parsedPrivacy))
+        {
+            throw new BusinessException(ErrorCode.INVALID_POST_PRIVACY);
+        }
+
+        return parsedPrivacy;
     }
 
-    private static ApplicationError? ValidateTextBackground(
+    private static void ValidateTextBackground(
         string? textBackground,
         string content,
-        IReadOnlyList<Guid> mediaIds) =>
-        !string.IsNullOrWhiteSpace(textBackground) &&
-        (!TextBackgrounds.Contains(textBackground) || mediaIds.Count > 0 || string.IsNullOrWhiteSpace(content))
-            ? new ApplicationError(
-                "invalid_text_background",
-                "Text backgrounds require a text-only post and a supported background.",
-                ApplicationErrorType.VALIDATION)
-            : null;
+        IReadOnlyList<Guid> mediaIds)
+    {
+        if (!string.IsNullOrWhiteSpace(textBackground) &&
+            (!TextBackgrounds.Contains(textBackground) || mediaIds.Count > 0 || string.IsNullOrWhiteSpace(content)))
+        {
+            throw new BusinessException(ErrorCode.INVALID_TEXT_BACKGROUND);
+        }
+    }
 
-    public async Task<ApplicationResult> EnsurePostOwnerAsync(
+    internal async Task EnsurePostOwnerAsync(
         Guid actorUserId,
         Guid postId,
         CancellationToken cancellationToken = default)
     {
-        var post = await repository.FindActivePostAsync(postId, cancellationToken);
-        if (post is null)
+        var post = await repository.FindActivePostAsync(postId, cancellationToken)
+            ?? throw new BusinessException(ErrorCode.POST_NOT_FOUND);
+        var canManage = post.ContainerType == PostContainerType.PAGE
+            ? await pagePostAccessService.CanCreatePostAsync(post.ContainerId, actorUserId, cancellationToken)
+            : post.AuthorUserId == actorUserId;
+        if (!canManage)
         {
-            return ApplicationResult.Failure(PostsServiceError.POST_NOT_FOUND.ToApplicationError());
+            throw new BusinessException(ErrorCode.FORBIDDEN);
         }
-
-        if (post.ContainerType == PostContainerType.PAGE)
-        {
-            return await pagePostAccessService.CanCreatePostAsync(post.ContainerId, actorUserId, cancellationToken)
-                ? ApplicationResult.Success()
-                : ApplicationResult.Failure(PostsServiceError.FORBIDDEN.ToApplicationError());
-        }
-
-        return post.AuthorUserId == actorUserId
-            ? ApplicationResult.Success()
-            : ApplicationResult.Failure(PostsServiceError.FORBIDDEN.ToApplicationError());
     }
 
-    public async Task<ApplicationResult<PostResponse>> GetPostAsync(
-        PostViewerContext? viewer,
-        Guid postId,
-        CancellationToken cancellationToken = default) =>
-        (await GetPostCoreAsync(viewer, postId, cancellationToken)).ToApplicationResult();
-
-    public async Task<ApplicationResult<PagedResponse<PostResponse>>> GetFeedAsync(
-        PostViewerContext viewer,
-        int offset,
-        int limit,
-        CancellationToken cancellationToken = default)
-    {
-        var error = ValidatePagination(offset, limit);
-        if (error is not null)
-        {
-            return ApplicationResult<PagedResponse<PostResponse>>.Failure(error);
-        }
-
-        return (await GetFeedCoreAsync(viewer, offset, limit, cancellationToken)).ToApplicationResult();
-    }
-
-    public async Task<ApplicationResult<PagedResponse<PostResponse>>> GetUserPostsAsync(
-        PostViewerContext? viewer,
-        Guid authorUserId,
-        int offset,
-        int limit,
-        CancellationToken cancellationToken = default)
-    {
-        var error = ValidatePagination(offset, limit);
-        if (error is not null)
-        {
-            return ApplicationResult<PagedResponse<PostResponse>>.Failure(error);
-        }
-
-        return (await GetUserPostsCoreAsync(
-            viewer,
-            authorUserId,
-            offset,
-            limit,
-            cancellationToken)).ToApplicationResult();
-    }
-
-    public async Task<ApplicationResult<PagedResponse<PostResponse>>> SearchPostsAsync(
+    internal async Task<PagedResponse<PostResponse>> SearchPostsAsync(
         PostViewerContext viewer,
         string? query,
         int offset,
         int limit,
         CancellationToken cancellationToken = default)
     {
-        var error = ValidatePagination(offset, limit);
-        if (error is not null)
-        {
-            return ApplicationResult<PagedResponse<PostResponse>>.Failure(error);
-        }
+        ValidatePagination(offset, limit);
 
         var normalizedQuery = query?.Trim().ToLowerInvariant();
         var posts = postAccess.VisiblePosts(viewer);
@@ -311,52 +235,18 @@ public sealed class PostsService(
             .Take(limit)
             .ToListAsync(cancellationToken);
         var responses = await postResponses.LoadResponsesAsync(items, viewer.UserId, cancellationToken);
-        return ApplicationResult<PagedResponse<PostResponse>>.Success(
-            new PagedResponse<PostResponse>(responses, offset, limit, total));
+        return new PagedResponse<PostResponse>(responses, offset, limit, total);
     }
 
-    public async Task<ApplicationResult> AuthorizeMediaAccessAsync(
-        PostViewerContext viewer, Guid postId, Guid mediaId, CancellationToken cancellationToken = default)
-    {
-        var access = await AuthorizeMediaAccessCoreAsync(viewer, postId, mediaId, cancellationToken);
-        return access.ToApplicationResult();
-    }
-
-    private static bool TryParsePrivacy(string privacy, out PostPrivacy parsedPrivacy) =>
-        EnumText.TryParse(privacy, true, out parsedPrivacy) && Enum.IsDefined(parsedPrivacy);
-
-    private static ApplicationError InvalidPrivacy() =>
-        new(
-            "invalid_post_privacy",
-            "Post privacy must be one of: public, friends, onlyMe.",
-            ApplicationErrorType.VALIDATION);
-
-    private ApplicationError? ValidatePost(string? content, IReadOnlyList<Guid> mediaIds)
-    {
-        if (string.IsNullOrWhiteSpace(content) && mediaIds.Count == 0)
-            return new ApplicationError("empty_post", "A post requires content or media.", ApplicationErrorType.VALIDATION);
-        if ((content?.Trim().Length ?? 0) > 10_000)
-            return new ApplicationError("invalid_post_content",
-                "Post content cannot exceed 10000 characters.", ApplicationErrorType.VALIDATION);
-        if (mediaIds.Count > options.MaximumAttachments)
-            return new ApplicationError("too_many_attachments",
-                $"A post can contain at most {options.MaximumAttachments} media attachments.", ApplicationErrorType.VALIDATION);
-        if (mediaIds.Count != mediaIds.Distinct().Count())
-            return new ApplicationError("duplicate_attachment", "Media attachments cannot be duplicated.", ApplicationErrorType.VALIDATION);
-        return null;
-    }
-
-    internal static ApplicationError? ValidatePagination(int offset, int limit)
+    internal static void ValidatePagination(int offset, int limit)
     {
         if (offset < 0 || limit < 1 || limit > MaximumLimit)
         {
-            return new ApplicationError(
-                ErrorCode.INVALID_PAGINATION,
-                $"Offset must be non-negative and limit must be between 1 and {MaximumLimit}.",
-                ApplicationErrorType.VALIDATION);
+            throw new BusinessException(ErrorCode.INVALID_PAGINATION with
+            {
+                Message = $"Vị trí bắt đầu phải từ 0 trở lên và số mục mỗi trang phải từ 1 đến {MaximumLimit}."
+            });
         }
-
-        return null;
     }
 
     internal async Task CreateImageUpdatePostAsync(
@@ -378,51 +268,6 @@ public sealed class PostsService(
             cancellationToken,
             addToTimelinePhotos: false);
         await postMetadataService.SynchronizeAsync(post.Id, authorUserId, cancellationToken);
-    }
-
-    public async Task<PostsServiceResult<PostResponse>> CreatePostCoreAsync(
-        Guid authorUserId,
-        string content,
-        PostPrivacy privacy,
-        IReadOnlyList<Guid> mediaIds,
-        CancellationToken cancellationToken = default,
-        bool addToTimelinePhotos = true,
-        string? textBackground = null)
-    {
-        return await CreatePostInContainerCoreAsync(
-            authorUserId,
-            content,
-            privacy,
-            PostContainerType.PROFILE,
-            authorUserId,
-            mediaIds,
-            cancellationToken,
-            addToTimelinePhotos,
-            textBackground);
-    }
-
-    public async Task<PostsServiceResult<PostResponse>> CreatePostInContainerCoreAsync(
-        Guid authorUserId,
-        string content,
-        PostPrivacy privacy,
-        PostContainerType containerType,
-        Guid containerId,
-        IReadOnlyList<Guid> mediaIds,
-        CancellationToken cancellationToken = default,
-        bool addToTimelinePhotos = true,
-        string? textBackground = null)
-    {
-        var post = await CreatePostInContainerAsync(
-            authorUserId,
-            content,
-            privacy,
-            containerType,
-            containerId,
-            mediaIds,
-            cancellationToken,
-            addToTimelinePhotos,
-            textBackground);
-        return PostsServiceResult<PostResponse>.Success(PostsMapper.ToEmptyPostResponse(post, mediaIds));
     }
 
     private async Task<Post> CreatePostInContainerAsync(
@@ -458,38 +303,23 @@ public sealed class PostsService(
         {
             foreach (var mediaId in mediaIds)
             {
-                await photosService.AddSystemMediaAsync(authorUserId, PhotoAlbumType.TIMELINE_PHOTOS, mediaId, cancellationToken);
+                await albumMediaService.AddSystemMediaAsync(authorUserId, PhotoAlbumType.TIMELINE_PHOTOS, mediaId, cancellationToken);
             }
         }
         return post;
     }
 
-    public async Task<ApplicationResult<PostResponse>> CreatePostInPageAsync(
+    internal Task<Post> CreatePostInPageAsync(
         Guid actorUserId,
         Guid pageId,
         string content,
         IReadOnlyList<Guid> mediaIds,
-        CancellationToken cancellationToken = default)
-    {
-        var validation = ValidatePostRequest(content, "public", mediaIds);
-        if (!validation.Succeeded)
-        {
-            return ApplicationResult<PostResponse>.Failure(validation.Error!);
-        }
+        CancellationToken cancellationToken) =>
+        CreatePostInContainerAsync(
+            actorUserId, content, PostPrivacy.PUBLIC, PostContainerType.PAGE, pageId, mediaIds, cancellationToken,
+            addToTimelinePhotos: false);
 
-        var result = await CreatePostInContainerCoreAsync(actorUserId, content, PostPrivacy.PUBLIC,
-            PostContainerType.PAGE, pageId, mediaIds, cancellationToken);
-        if (!result.Succeeded)
-        {
-            return result.ToApplicationResult();
-        }
-
-        var post = await repository.QueryPosts().SingleAsync(post => post.Id == result.Value!.Id, cancellationToken);
-        return ApplicationResult<PostResponse>.Success(
-            (await postResponses.LoadResponsesAsync([post], actorUserId, cancellationToken))[0]);
-    }
-
-    public async Task<PostsServiceResult<PostResponse>> UpdatePostCoreAsync(
+    internal async Task UpdatePostAsync(
         Guid actorUserId,
         Guid postId,
         string content,
@@ -500,19 +330,19 @@ public sealed class PostsService(
         var post = await repository.FindActivePostForUpdateAsync(postId, cancellationToken);
         if (post is null)
         {
-            return PostsServiceResult<PostResponse>.Failure(PostsServiceError.POST_NOT_FOUND);
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
 
         var canManagePagePost = post.ContainerType == PostContainerType.PAGE &&
             await pagePostAccessService.CanCreatePostAsync(post.ContainerId, actorUserId, cancellationToken);
         if (post.AuthorUserId != actorUserId && !canManagePagePost)
         {
-            return PostsServiceResult<PostResponse>.Failure(PostsServiceError.FORBIDDEN);
+            throw new BusinessException(ErrorCode.FORBIDDEN);
         }
 
         if (post.PostType != PostType.STANDARD)
         {
-            return PostsServiceResult<PostResponse>.Failure(PostsServiceError.INVALID_POST_TYPE);
+            throw new BusinessException(ErrorCode.INVALID_POST_TYPE);
         }
 
         var isProfileMediaUpdate = Post.IsProfileMediaUpdateContent(post.Content);
@@ -523,7 +353,7 @@ public sealed class PostsService(
                 actorUserId,
                 cancellationToken))
         {
-            return PostsServiceResult<PostResponse>.Failure(PostsServiceError.FORBIDDEN);
+            throw new BusinessException(ErrorCode.FORBIDDEN);
         }
 
         if (post.ContainerType == PostContainerType.PAGE)
@@ -539,7 +369,7 @@ public sealed class PostsService(
             (!string.Equals(content, post.Content, StringComparison.Ordinal) ||
              !existingMedia.OrderBy(item => item.SortOrder).Select(item => item.MediaId).SequenceEqual(mediaIds)))
         {
-            return PostsServiceResult<PostResponse>.Failure(PostsServiceError.PROFILE_MEDIA_POST_NOT_EDITABLE);
+            throw new BusinessException(ErrorCode.PROFILE_MEDIA_POST_NOT_EDITABLE);
         }
         var removed = existingMedia.Where(x => !mediaIds.Contains(x.MediaId)).ToList();
         var added = mediaIds.Where(id => existingMedia.All(x => x.MediaId != id)).ToList();
@@ -558,11 +388,9 @@ public sealed class PostsService(
         foreach (var item in existingMedia.Except(removed))
             item.ChangeSortOrder(mediaOrder[item.MediaId]);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return PostsServiceResult<PostResponse>.Success(
-            (await postResponses.LoadResponsesAsync([post], actorUserId, cancellationToken))[0]);
     }
 
-    public async Task<PostsServiceError> DeletePostCoreAsync(
+    private async Task<bool> DeletePostCoreAsync(
         Guid? actorUserId,
         Guid postId,
         CancellationToken cancellationToken = default)
@@ -570,14 +398,14 @@ public sealed class PostsService(
         var post = await repository.FindActivePostForUpdateAsync(postId, cancellationToken);
         if (post is null)
         {
-            return PostsServiceError.POST_NOT_FOUND;
+            return false;
         }
 
         var canManagePagePost = actorUserId is not null && post.ContainerType == PostContainerType.PAGE &&
             await pagePostAccessService.CanCreatePostAsync(post.ContainerId, actorUserId.Value, cancellationToken);
         if (actorUserId is not null && post.AuthorUserId != actorUserId && !canManagePagePost)
         {
-            return PostsServiceError.FORBIDDEN;
+            throw new BusinessException(ErrorCode.FORBIDDEN);
         }
 
         if (actorUserId is not null &&
@@ -587,7 +415,7 @@ public sealed class PostsService(
                 actorUserId.Value,
                 cancellationToken))
         {
-            return PostsServiceError.FORBIDDEN;
+            throw new BusinessException(ErrorCode.FORBIDDEN);
         }
 
         var now = timeProvider.GetUtcNow();
@@ -599,10 +427,10 @@ public sealed class PostsService(
             await postMediaRepository.DeleteAsync(attachment, cancellationToken: cancellationToken);
         }
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return PostsServiceError.NONE;
+        return true;
     }
 
-    public async Task<PostsServiceResult<PostResponse>> GetPostCoreAsync(
+    internal async Task<PostResponse> GetPostAsync(
         PostViewerContext? viewer,
         Guid postId,
         CancellationToken cancellationToken = default)
@@ -610,19 +438,19 @@ public sealed class PostsService(
         var post = await repository.FindActivePostAsync(postId, cancellationToken);
         if (post is null || !await postAccess.CanViewPostAsync(post, viewer, cancellationToken))
         {
-            return PostsServiceResult<PostResponse>.Failure(PostsServiceError.POST_NOT_FOUND);
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
 
-        return PostsServiceResult<PostResponse>.Success(
-            (await postResponses.LoadResponsesAsync([post], viewer?.UserId, cancellationToken))[0]);
+        return (await postResponses.LoadResponsesAsync([post], viewer?.UserId, cancellationToken))[0];
     }
 
-    public async Task<PostsServiceResult<PagedResponse<PostResponse>>> GetFeedCoreAsync(
+    internal async Task<PagedResponse<PostResponse>> GetFeedAsync(
         PostViewerContext viewer,
         int offset,
         int limit,
         CancellationToken cancellationToken = default)
     {
+        ValidatePagination(offset, limit);
         var query = postAccess.VisiblePosts(viewer);
         var total = await query.CountAsync(cancellationToken);
         var posts = await query
@@ -632,17 +460,17 @@ public sealed class PostsService(
             .Take(limit)
             .ToListAsync(cancellationToken);
         var items = await postResponses.LoadResponsesAsync(posts, viewer.UserId, cancellationToken);
-        return PostsServiceResult<PagedResponse<PostResponse>>.Success(
-            new PagedResponse<PostResponse>(items, offset, limit, total));
+        return new PagedResponse<PostResponse>(items, offset, limit, total);
     }
 
-    public async Task<PostsServiceResult<PagedResponse<PostResponse>>> GetUserPostsCoreAsync(
+    internal async Task<PagedResponse<PostResponse>> GetUserPostsAsync(
         PostViewerContext? viewer,
         Guid authorUserId,
         int offset,
         int limit,
         CancellationToken cancellationToken = default)
     {
+        ValidatePagination(offset, limit);
         var query = postAccess.VisiblePosts(viewer)
             .Where(post => post.ContainerType == PostContainerType.PROFILE && post.AuthorUserId == authorUserId);
         var total = await query.CountAsync(cancellationToken);
@@ -654,20 +482,20 @@ public sealed class PostsService(
             .Take(limit)
             .ToListAsync(cancellationToken);
         var items = await postResponses.LoadResponsesAsync(posts, viewer?.UserId, cancellationToken);
-        return PostsServiceResult<PagedResponse<PostResponse>>.Success(
-            new PagedResponse<PostResponse>(items, offset, limit, total));
+        return new PagedResponse<PostResponse>(items, offset, limit, total);
     }
 
-    public async Task<PostsServiceError> AuthorizeMediaAccessCoreAsync(
+    internal async Task AuthorizeMediaAccessAsync(
         PostViewerContext viewer, Guid postId, Guid mediaId, CancellationToken cancellationToken = default)
     {
         var post = await repository.FindActivePostAsync(postId, cancellationToken);
         if (post is null || !await postAccess.CanViewPostAsync(post, viewer, cancellationToken))
         {
-            return PostsServiceError.POST_NOT_FOUND;
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
-        return await repository.HasPostMediaAsync(postId, mediaId, cancellationToken)
-            ? PostsServiceError.NONE
-            : PostsServiceError.MEDIA_NOT_ATTACHED;
+        if (!await repository.HasPostMediaAsync(postId, mediaId, cancellationToken))
+        {
+            throw new BusinessException(ErrorCode.MEDIA_NOT_ATTACHED);
+        }
     }
 }

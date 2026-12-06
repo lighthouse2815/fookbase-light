@@ -7,10 +7,10 @@ using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Stories.Repositories;
 
-public sealed class StoriesRepository(FookbaseDbContextProvider dbContextProvider)
-    : EfCoreRepository<FookbaseDbContext, Story>(dbContextProvider)
+public sealed class StoriesRepository(FookbaseDbContextProvider fookbaseDbContextProvider)
+    : EfCoreRepository<FookbaseDbContext, Story>(fookbaseDbContextProvider)
 {
-    private readonly FookbaseDbContext dbContext = dbContextProvider.Context;
+    private readonly FookbaseDbContext dbContext = fookbaseDbContextProvider.Context;
 
     internal async Task<List<Story>> LoadVisibleActiveStoriesAsync(
         DateTimeOffset now,

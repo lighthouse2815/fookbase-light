@@ -3,19 +3,19 @@ using Fookbase.Api.Modules.Notifications.DTOs.Responses;
 using Fookbase.Api.Modules.Notifications.Entities;
 using Fookbase.Api.Modules.Notifications.Repositories;
 using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Shared.ErrorHandling;
 
 namespace Fookbase.Api.Modules.Notifications.Services;
 
 public sealed class SystemAnnouncementsService(
-    SystemAnnouncementsRepository repository,
-    NotificationService notifications,
-    TimeProvider timeProvider)
+    SystemAnnouncementsRepository systemAnnouncementsRepository,
+    NotificationService notificationService)
 {
     public async Task<SystemAnnouncementPageResponse> ListAsync(
         SystemAnnouncementPageRequest request, CancellationToken cancellationToken)
     {
         var cursor = TimestampCursor.DecodeOrNull(request.Cursor);
-        var entries = await repository.ListAsync(cursor, request.Limit + 1, cancellationToken);
+        var entries = await systemAnnouncementsRepository.ListAsync(cursor, request.Limit + 1, cancellationToken);
         var items = entries.Take(request.Limit).Select(ToResponse).ToArray();
         var nextCursor = entries.Count > request.Limit
             ? new TimestampCursor(items[^1].CreatedAtUtc, items[^1].Id).Encode()
@@ -23,27 +23,31 @@ public sealed class SystemAnnouncementsService(
         return new(items, nextCursor);
     }
 
-    public async Task<ApplicationResult<SystemAnnouncementResponse>> PublishAsync(
+    public async Task<SystemAnnouncementResponse> PublishAsync(
         Guid id, Guid senderId, string? senderUsername, SystemAnnouncementRequest request,
         CancellationToken cancellationToken)
     {
+        if (id == Guid.Empty)
+        {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST with { Message = "Mã thông báo là bắt buộc." });
+        }
+
         var title = request.Title.Trim();
         var body = request.Body.Trim();
-        var inserted = await repository.InsertWithRecipientsAsync(
-            id, senderId, senderUsername, title, body, timeProvider.GetUtcNow(), cancellationToken);
-        var announcement = await repository.GetAsync(id, cancellationToken);
+        var inserted = await systemAnnouncementsRepository.InsertWithRecipientsAsync(
+            id, senderId, senderUsername, title, body, DateTimeOffset.UtcNow, cancellationToken);
+        var announcement = await systemAnnouncementsRepository.GetAsync(id, cancellationToken);
         if (announcement.SenderUserId != senderId || announcement.Title != title || announcement.Body != body)
         {
-            return ApplicationResult<SystemAnnouncementResponse>.Failure(new(
-                "announcement_already_exists", "This announcement ID was already used.", ApplicationErrorType.CONFLICT));
+            throw new BusinessException(ErrorCode.ANNOUNCEMENT_ALREADY_EXISTS);
         }
 
         if (inserted > 0)
         {
-            await notifications.PublishAnnouncementAsync(announcement);
+            await notificationService.PublishAnnouncementAsync(announcement);
         }
 
-        return ApplicationResult<SystemAnnouncementResponse>.Success(ToResponse(announcement));
+        return ToResponse(announcement);
     }
 
     private static SystemAnnouncementResponse ToResponse(SystemAnnouncement announcement) =>

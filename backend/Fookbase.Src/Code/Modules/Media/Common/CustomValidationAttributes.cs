@@ -26,11 +26,11 @@ public sealed class MediaUploadSizeLimitAttribute : ValidationAttribute
             return ValidationResult.Success;
         }
 
-        var options = (MediaOptions?)validationContext.GetService(typeof(MediaOptions))
-            ?? throw new InvalidOperationException("Media options are required for upload validation.");
+        var mediaOptions = (MediaOptions?)validationContext.GetService(typeof(MediaOptions))
+            ?? throw new InvalidOperationException("Chưa đăng ký cấu hình kiểm tra tệp tải lên.");
         var maximumSize = format.MediaType == MediaType.IMAGE
-            ? options.MaximumImageSizeBytes
-            : options.MaximumVideoSizeBytes;
+            ? mediaOptions.MaximumImageSizeBytes
+            : mediaOptions.MaximumVideoSizeBytes;
         return (long)value! > maximumSize
             ? new ValidationResult($"Dung lượng tệp không được vượt quá {maximumSize} byte.")
             : ValidationResult.Success;

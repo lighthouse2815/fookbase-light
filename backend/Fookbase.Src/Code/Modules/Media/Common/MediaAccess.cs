@@ -1,23 +1,22 @@
 using Fookbase.Api.Modules.Media.Entities;
-using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Shared.ErrorHandling;
 
 namespace Fookbase.Api.Modules.Media.Common;
 
 internal static class MediaAccess
 {
-    internal static ApplicationError? CheckOwner(MediaAsset? asset, Guid ownerUserId)
+    internal static MediaAsset EnsureOwner(MediaAsset? asset, Guid ownerUserId)
     {
         if (asset is null)
         {
-            return NotFound();
+            throw new BusinessException(ErrorCode.MEDIA_NOT_FOUND);
         }
 
-        return asset.OwnerUserId == ownerUserId
-            ? null
-            : new ApplicationError("media_forbidden", "Only the media owner may access this metadata.",
-                ApplicationErrorType.FORBIDDEN);
-    }
+        if (asset.OwnerUserId != ownerUserId)
+        {
+            throw new BusinessException(ErrorCode.MEDIA_FORBIDDEN);
+        }
 
-    internal static ApplicationError NotFound() =>
-        new("media_not_found", "The media asset was not found.", ApplicationErrorType.NOT_FOUND);
+        return asset;
+    }
 }

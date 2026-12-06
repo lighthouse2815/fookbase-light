@@ -41,6 +41,7 @@ export interface AdminCommunity {
   id: string
   name: string
   username: string | null
+  avatarUrl: string | null
   ownerUserId: string | null
   ownerUsername: string | null
   audienceCount: number
@@ -138,6 +139,8 @@ export const adminApi = {
     if (query.trim()) params.set('query', query.trim())
     return apiRequest<PagedResponse<AdminUser>>(`/api/admin/users?${params.toString()}`)
   },
+  updateUserStatus: (userId: string, isActive: boolean) =>
+    apiRequest<AdminUser>(`/api/admin/users/${userId}/status`, { method: 'PATCH', ...jsonBody({ isActive }) }),
   getUserProfile: (userId: string, signal: AbortSignal) =>
     apiRequest<AdminUserProfile>(`/api/user-profiles/${encodeURIComponent(userId)}`, { signal }),
   getUserHistory: (userId: string, cursor?: string, signal?: AbortSignal) => {
@@ -156,6 +159,9 @@ export const adminApi = {
     return apiRequest<ModerationQueuePage>(`/api/admin/reports?${params}`, { signal })
   },
   getReport: (reportId: string, signal?: AbortSignal) => apiRequest<ReportDetail>(`/api/admin/reports/${reportId}`, { signal }),
+  updateReportStatus: (reportId: string, status: Exclude<ReportStatus, 'pending'>) =>
+    apiRequest<ModerationReport>(`/api/admin/reports/${reportId}/status`, { method: 'PATCH', ...jsonBody({ status }) }),
+  deletePost: (postId: string) => apiRequest<void>(`/api/admin/posts/${postId}`, { method: 'DELETE' }),
   restrictReportedCommunity: (reportId: string, reason: string) =>
     apiRequest<ModerationAction>(`/api/admin/reports/${reportId}/restrict-community`, {
       method: 'POST', ...jsonBody({ reason }),

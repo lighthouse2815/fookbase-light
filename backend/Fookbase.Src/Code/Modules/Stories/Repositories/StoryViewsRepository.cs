@@ -4,10 +4,10 @@ using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Stories.Repositories;
 
-public sealed class StoryViewsRepository(FookbaseDbContextProvider dbContextProvider)
-    : EfCoreRepository<FookbaseDbContext, StoryView>(dbContextProvider)
+public sealed class StoryViewsRepository(FookbaseDbContextProvider fookbaseDbContextProvider)
+    : EfCoreRepository<FookbaseDbContext, StoryView>(fookbaseDbContextProvider)
 {
-    private readonly FookbaseDbContext dbContext = dbContextProvider.Context;
+    private readonly FookbaseDbContext dbContext = fookbaseDbContextProvider.Context;
 
     internal Task<StoryView?> FindForUpdateAsync(
         Guid storyId,

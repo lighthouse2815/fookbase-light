@@ -51,14 +51,16 @@ using Fookbase.Api.Modules.Media.Config;
 using Fookbase.Api.Modules.Media.HealthChecks;
 using Fookbase.Api.Modules.Media.Repositories;
 using Fookbase.Api.Modules.Media.Services;
-using Fookbase.Api.Modules.Memories.Repositories;
 using Fookbase.Api.Modules.Memories.Services;
 using Fookbase.Api.Modules.Messages.Entities;
 using Fookbase.Api.Modules.Messages.Hubs;
 using Fookbase.Api.Modules.Messages.Repositories;
 using Fookbase.Api.Modules.Messages.Services;
+using Fookbase.Api.Modules.Mobile.Config;
+using Fookbase.Api.Modules.Mobile.Entities;
+using Fookbase.Api.Modules.Mobile.Repositories;
+using Fookbase.Api.Modules.Mobile.Services;
 using Fookbase.Api.Modules.Notifications.Entities;
-using Fookbase.Api.Modules.Notifications.Config;
 using Fookbase.Api.Modules.Notifications.Hubs;
 using Fookbase.Api.Modules.Notifications.Repositories;
 using Fookbase.Api.Modules.Notifications.Services;
@@ -129,9 +131,9 @@ var jwtOptions = builder.Configuration
                 .Get<JwtOptions>()
     ?? throw new InvalidOperationException("JWT configuration is required.");
 
-var googleAuthenticationOptions = builder.Configuration
-                .GetSection(IdentityModuleConstants.ConfigurationSections.GoogleAuthentication)
-                .Get<GoogleAuthenticationOptions>()
+var googleAuthenticationSection = builder.Configuration
+    .GetSection(IdentityModuleConstants.ConfigurationSections.GoogleAuthentication);
+var googleAuthenticationOptions = googleAuthenticationSection.Get<GoogleAuthenticationOptions>()
     ?? new GoogleAuthenticationOptions();
 
 var dataProtectionOptions = builder.Configuration
@@ -310,11 +312,11 @@ builder.Services.AddScoped<PagesService>();
 builder.Services.AddScoped<PageMembershipService>();
 
 // Photos
-builder.Services.AddScoped<PhotosRepository>(Program.CreateAbpRepository<PhotoAlbum, PhotosRepository>);
-builder.Services.AddScoped<IRepository<AlbumMedia>>(
-    Program.CreateAbpRepository<AlbumMedia, EfCoreRepository<FookbaseDbContext, AlbumMedia>>);
+builder.Services.AddScoped<PhotoAlbumRepository>(Program.CreateAbpRepository<PhotoAlbum, PhotoAlbumRepository>);
+builder.Services.AddScoped<AlbumMediaRepository>(Program.CreateAbpRepository<AlbumMedia, AlbumMediaRepository>);
 builder.Services.AddScoped<PhotoAccessService>();
-builder.Services.AddScoped<PhotosService>();
+builder.Services.AddScoped<PhotoAlbumService>();
+builder.Services.AddScoped<AlbumMediaService>();
 
 // Messages
 builder.Services.AddScoped<MessagesRepository>(Program.CreateAbpRepository<Message, MessagesRepository>);
@@ -329,6 +331,16 @@ builder.Services.AddScoped<MessageReactionsService>();
 // Notifications
 builder.Services.AddScoped<NotificationsRepository>(
     Program.CreateAbpRepository<Notification, NotificationsRepository>);
+builder.Services.AddScoped<NotificationService>();
+builder.Services.AddScoped<SystemAnnouncementsRepository>();
+builder.Services.AddScoped<SystemAnnouncementsService>();
+builder.Services.AddScoped<NotificationVisibilityService>();
+
+// Mobile
+var googleMobileOptions = googleAuthenticationSection.Get<GoogleMobileOptions>() ?? new GoogleMobileOptions();
+googleMobileOptions.Validate();
+builder.Services.AddSingleton(googleMobileOptions);
+builder.Services.AddSingleton<GoogleMobileFlow>();
 builder.Services.AddScoped<PushDevicesRepository>(Program.CreateAbpRepository<PushDevice, PushDevicesRepository>);
 var pushNotificationOptions = builder.Configuration.GetSection(PushNotificationOptions.SectionName)
     .Get<PushNotificationOptions>() ?? new PushNotificationOptions();
@@ -339,10 +351,6 @@ builder.Services.AddHttpClient("expo-push", client =>
     client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
     client.Timeout = TimeSpan.FromSeconds(10);
 });
-builder.Services.AddScoped<NotificationService>();
-builder.Services.AddScoped<SystemAnnouncementsRepository>();
-builder.Services.AddScoped<SystemAnnouncementsService>();
-builder.Services.AddScoped<NotificationVisibilityService>();
 builder.Services.AddScoped<PushNotificationService>();
 builder.Services.AddHostedService<PushReceiptWorker>();
 
@@ -445,7 +453,6 @@ builder.Services.AddScoped<EventInvitationsService>();
 builder.Services.AddScoped<EventPostsService>();
 
 // Memories
-builder.Services.AddScoped<MemoriesRepository>(Program.CreateAbpRepository<Post, MemoriesRepository>);
 builder.Services.AddScoped<MemoriesService>();
 
 // AI
@@ -816,6 +823,7 @@ public partial class Program
             })
             .AddRoles<IdentityRole<Guid>>()
             .AddEntityFrameworkStores<FookbaseDbContext>()
+            .AddErrorDescriber<VietnameseIdentityErrorDescriber>()
             .AddDefaultTokenProviders();
 
         services.AddSingleton(jwtOptions);
@@ -837,7 +845,6 @@ public partial class Program
         services.AddScoped<IdentityAuthenticationService>();
         services.AddScoped<AccountSecurityService>();
         services.AddScoped<GoogleAuthenticationService>();
-        services.AddSingleton<GoogleMobileFlow>();
         services.AddScoped<IGoogleExternalIdentityReader, GoogleExternalIdentityReader>();
         services.AddScoped<RegistrationChallengeService>();
     }

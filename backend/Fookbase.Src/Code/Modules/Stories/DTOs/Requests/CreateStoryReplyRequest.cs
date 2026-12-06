@@ -5,7 +5,7 @@ using Fookbase.Api.Modules.Messages.Services;
 namespace Fookbase.Api.Modules.Stories.DTOs.Requests;
 
 public sealed record CreateStoryReplyRequest(
-    [Required(ErrorMessage = "Nội dung trả lời story là bắt buộc.")]
+    [Required(ErrorMessage = "Bạn cần nhập nội dung trả lời tin.")]
     [TrimmedStringLength(MessagesService.MaximumContentLength,
-        ErrorMessage = "Nội dung trả lời story không được vượt quá {1} ký tự.")]
+        ErrorMessage = "Nội dung trả lời tin không được vượt quá {1} ký tự.")]
     string? Content);

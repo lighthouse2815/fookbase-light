@@ -3,9 +3,7 @@ using Fookbase.Api.Modules.Admin.DTOs.Requests;
 using Fookbase.Api.Modules.Admin.DTOs.Responses;
 using Fookbase.Api.Modules.Admin.Services;
 using Fookbase.Api.Modules.Identity.Common;
-using Fookbase.Api.Modules.Posts.Services;
 using Fookbase.Api.Shared.Caching;
-using Fookbase.Api.Shared.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OutputCaching;
@@ -16,35 +14,29 @@ namespace Fookbase.Api.Modules.Admin.Controllers;
 [Route("api/admin")]
 [Authorize(Policy = AdminPolicy.Name)]
 public sealed class AdminController(
-    AdministrationUseCase useCase,
+    AdministrationUseCase administrationUseCase,
     AdministrationService administrationService,
     ReportsService reportsService,
     ModerationService moderationService,
-    CommunityModerationService communityModeration,
-    HashtagsService hashtagsService) : ControllerBase
+    CommunityModerationService communityModerationService) : ControllerBase
 {
     [HttpGet("dashboard")]
     [OutputCache(PolicyName = RedisOutputCachePolicies.AdminDashboard)]
     public async Task<AdminDashboardResponse> GetDashboardAsync(CancellationToken cancellationToken) =>
-        await useCase.GetDashboardAsync(cancellationToken);
+        await administrationUseCase.GetDashboardAsync(cancellationToken);
 
     [HttpGet("hashtags")]
     [OutputCache(PolicyName = RedisOutputCachePolicies.AdminTopHashtags)]
-    public async Task<IResult> GetTopHashtagsAsync(CancellationToken cancellationToken, int days = 7)
-    {
-        if (days is not (7 or 30))
-            return Results.ValidationProblem(new Dictionary<string, string[]> { ["days"] = ["Use 7 or 30 days."] });
-
-        return Results.Ok(await hashtagsService.GetTopPublicHashtagsAsync(days, cancellationToken));
-    }
+    public async Task<IResult> GetTopHashtagsAsync(CancellationToken cancellationToken, int days = 7) =>
+        Results.Ok(await administrationUseCase.GetTopHashtagsAsync(days, cancellationToken));
 
     [HttpGet("users")]
     public async Task<IResult> GetUsersAsync(
         [FromQuery] AdminUserPageRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await administrationService.SearchUsersAsync(request.Query, request.Offset, request.Limit, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        var response = await administrationService.SearchUsersAsync(request.Query, request.Offset, request.Limit, cancellationToken);
+        return Results.Ok(response);
     }
 
     [HttpPatch("users/{userId:guid}/status")]
@@ -54,9 +46,9 @@ public sealed class AdminController(
         UpdateUserStatusRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await administrationService.UpdateUserStatusAsync(
+        var response = await administrationService.UpdateUserStatusAsync(
             User.GetUserId(), userId, request.IsActive!.Value, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(response);
     }
 
     [HttpGet("reports")]
@@ -67,11 +59,11 @@ public sealed class AdminController(
         if (!string.IsNullOrWhiteSpace(request.Cursor) || !string.IsNullOrWhiteSpace(request.TargetType))
         {
             var queue = await moderationService.GetQueueAsync(request.Status, request.TargetType, request.Cursor, request.Limit, cancellationToken);
-            return queue.Succeeded ? Results.Ok(queue.Value) : queue.Error!.ToHttpResult();
+            return Results.Ok(queue);
         }
 
-        var result = await reportsService.GetReportsAsync(request.Status, request.Offset, request.Limit, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        var response = await reportsService.GetReportsAsync(request.Status, request.Offset, request.Limit, cancellationToken);
+        return Results.Ok(response);
     }
 
     [HttpPatch("reports/{reportId:guid}/status")]
@@ -81,15 +73,15 @@ public sealed class AdminController(
         UpdateReportStatusRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await reportsService.UpdateReportStatusAsync(reportId, request.Status, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        var response = await reportsService.UpdateReportStatusAsync(reportId, request.Status, cancellationToken);
+        return Results.Ok(response);
     }
 
     [HttpGet("reports/{reportId:guid}")]
     public async Task<IResult> GetReportAsync(Guid reportId, CancellationToken cancellationToken)
     {
-        var result = await moderationService.GetReportAsync(reportId, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        var response = await moderationService.GetReportAsync(reportId, cancellationToken);
+        return Results.Ok(response);
     }
 
     [HttpPost("reports/{reportId:guid}/dismiss")]
@@ -99,9 +91,9 @@ public sealed class AdminController(
         DismissReportRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await moderationService.DismissReportAsync(
+        var response = await moderationService.DismissReportAsync(
             User.GetUserId(), reportId, request.Reason, request.InternalNote, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(response);
     }
 
     [HttpPost("reports/{reportId:guid}/remove-content")]
@@ -111,9 +103,9 @@ public sealed class AdminController(
         ModerationReasonRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await moderationService.RemoveReportedContentAsync(
+        var response = await moderationService.RemoveReportedContentAsync(
             User.GetUserId(), reportId, request.Reason, request.InternalNote, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(response);
     }
 
     [HttpPost("reports/{reportId:guid}/warn-user")]
@@ -123,9 +115,9 @@ public sealed class AdminController(
         ModerationReasonRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await moderationService.WarnReportedUserAsync(
+        var response = await moderationService.WarnReportedUserAsync(
             User.GetUserId(), reportId, request.Reason, request.InternalNote, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(response);
     }
 
     [HttpPost("reports/{reportId:guid}/restrict-community")]
@@ -133,9 +125,9 @@ public sealed class AdminController(
     public async Task<IResult> RestrictReportedCommunityAsync(
         Guid reportId, ModerationReasonRequest request, CancellationToken cancellationToken)
     {
-        var result = await communityModeration.RestrictFromReportAsync(
+        var response = await communityModerationService.RestrictFromReportAsync(
             User.GetUserId(), reportId, request, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(response);
     }
 
     [HttpPost("reports/{reportId:guid}/suspend-user")]
@@ -145,20 +137,15 @@ public sealed class AdminController(
         SuspendUserRequest request,
         CancellationToken cancellationToken)
     {
-        var moderatorUserId = User.GetUserId();
-        var detail = await moderationService.GetReportAsync(reportId, cancellationToken);
-        if (!detail.Succeeded) return detail.Error!.ToHttpResult();
-        if (detail.Value!.SubjectUserId is not { } userId) return Results.NotFound();
-        var result = await moderationService.SuspendUserAsync(moderatorUserId, userId,
-            request.Reason, request.DurationHours, request.SuspendedUntilUtc, request.InternalNote, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        var action = await moderationService.SuspendReportedUserAsync(User.GetUserId(), reportId, request, cancellationToken);
+        return Results.Ok(action);
     }
 
     [HttpGet("users/{userId:guid}/moderation-state")]
     public async Task<IResult> GetModerationStateAsync(Guid userId, CancellationToken cancellationToken)
     {
-        var result = await moderationService.GetStateAsync(userId, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        var response = await moderationService.GetStateAsync(userId, cancellationToken);
+        return Results.Ok(response);
     }
 
     [HttpGet("users/{userId:guid}/moderation-history")]
@@ -167,8 +154,8 @@ public sealed class AdminController(
         [FromQuery] ModerationHistoryRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await moderationService.GetHistoryAsync(userId, request.Cursor, request.Limit, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        var response = await moderationService.GetHistoryAsync(userId, request.Cursor, request.Limit, cancellationToken);
+        return Results.Ok(response);
     }
 
     [HttpPost("users/{userId:guid}/warn")]
@@ -178,9 +165,9 @@ public sealed class AdminController(
         ModerationReasonRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await moderationService.WarnUserAsync(
+        var response = await moderationService.WarnUserAsync(
             User.GetUserId(), userId, request.Reason, request.InternalNote, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(response);
     }
 
     [HttpPost("users/{userId:guid}/suspend")]
@@ -190,9 +177,9 @@ public sealed class AdminController(
         SuspendUserRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await moderationService.SuspendUserAsync(User.GetUserId(), userId,
+        var response = await moderationService.SuspendUserAsync(User.GetUserId(), userId,
             request.Reason, request.DurationHours, request.SuspendedUntilUtc, request.InternalNote, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(response);
     }
 
     [HttpPost("users/{userId:guid}/unsuspend")]
@@ -202,9 +189,9 @@ public sealed class AdminController(
         ModerationReasonRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await moderationService.UnsuspendUserAsync(
+        var response = await moderationService.UnsuspendUserAsync(
             User.GetUserId(), userId, request.Reason, request.InternalNote, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(response);
     }
 
     [HttpPost("users/{userId:guid}/disable")]
@@ -214,9 +201,9 @@ public sealed class AdminController(
         ModerationReasonRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await moderationService.DisableUserAsync(
+        var response = await moderationService.DisableUserAsync(
             User.GetUserId(), userId, request.Reason, request.InternalNote, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(response);
     }
 
     [HttpPost("users/{userId:guid}/enable")]
@@ -226,16 +213,16 @@ public sealed class AdminController(
         ModerationReasonRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await moderationService.EnableUserAsync(
+        var response = await moderationService.EnableUserAsync(
             User.GetUserId(), userId, request.Reason, request.InternalNote, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(response);
     }
 
     [HttpDelete("posts/{postId:guid}")]
     [AdminAudit]
     public async Task<IResult> DeletePostAsync(Guid postId, CancellationToken cancellationToken)
     {
-        var result = await useCase.DeletePostAsync(postId, cancellationToken);
-        return result.Succeeded ? Results.NoContent() : result.Error!.ToHttpResult();
+        await administrationUseCase.DeletePostAsync(postId, cancellationToken);
+        return Results.NoContent();
     }
 }

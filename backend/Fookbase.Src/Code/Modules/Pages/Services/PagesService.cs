@@ -1,30 +1,29 @@
 using Fookbase.Api.Modules.Pages.Mappers;
 using Fookbase.Api.Modules.Pages.Repositories;
+using Fookbase.Api.Modules.Media.DTOs.Responses;
 using Fookbase.Api.Modules.Media.Services;
 using Fookbase.Api.Modules.Pages.Common;
 using Fookbase.Api.Modules.Pages.DTOs.Requests;
 using Fookbase.Api.Modules.Pages.DTOs.Responses;
 using Fookbase.Api.Modules.Pages.Domain.Enums;
 using Fookbase.Api.Modules.Pages.Entities;
-using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Posts.DTOs.Requests;
 using Fookbase.Api.Modules.Posts.DTOs.Responses;
 using Fookbase.Api.Modules.Posts.Services;
 using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.EntityFrameworkCore;
-using static Fookbase.Api.Modules.Pages.Common.PageErrors;
 using static Fookbase.Api.Modules.Pages.Common.PagePagination;
 
 namespace Fookbase.Api.Modules.Pages.Services;
 
 public sealed class PagesService(
-    PagesRepository repository,
-    FookbaseUnitOfWork unitOfWork,
+    PagesRepository pagesRepository,
+    FookbaseUnitOfWork fookbaseUnitOfWork,
     PagePostAccessService pagePostAccessService,
     MediaService mediaService,
+    MediaReadService mediaReadService,
     PostsUseCase postsUseCase,
-    PostResponseLoader postResponses,
-    TimeProvider timeProvider)
+    PostResponseLoader postResponseLoader)
 {
     private static readonly ISet<string> ReservedUsernames = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -32,173 +31,181 @@ public sealed class PagesService(
         "reels", "settings", "stories", "support", "system", "users"
     };
 
-    public async Task<ApplicationResult<PageResponse>> CreateAsync(Guid actorUserId, CreatePageRequest request,
+    public async Task<PageResponse> CreateAsync(Guid actorUserId, CreatePageRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (!TryValidatePage(request.Name, request.Username, request.Category, request.Bio, out var username, out var error))
-        {
-            return ApplicationResult<PageResponse>.Failure(error!);
-        }
+        var username = ValidatePage(request.Name, request.Username, request.Category, request.Bio);
 
         try
         {
-            var now = timeProvider.GetUtcNow();
-            var page = new Page(Guid.NewGuid(), request.Name, username, request.Category, request.Bio, actorUserId, now);
-            await repository.InsertAsync(page, cancellationToken: cancellationToken);
-            repository.AddPageMember(new PageMember(page.Id, actorUserId, PageRole.OWNER, now));
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-            return ApplicationResult<PageResponse>.Success(await ToResponseAsync(page, actorUserId, PageRole.OWNER, cancellationToken));
+            await using var transaction = request.AvatarMediaId is not null || request.CoverMediaId is not null
+                ? await fookbaseUnitOfWork.BeginTransactionAsync(cancellationToken)
+                : null;
+            await ValidatePageImagesAsync(actorUserId, request.AvatarMediaId, request.CoverMediaId, cancellationToken);
+
+            var now = DateTimeOffset.UtcNow;
+            var page = new Page(Guid.NewGuid(), request.Name, username, request.Category, request.Bio, actorUserId, now,
+                request.AvatarMediaId, request.CoverMediaId);
+            await pagesRepository.InsertAsync(page, cancellationToken: cancellationToken);
+            pagesRepository.AddPageMember(new PageMember(page.Id, actorUserId, PageRole.OWNER, now));
+            await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+
+            return PagesMapper.ToPageResponse(page, page.FollowerCount, false, PageRole.OWNER);
         }
         catch (DbUpdateException)
         {
-            return Conflict<PageResponse>("page_username_taken", "This Page username is already in use.");
+            throw new BusinessException(ErrorCode.PAGE_USERNAME_TAKEN);
         }
     }
 
-    public async Task<ApplicationResult<PageResponse>> GetAsync(string idOrUsername, Guid? viewerUserId,
+    public async Task<PageResponse> GetAsync(string idOrUsername, Guid? viewerUserId,
         CancellationToken cancellationToken = default)
     {
         var page = await FindPageAsync(idOrUsername, cancellationToken);
         if (page is null)
         {
-            return NotFound<PageResponse>();
+            throw new BusinessException(ErrorCode.PAGE_NOT_FOUND);
         }
 
         var role = viewerUserId is null ? null : await pagePostAccessService.GetRoleAsync(page.Id, viewerUserId.Value, cancellationToken);
         if (page.Status != PageStatus.PUBLISHED && role is null)
         {
-            return NotFound<PageResponse>();
+            throw new BusinessException(ErrorCode.PAGE_NOT_FOUND);
         }
 
-        return ApplicationResult<PageResponse>.Success(await ToResponseAsync(page, viewerUserId, role, cancellationToken));
+        return await ToResponseAsync(page, viewerUserId, role, cancellationToken);
     }
 
-    public async Task<ApplicationResult<PageResponse>> UpdateAsync(Guid actorUserId, Guid pageId, UpdatePageRequest request,
+    public async Task<PageResponse> UpdateAsync(Guid actorUserId, Guid pageId, UpdatePageRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (!TryValidatePage(request.Name, request.Username, request.Category, request.Bio, out var username, out var error))
-        {
-            return ApplicationResult<PageResponse>.Failure(error!);
-        }
+        var username = ValidatePage(request.Name, request.Username, request.Category, request.Bio);
 
-        var page = await repository.FindPageForUpdateAsync(pageId, cancellationToken);
+        var page = await pagesRepository.FindPageForUpdateAsync(pageId, cancellationToken);
         if (page is null)
         {
-            return NotFound<PageResponse>();
+            throw new BusinessException(ErrorCode.PAGE_NOT_FOUND);
         }
 
         var role = await pagePostAccessService.GetRoleAsync(pageId, actorUserId, cancellationToken);
         if (role is not (PageRole.OWNER or PageRole.ADMIN))
         {
-            return Forbidden<PageResponse>();
+            throw new BusinessException(ErrorCode.PAGE_FORBIDDEN);
         }
 
         try
         {
-            page.Update(request.Name, username, request.Category, request.Bio, timeProvider.GetUtcNow());
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-            return ApplicationResult<PageResponse>.Success(await ToResponseAsync(page, actorUserId, role, cancellationToken));
+            page.Update(request.Name, username, request.Category, request.Bio, DateTimeOffset.UtcNow);
+            await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
+            return await ToResponseAsync(page, actorUserId, role, cancellationToken);
         }
         catch (DbUpdateException)
         {
-            return Conflict<PageResponse>("page_username_taken", "This Page username is already in use.");
+            throw new BusinessException(ErrorCode.PAGE_USERNAME_TAKEN);
         }
     }
 
-    public async Task<ApplicationResult<PageResponse>> SetMediaAsync(Guid actorUserId, Guid pageId, SetPageMediaRequest request,
+    public async Task<PageResponse> SetMediaAsync(Guid actorUserId, Guid pageId, SetPageMediaRequest request,
         CancellationToken cancellationToken = default)
     {
-        var page = await repository.FindPageForUpdateAsync(pageId, cancellationToken);
+        var page = await pagesRepository.FindPageForUpdateAsync(pageId, cancellationToken);
         if (page is null)
         {
-            return NotFound<PageResponse>();
+            throw new BusinessException(ErrorCode.PAGE_NOT_FOUND);
         }
 
         var role = await pagePostAccessService.GetRoleAsync(pageId, actorUserId, cancellationToken);
         if (role is not (PageRole.OWNER or PageRole.ADMIN))
         {
-            return Forbidden<PageResponse>();
+            throw new BusinessException(ErrorCode.PAGE_FORBIDDEN);
         }
 
-        var avatarMediaId = request.RemoveAvatar ? null : request.AvatarMediaId ?? page.AvatarMediaId;
-        var coverMediaId = request.RemoveCover ? null : request.CoverMediaId ?? page.CoverMediaId;
-        var changedMediaIds = new[]
+        var newAvatarMediaId = request.RemoveAvatar ? null : request.AvatarMediaId;
+        var newCoverMediaId = request.RemoveCover ? null : request.CoverMediaId;
+        var avatarMediaId = request.RemoveAvatar ? null : newAvatarMediaId ?? page.AvatarMediaId;
+        var coverMediaId = request.RemoveCover ? null : newCoverMediaId ?? page.CoverMediaId;
+        await using (var transaction = newAvatarMediaId is not null || newCoverMediaId is not null
+            ? await fookbaseUnitOfWork.BeginTransactionAsync(cancellationToken)
+            : null)
         {
-            request.RemoveAvatar ? null : request.AvatarMediaId,
-            request.RemoveCover ? null : request.CoverMediaId
-        }.OfType<Guid>().Distinct();
-        foreach (var mediaId in changedMediaIds)
-        {
-            var validation = await mediaService.ValidatePageImageAsync(actorUserId, mediaId, cancellationToken);
-            if (!validation.Succeeded)
+            await ValidatePageImagesAsync(actorUserId, newAvatarMediaId, newCoverMediaId, cancellationToken);
+            page.SetMedia(avatarMediaId, coverMediaId, DateTimeOffset.UtcNow);
+            await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
             {
-                return ApplicationResult<PageResponse>.Failure(validation.Error!);
+                await transaction.CommitAsync(cancellationToken);
             }
         }
 
-        page.SetMedia(avatarMediaId, coverMediaId, timeProvider.GetUtcNow());
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ApplicationResult<PageResponse>.Success(await ToResponseAsync(page, actorUserId, role, cancellationToken));
+        return await ToResponseAsync(page, actorUserId, role, cancellationToken);
     }
 
-    public async Task<ApplicationResult> DeleteAsync(Guid actorUserId, Guid pageId, CancellationToken cancellationToken = default)
+    private async Task ValidatePageImagesAsync(Guid actorUserId, Guid? avatarMediaId, Guid? coverMediaId,
+        CancellationToken cancellationToken)
     {
-        var page = await repository.FindPageForUpdateAsync(pageId, cancellationToken);
+        var mediaIds = new[] { avatarMediaId, coverMediaId }.OfType<Guid>().Distinct().Order();
+        foreach (var mediaId in mediaIds)
+        {
+            await mediaService.ValidatePageImageForUpdateAsync(actorUserId, mediaId, cancellationToken);
+        }
+    }
+
+    public async Task DeleteAsync(Guid actorUserId, Guid pageId, CancellationToken cancellationToken = default)
+    {
+        var page = await pagesRepository.FindPageForUpdateAsync(pageId, cancellationToken);
         if (page is null)
         {
-            return NotFound();
+            throw new BusinessException(ErrorCode.PAGE_NOT_FOUND);
         }
 
         if (await pagePostAccessService.GetRoleAsync(pageId, actorUserId, cancellationToken) != PageRole.OWNER)
         {
-            return Forbidden();
+            throw new BusinessException(ErrorCode.PAGE_FORBIDDEN);
         }
 
-        page.Delete(timeProvider.GetUtcNow());
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ApplicationResult.Success();
+        page.Delete(DateTimeOffset.UtcNow);
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task<ApplicationResult<PageResponse>> PublishAsync(Guid actorUserId, Guid pageId,
+    public async Task<PageResponse> PublishAsync(Guid actorUserId, Guid pageId,
         CancellationToken cancellationToken = default) =>
         await ChangeStatusAsync(actorUserId, pageId, true, cancellationToken);
 
-    public async Task<ApplicationResult<PageResponse>> UnpublishAsync(Guid actorUserId, Guid pageId,
+    public async Task<PageResponse> UnpublishAsync(Guid actorUserId, Guid pageId,
         CancellationToken cancellationToken = default) =>
         await ChangeStatusAsync(actorUserId, pageId, false, cancellationToken);
 
-    public async Task<ApplicationResult> FollowAsync(Guid actorUserId, Guid pageId, CancellationToken cancellationToken = default)
+    public async Task FollowAsync(Guid actorUserId, Guid pageId, CancellationToken cancellationToken = default)
     {
-        var published = await repository.PublishedPageExistsAsync(pageId, cancellationToken);
+        var published = await pagesRepository.PublishedPageExistsAsync(pageId, cancellationToken);
         if (!published)
         {
-            return NotFound();
+            throw new BusinessException(ErrorCode.PAGE_NOT_FOUND);
         }
 
-        if (!await repository.IsFollowingPageAsync(pageId, actorUserId, cancellationToken))
+        if (!await pagesRepository.IsFollowingPageAsync(pageId, actorUserId, cancellationToken))
         {
-            repository.AddPageFollower(new PageFollower(pageId, actorUserId, timeProvider.GetUtcNow()));
-            await unitOfWork.SaveChangesAsync(cancellationToken);
+            pagesRepository.AddPageFollower(new PageFollower(pageId, actorUserId, DateTimeOffset.UtcNow));
+            await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
         }
-
-        return ApplicationResult.Success();
     }
 
-    public async Task<ApplicationResult> UnfollowAsync(Guid actorUserId, Guid pageId, CancellationToken cancellationToken = default)
+    public async Task UnfollowAsync(Guid actorUserId, Guid pageId, CancellationToken cancellationToken = default)
     {
-        await repository.DeleteFollowerAsync(pageId, actorUserId, cancellationToken);
-        return ApplicationResult.Success();
+        await pagesRepository.DeleteFollowerAsync(pageId, actorUserId, cancellationToken);
     }
 
-    public async Task<ApplicationResult<PageCursorPageResponse<PageResponse>>> GetMineAsync(Guid actorUserId, string? cursor,
+    public async Task<PageCursorPageResponse<PageResponse>> GetMineAsync(Guid actorUserId, string? cursor,
         int limit, CancellationToken cancellationToken = default)
     {
-        if (!TryPagination(limit, out var error) || !TryDecodeTimelineCursor(cursor, out var createdAtUtc, out var id))
-        {
-            return ApplicationResult<PageCursorPageResponse<PageResponse>>.Failure(error ?? InvalidCursor());
-        }
+        ValidateLimit(limit);
+        var (createdAtUtc, id) = DecodeTimelineCursor(cursor);
 
-        var query = repository.QueryJoinedPages(actorUserId);
+        var query = pagesRepository.QueryJoinedPages(actorUserId);
         if (createdAtUtc is not null)
         {
             query = query.Where(page => page.CreatedAtUtc < createdAtUtc ||
@@ -207,20 +214,17 @@ public sealed class PagesService(
 
         var pages = await query.OrderByDescending(page => page.CreatedAtUtc).ThenByDescending(page => page.Id)
             .Take(limit + 1).ToListAsync(cancellationToken);
-        return ApplicationResult<PageCursorPageResponse<PageResponse>>.Success(
-            await ToCursorPageAsync(pages, actorUserId, limit, cancellationToken));
+        return await ToCursorPageAsync(pages, actorUserId, limit, cancellationToken);
     }
 
-    public async Task<ApplicationResult<PageCursorPageResponse<PageResponse>>> GetFollowingAsync(Guid actorUserId, string? cursor,
+    public async Task<PageCursorPageResponse<PageResponse>> GetFollowingAsync(Guid actorUserId, string? cursor,
         int limit, CancellationToken cancellationToken = default)
     {
-        if (!TryPagination(limit, out var error) || !TryDecodeTimelineCursor(cursor, out var followedAtUtc, out var id))
-        {
-            return ApplicationResult<PageCursorPageResponse<PageResponse>>.Failure(error ?? InvalidCursor());
-        }
+        ValidateLimit(limit);
+        var (followedAtUtc, id) = DecodeTimelineCursor(cursor);
 
-        var query = from page in repository.QueryPages()
-                    join follower in repository.QueryPageFollowers() on page.Id equals follower.PageId
+        var query = from page in pagesRepository.QueryPages()
+                    join follower in pagesRepository.QueryPageFollowers() on page.Id equals follower.PageId
                     where follower.UserId == actorUserId && page.DeletedAtUtc == null && page.Status == PageStatus.PUBLISHED
                     select new { Page = page, follower.FollowedAtUtc };
         if (followedAtUtc is not null)
@@ -232,20 +236,17 @@ public sealed class PagesService(
         var results = await query.OrderByDescending(item => item.FollowedAtUtc).ThenByDescending(item => item.Page.Id)
             .Take(limit + 1).ToListAsync(cancellationToken);
         var pages = results.Select(item => item.Page).ToList();
-        return ApplicationResult<PageCursorPageResponse<PageResponse>>.Success(
-            await ToCursorPageAsync(pages, actorUserId, limit, cancellationToken, results.Select(item => item.FollowedAtUtc).ToList()));
+        return await ToCursorPageAsync(pages, actorUserId, limit, cancellationToken, results.Select(item => item.FollowedAtUtc).ToList());
     }
 
-    public async Task<ApplicationResult<PageCursorPageResponse<PageResponse>>> DiscoverAsync(string? queryText, string? cursor,
+    public async Task<PageCursorPageResponse<PageResponse>> DiscoverAsync(string? queryText, string? cursor,
         int limit, Guid? viewerUserId, CancellationToken cancellationToken = default)
     {
-        if (!TryPagination(limit, out var error) || !TryDecodeNameCursor(cursor, out var name, out var id))
-        {
-            return ApplicationResult<PageCursorPageResponse<PageResponse>>.Failure(error ?? InvalidCursor());
-        }
+        ValidateLimit(limit);
+        var (name, id) = DecodeNameCursor(cursor);
 
         var normalized = queryText?.Trim();
-        var query = repository.QueryPublishedPages();
+        var query = pagesRepository.QueryPublishedPages();
         if (!string.IsNullOrWhiteSpace(normalized))
         {
             var pattern = $"%{normalized}%";
@@ -262,24 +263,22 @@ public sealed class PagesService(
         var pages = await query.OrderBy(page => page.Name).ThenBy(page => page.Id).Take(limit + 1).ToListAsync(cancellationToken);
         var visible = pages.Take(limit).ToList();
         var nextCursor = pages.Count > limit ? EncodeNameCursor(visible[^1]) : null;
-        return ApplicationResult<PageCursorPageResponse<PageResponse>>.Success(new PageCursorPageResponse<PageResponse>(
-            await ToResponsesAsync(visible, viewerUserId, cancellationToken), nextCursor));
+        return new PageCursorPageResponse<PageResponse>(
+            await ToResponsesAsync(visible, viewerUserId, cancellationToken), nextCursor);
     }
 
-    public async Task<ApplicationResult<PageTimelineResponse>> GetPostsAsync(Guid pageId, Guid? viewerUserId, string? cursor,
+    public async Task<PageTimelineResponse> GetPostsAsync(Guid pageId, Guid? viewerUserId, string? cursor,
         int limit, CancellationToken cancellationToken = default)
     {
-        if (!TryPagination(limit, out var error) || !TryDecodeTimelineCursor(cursor, out var createdAtUtc, out var id))
-        {
-            return ApplicationResult<PageTimelineResponse>.Failure(error ?? InvalidCursor());
-        }
+        ValidateLimit(limit);
+        var (createdAtUtc, id) = DecodeTimelineCursor(cursor);
 
         if (!await pagePostAccessService.CanViewPageAsync(pageId, viewerUserId, cancellationToken))
         {
-            return NotFound<PageTimelineResponse>();
+            throw new BusinessException(ErrorCode.PAGE_NOT_FOUND);
         }
 
-        var query = repository.QueryPublishedPagePosts(pageId);
+        var query = pagesRepository.QueryPublishedPagePosts(pageId);
         if (createdAtUtc is not null)
         {
             query = query.Where(post => post.CreatedAtUtc < createdAtUtc ||
@@ -290,58 +289,65 @@ public sealed class PagesService(
             .Take(limit + 1).ToListAsync(cancellationToken);
         var visible = posts.Take(limit).ToList();
         var next = posts.Count > limit ? EncodeTimelineCursor(visible[^1].CreatedAtUtc, visible[^1].Id) : null;
-        return ApplicationResult<PageTimelineResponse>.Success(new(
-            await postResponses.LoadResponsesAsync(visible, viewerUserId, cancellationToken), next));
+        return new PageTimelineResponse(
+            await postResponseLoader.LoadResponsesAsync(visible, viewerUserId, cancellationToken), next);
     }
 
-    public async Task<ApplicationResult<PostResponse>> CreatePostAsync(Guid actorUserId, Guid pageId, CreatePostRequest request,
+    public async Task<PostResponse> CreatePostAsync(Guid actorUserId, Guid pageId, CreatePostRequest request,
         CancellationToken cancellationToken = default)
     {
         if (!await pagePostAccessService.CanCreatePostAsync(pageId, actorUserId, cancellationToken))
         {
-            return Forbidden<PostResponse>();
+            throw new BusinessException(ErrorCode.PAGE_FORBIDDEN);
         }
 
-        return await postsUseCase.CreatePagePostAsync(actorUserId, pageId, request.Content, request.MediaIds ?? [], cancellationToken);
+        return await postsUseCase.CreatePagePostAsync(
+            actorUserId, pageId, request.Content, request.MediaIds ?? [], cancellationToken);
     }
 
-    public async Task<ApplicationResult<Guid>> GetMediaIdAsync(Guid pageId, PageMediaSlot slot, Guid? viewerUserId,
+    public async Task<MediaReadUrlResponse> GetMediaAsync(Guid pageId, PageMediaSlot slot, Guid? viewerUserId,
         CancellationToken cancellationToken = default)
     {
-        var page = await repository.FindActivePageAsync(pageId, cancellationToken);
+        var page = await pagesRepository.FindActivePageAsync(pageId, cancellationToken);
         if (page is null || !await pagePostAccessService.CanViewPageAsync(pageId, viewerUserId, cancellationToken))
         {
-            return NotFound<Guid>();
+            throw new BusinessException(ErrorCode.PAGE_NOT_FOUND);
         }
 
         var mediaId = slot == PageMediaSlot.AVATAR ? page.AvatarMediaId : page.CoverMediaId;
-        return mediaId is null ? NotFound<Guid>() : ApplicationResult<Guid>.Success(mediaId.Value);
+        if (mediaId is null)
+        {
+            throw new BusinessException(ErrorCode.PAGE_NOT_FOUND);
+        }
+
+        return await mediaReadService.FindReadUrlAsync(mediaId.Value, cancellationToken)
+            ?? throw new BusinessException(ErrorCode.NOT_FOUND);
     }
 
-    private async Task<ApplicationResult<PageResponse>> ChangeStatusAsync(Guid actorUserId, Guid pageId, bool publish,
+    private async Task<PageResponse> ChangeStatusAsync(Guid actorUserId, Guid pageId, bool publish,
         CancellationToken cancellationToken)
     {
-        var page = await repository.FindPageForUpdateAsync(pageId, cancellationToken);
+        var page = await pagesRepository.FindPageForUpdateAsync(pageId, cancellationToken);
         if (page is null)
         {
-            return NotFound<PageResponse>();
+            throw new BusinessException(ErrorCode.PAGE_NOT_FOUND);
         }
 
         if (await pagePostAccessService.GetRoleAsync(pageId, actorUserId, cancellationToken) != PageRole.OWNER)
         {
-            return Forbidden<PageResponse>();
+            throw new BusinessException(ErrorCode.PAGE_FORBIDDEN);
         }
 
-        if (publish) page.Publish(timeProvider.GetUtcNow());
-        else page.Unpublish(timeProvider.GetUtcNow());
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ApplicationResult<PageResponse>.Success(await ToResponseAsync(page, actorUserId, PageRole.OWNER, cancellationToken));
+        if (publish) page.Publish(DateTimeOffset.UtcNow);
+        else page.Unpublish(DateTimeOffset.UtcNow);
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
+        return await ToResponseAsync(page, actorUserId, PageRole.OWNER, cancellationToken);
     }
 
     private async Task<PageResponse> ToResponseAsync(Page page, Guid? viewerUserId, PageRole? role,
         CancellationToken cancellationToken)
     {
-        var isFollowing = viewerUserId is not null && await repository.QueryPageFollowers().AnyAsync(follower =>
+        var isFollowing = viewerUserId is not null && await pagesRepository.QueryPageFollowers().AnyAsync(follower =>
             follower.PageId == page.Id && follower.UserId == viewerUserId.Value, cancellationToken);
         return PagesMapper.ToPageResponse(page, page.FollowerCount, isFollowing, role);
     }
@@ -351,8 +357,8 @@ public sealed class PagesService(
     {
         if (pages.Count == 0) return [];
         var ids = pages.Select(page => page.Id).ToArray();
-        var following = viewerUserId is null ? new HashSet<Guid>() : (await repository.LoadFollowingAsync(viewerUserId.Value, ids, cancellationToken)).ToHashSet();
-        var roles = viewerUserId is null ? new Dictionary<Guid, PageRole>() : await repository.LoadRolesAsync(viewerUserId.Value, ids, cancellationToken);
+        var following = viewerUserId is null ? new HashSet<Guid>() : (await pagesRepository.LoadFollowingAsync(viewerUserId.Value, ids, cancellationToken)).ToHashSet();
+        var roles = viewerUserId is null ? new Dictionary<Guid, PageRole>() : await pagesRepository.LoadRolesAsync(viewerUserId.Value, ids, cancellationToken);
         return pages.Select(page => PagesMapper.ToPageResponse(page, page.FollowerCount, following.Contains(page.Id),
             roles.GetValueOrDefault(page.Id))).ToList();
     }
@@ -371,35 +377,30 @@ public sealed class PagesService(
     {
         if (Guid.TryParse(idOrUsername, out var id))
         {
-            return await repository.FindActivePageAsync(id, cancellationToken);
+            return await pagesRepository.FindActivePageAsync(id, cancellationToken);
         }
 
         var username = idOrUsername.Trim().ToLowerInvariant();
-        return await repository.FindActivePageByUsernameAsync(username, cancellationToken);
+        return await pagesRepository.FindActivePageByUsernameAsync(username, cancellationToken);
     }
 
-    private static bool TryValidatePage(string name, string username, string category, string? bio, out string normalizedUsername,
-        out ApplicationError? error)
+    private static string ValidatePage(string name, string username, string category, string? bio)
     {
         try
         {
-            normalizedUsername = PageNormalization.NormalizeUsername(username);
+            var normalizedUsername = PageNormalization.NormalizeUsername(username);
             _ = PageNormalization.NormalizeName(name);
             _ = PageNormalization.NormalizeCategory(category);
             _ = PageNormalization.NormalizeBio(bio);
             if (ReservedUsernames.Contains(normalizedUsername))
             {
-                error = new ApplicationError("reserved_page_username", "This Page username is reserved.", ApplicationErrorType.VALIDATION);
-                return false;
+                throw new BusinessException(ErrorCode.RESERVED_PAGE_USERNAME);
             }
-            error = null;
-            return true;
+            return normalizedUsername;
         }
         catch (ArgumentException exception)
         {
-            normalizedUsername = string.Empty;
-            error = new ApplicationError("invalid_page", exception.Message, ApplicationErrorType.VALIDATION);
-            return false;
+            throw new BusinessException(ErrorCode.INVALID_PAGE with { Message = exception.Message });
         }
     }
 }

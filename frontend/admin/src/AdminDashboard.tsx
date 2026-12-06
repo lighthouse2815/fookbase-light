@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Bell, BellRing, CalendarDays, ChevronRight, ClipboardList, Flag, LayoutDashboard, LoaderCircle, LogOut, Megaphone, PanelsTopLeft, RefreshCw, ShieldCheck, Users, UsersRound, X } from 'lucide-react'
+import { attachBrandIconHover } from '../../shared/brandIconHover.mts'
 import { adminApi } from './api/admin'
 import type { AuthenticationResponse } from './api/auth'
 import type { AdminDashboard as DashboardData, AdminUser, ModerationReport, ReportStatus, ReportTargetType, UserModerationState } from './api/admin'
@@ -8,7 +9,7 @@ import { PreferenceControls, usePreferences } from './preferences'
 import AdProposalsPanel from './AdProposalsPanel'
 import CommunityPanel from './CommunityPanel'
 import ReportReview from './ReportReview'
-import { AccountAvatar } from './AccountAvatar'
+import { ImageAvatar } from './ImageAvatar'
 import UserDetailDialog from './UserDetailDialog'
 import SecurityPanel from './SecurityPanel'
 import AdminAuditLog from './features/admin-audit/AdminAuditLog'
@@ -199,6 +200,7 @@ export default function AdminDashboard({ username, onSignOut, onSessionChanged, 
   }
 
   const moderateUser = async (user: AdminUser, action: 'warn' | 'suspend' | 'unsuspend' | 'disable' | 'enable') => {
+    if (actionId !== null) return
     if ((action === 'suspend' || action === 'disable') && !window.confirm(`${action === 'suspend' ? t('suspend') : t('disable')} @${user.username}?`)) return
     let durationHours = 0
     if (action === 'suspend') {
@@ -211,7 +213,12 @@ export default function AdminDashboard({ username, onSignOut, onSessionChanged, 
       if (action === 'suspend') await adminApi.suspendUser(user.id, durationHours)
       if (action === 'unsuspend') await adminApi.unsuspendUser(user.id)
       if (action === 'disable') await adminApi.disableUser(user.id)
-      if (action === 'enable') await adminApi.enableUser(user.id)
+      if (action === 'enable') {
+        const state = userStates[user.id]
+        const disabledAt = state ? state.disabledAtUtc : user.moderationDisabledAtUtc
+        if (!user.isActive && !disabledAt) await adminApi.updateUserStatus(user.id, true)
+        else await adminApi.enableUser(user.id)
+      }
       const state = await adminApi.getModerationState(user.id)
       setUserStates((current) => ({ ...current, [user.id]: state }))
       await Promise.all([loadUsers(), loadDashboard()])
@@ -246,14 +253,14 @@ export default function AdminDashboard({ username, onSignOut, onSessionChanged, 
   return (
     <div className="admin-shell">
       <aside className="admin-sidebar">
-        <div className="brand"><span className="brand-mark" aria-hidden="true">f</span><div><div className="brand-name">fookbase<span>.</span></div><p className="brand-caption">{t('adminCenter')}</p></div></div>
+        <div className="brand"><img ref={attachBrandIconHover} className="brand-mark" draggable={false} src={`${import.meta.env.BASE_URL}logo-head.svg`} alt="" /><div><div className="brand-name">fookbase<span>.</span></div><p className="brand-caption">{t('adminCenter')}</p></div></div>
         <nav className="sidebar-nav" aria-label={t('mainNavigation')}>{tabs.map(({ value, label, icon: Icon }) => <button key={value} type="button" onClick={() => setTab(value)} aria-current={tab === value ? 'page' : undefined}><Icon size={18} /><span>{label}</span>{value === 'reports' && !!dashboard?.pendingReports && <span className="nav-count">{dashboard.pendingReports.toLocaleString(locale)}</span>}</button>)}</nav>
         <div className="sidebar-profile"><span className="avatar">{initial}</span><div className="profile-text"><strong title={username}>{username}</strong><span>{t('administrator')}</span></div><button type="button" onClick={() => void onSignOut()} className="icon-button" aria-label={t('signOut')} title={t('signOut')}><LogOut size={17} /></button></div>
       </aside>
       <div className="admin-main">
         <header className="admin-topbar">
           <div className="breadcrumb"><span>{t('administration')}</span><ChevronRight size={13} /><strong>{t(tab)}</strong></div>
-          <div className="brand mobile-brand"><span className="brand-mark" aria-hidden="true">f</span><span className="brand-name">fookbase<span>.</span></span></div>
+          <div className="brand mobile-brand"><img ref={attachBrandIconHover} className="brand-mark" draggable={false} src={`${import.meta.env.BASE_URL}logo-head.svg`} alt="Fookbase" /><span className="brand-name" aria-hidden="true">fookbase<span>.</span></span></div>
           <div className="topbar-actions"><PreferenceControls /><span className="topbar-divider" /><button type="button" onClick={showPendingReports} title={t('viewPendingReports')} aria-label={`${t('viewPendingReports')}${newReportsCount ? ` · ${newReportsCount} ${t('newReports')}` : ''}`} className="icon-button"><Bell size={18} />{newReportsCount > 0 && <span className="notification-dot">{newReportsCount}</span>}</button><button type="button" onClick={() => void onSignOut()} className="icon-button mobile-signout" aria-label={t('signOut')}><LogOut size={17} /></button></div>
         </header>
         <main className="admin-content" id="main-content">
@@ -346,7 +353,7 @@ export default function AdminDashboard({ username, onSignOut, onSessionChanged, 
           )}
           {tab === 'users' && <section className="management-panel overflow-hidden rounded-xl border border-border bg-surface"><div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4"><div><h2 className="font-heading text-lg font-bold">{t('users')}</h2><p className="text-sm text-text-muted">{userTotal.toLocaleString(locale)} {t('users').toLowerCase()}</p></div><form onSubmit={(event) => { event.preventDefault(); void searchUsers() }} className="flex gap-2"><input aria-label={t('searchAccounts')} value={userQuery} onChange={(event) => setUserQuery(event.target.value)} className="rounded-lg border border-border bg-surface-2 px-3 py-2 text-sm text-text outline-none" placeholder={t('searchAccounts')} /><button disabled={isLoadingUsers} className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white disabled:opacity-60">{isLoadingUsers ? t('loadingAccounts') : t('search')}</button></form></div>{usersPageError && <div className="flex items-center justify-between gap-3 border-b border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger"><span>{usersPageError}</span><button type="button" onClick={() => void searchUsers()} className="font-semibold underline">{t('retry')}</button></div>}<div className="divide-y divide-border">{isLoadingUsers && users.length === 0 ? <p className="p-8 text-center text-sm text-text-muted">{t('loadingAccounts')}</p> : users.length === 0 ? <p className="p-8 text-center text-sm text-text-muted">{t('noAccounts')}</p> : users.map((user) => { const state = userStates[user.id]; const suspension = state ? state.suspendedUntilUtc : user.suspendedUntilUtc; const suspendedUntil = suspension && new Date(suspension).getTime() > currentTime ? suspension : null; const disabledAt = state ? state.disabledAtUtc : user.moderationDisabledAtUtc; const warnings = state?.warningCount ?? user.warningCount; return <article key={user.id} className="flex flex-wrap items-center justify-between gap-4 p-4">
             <div className="flex min-w-0 items-center gap-3">
-              <AccountAvatar user={user} />
+              <ImageAvatar name={user.username} avatarUrl={user.avatarUrl} />
               <div className="min-w-0">
                 <p className="text-sm font-bold">@{user.username}</p><p className="text-xs text-text-muted">{user.email}</p><div className="mt-1 flex flex-wrap gap-2 text-[11px]"><span className={user.isActive ? 'text-secondary' : 'text-danger'}>{user.isActive ? t('active') : t('disabled')}</span>{disabledAt && <span className="text-danger">{t('moderationDisabled')}</span>}{suspendedUntil && <span className="text-warning">{t('suspendedUntil')} {formatDate(suspendedUntil)}</span>}<span className="text-warning">{warnings} {t('warnings')}</span>{user.roles.map((role) => <span key={role} className="text-primary">{role}</span>)}<span className="text-text-light">{t('joined')} {formatDate(user.createdAt)}</span></div>
               </div>
@@ -354,7 +361,7 @@ export default function AdminDashboard({ username, onSignOut, onSessionChanged, 
             <div className="flex flex-wrap gap-2">
               <button type="button" aria-haspopup="dialog" onClick={() => setDetailUserId(user.id)}
                 className="rounded-lg border border-border bg-surface-2 px-3 py-1.5 text-xs font-semibold">{t('viewUserDetails')}</button>
-              {!user.roles.includes('Admin') && <><button type="button" disabled={actionId !== null} onClick={() => void moderateUser(user, 'warn')} className="rounded-lg border border-border bg-surface-2 px-3 py-1.5 text-xs font-semibold">{t('warn')}</button>{suspendedUntil ? <button type="button" disabled={actionId !== null} onClick={() => void moderateUser(user, 'unsuspend')} className="rounded-lg bg-secondary/15 px-3 py-1.5 text-xs font-semibold text-secondary">{t('unsuspend')}</button> : <button type="button" disabled={actionId !== null} onClick={() => void moderateUser(user, 'suspend')} className="rounded-lg bg-warning/15 px-3 py-1.5 text-xs font-semibold text-warning">{t('suspend')}</button>}{disabledAt ? <button type="button" disabled={actionId !== null} onClick={() => void moderateUser(user, 'enable')} className="rounded-lg bg-secondary/15 px-3 py-1.5 text-xs font-semibold text-secondary">{t('enable')}</button> : <button type="button" disabled={actionId !== null} onClick={() => void moderateUser(user, 'disable')} className="rounded-lg bg-danger/15 px-3 py-1.5 text-xs font-semibold text-danger">{t('disable')}</button>}</>}
+              {!user.roles.includes('Admin') && <><button type="button" disabled={actionId !== null} onClick={() => void moderateUser(user, 'warn')} className="rounded-lg border border-border bg-surface-2 px-3 py-1.5 text-xs font-semibold">{t('warn')}</button>{suspendedUntil ? <button type="button" disabled={actionId !== null} onClick={() => void moderateUser(user, 'unsuspend')} className="rounded-lg bg-secondary/15 px-3 py-1.5 text-xs font-semibold text-secondary">{t('unsuspend')}</button> : <button type="button" disabled={actionId !== null} onClick={() => void moderateUser(user, 'suspend')} className="rounded-lg bg-warning/15 px-3 py-1.5 text-xs font-semibold text-warning">{t('suspend')}</button>}{(disabledAt || !user.isActive) ? <button type="button" disabled={actionId !== null} onClick={() => void moderateUser(user, 'enable')} className="rounded-lg bg-secondary/15 px-3 py-1.5 text-xs font-semibold text-secondary">{t('enable')}</button> : <button type="button" disabled={actionId !== null} onClick={() => void moderateUser(user, 'disable')} className="rounded-lg bg-danger/15 px-3 py-1.5 text-xs font-semibold text-danger">{t('disable')}</button>}</>}
             </div>
           </article>})}</div>{userOffset < userTotal && <div className="border-t border-border p-4"><button type="button" onClick={() => void searchUsers(true)} disabled={isLoadingUsers} className="w-full rounded-lg border border-border bg-surface-2 py-2 text-sm font-semibold disabled:opacity-60">{isLoadingUsers ? t('loadingAccounts') : t('loadMore')}</button></div>}</section>}
         </>}

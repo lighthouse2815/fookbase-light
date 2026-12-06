@@ -10,7 +10,7 @@ Hệ thống chỉ có một nguồn migration cho runtime:
 backend/Fookbase.Src/Code/Persistence/Migrations/
 ```
 
-`FookbaseDbContext` bắt đầu từ migration `20261203053846_InitialFookbaseBaseline`.
+`FookbaseDbContext` bắt đầu từ migration `20261206053221_InitialFookbaseBaseline`.
 Migration tạo schema theo model hiện tại, cài extension `citext` và `pg_trgm`, tạo
 bảy index tìm kiếm và các trigger thống kê, rồi khởi tạo role `User` và `Admin`.
 
@@ -26,7 +26,11 @@ tạo một database mới và đặt `POSTGRES_DB` trong `.env` trỏ đến da
 Baseline yêu cầu database trống. Với database còn dữ liệu từ bộ migration cũ,
 cần kế hoạch chuyển dữ liệu riêng trước khi triển khai phiên bản này.
 
-### Chuyển database production đang ở `AddSystemAnnouncements`
+### Quy trình lưu trữ cho baseline trước đây
+
+Phần dưới áp dụng cho phiên bản có baseline `20261203053846_InitialFookbaseBaseline`.
+Tiện ích nâng cấp cũ chỉ ghi lịch sử cho baseline đó. Để triển khai baseline hiện tại
+trên môi trường có dữ liệu cũ, cần quy trình chuyển dữ liệu riêng.
 
 Lấy tên database nguồn từ cấu hình của **API đang chạy**. Giá trị `POSTGRES_DB`
 bên trong container PostgreSQL có thể là tên dùng khi khởi tạo volume. Sao lưu

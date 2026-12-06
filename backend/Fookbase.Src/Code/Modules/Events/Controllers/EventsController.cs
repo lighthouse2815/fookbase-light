@@ -1,4 +1,3 @@
-using System.ComponentModel.DataAnnotations;
 using Fookbase.Api.Modules.Events.DTOs.Requests;
 using Fookbase.Api.Modules.Events.Services;
 using Fookbase.Api.Modules.Identity.Common;
@@ -96,16 +95,12 @@ public sealed class EventsController(EventsService eventsService) : ControllerBa
 
     [HttpGet("mine")]
     public async Task<IResult> GetMineAsync(
-        CancellationToken cancellationToken,
-        [Range(0, 10_000, ErrorMessage = "Vị trí bắt đầu phải từ {1} đến {2}.")]
-        int offset = 0,
-        [Range(1, 100, ErrorMessage = "Số kết quả phải từ {1} đến {2}.")]
-        int limit = 20)
+        [FromQuery] EventListRequest request,
+        CancellationToken cancellationToken)
     {
         var eventsResponse = await eventsService.GetMineAsync(
             User.GetUserId(),
-            offset,
-            limit,
+            request,
             cancellationToken);
 
         return Results.Ok(eventsResponse);
@@ -113,16 +108,38 @@ public sealed class EventsController(EventsService eventsService) : ControllerBa
 
     [HttpGet("upcoming")]
     public async Task<IResult> GetUpcomingAsync(
-        CancellationToken cancellationToken,
-        [Range(0, 10_000, ErrorMessage = "Vị trí bắt đầu phải từ {1} đến {2}.")]
-        int offset = 0,
-        [Range(1, 100, ErrorMessage = "Số kết quả phải từ {1} đến {2}.")]
-        int limit = 20)
+        [FromQuery] EventListRequest request,
+        CancellationToken cancellationToken)
     {
         var eventsResponse = await eventsService.UpcomingAsync(
             User.GetUserId(),
-            offset,
-            limit,
+            request,
+            cancellationToken);
+
+        return Results.Ok(eventsResponse);
+    }
+
+    [HttpGet("friends-and-following")]
+    public async Task<IResult> GetFriendsAndFollowingAsync(
+        [FromQuery] EventListRequest request,
+        CancellationToken cancellationToken)
+    {
+        var eventsResponse = await eventsService.GetFriendsAndFollowingAsync(
+            User.GetUserId(),
+            request,
+            cancellationToken);
+
+        return Results.Ok(eventsResponse);
+    }
+
+    [HttpGet("history")]
+    public async Task<IResult> GetHistoryAsync(
+        [FromQuery] EventListRequest request,
+        CancellationToken cancellationToken)
+    {
+        var eventsResponse = await eventsService.GetHistoryAsync(
+            User.GetUserId(),
+            request,
             cancellationToken);
 
         return Results.Ok(eventsResponse);
@@ -130,18 +147,14 @@ public sealed class EventsController(EventsService eventsService) : ControllerBa
 
     [HttpGet("discover")]
     public async Task<IResult> DiscoverAsync(
+        [FromQuery] EventListRequest request,
         CancellationToken cancellationToken,
-        [Range(0, 10_000, ErrorMessage = "Vị trí bắt đầu phải từ {1} đến {2}.")]
-        int offset = 0,
-        [Range(1, 100, ErrorMessage = "Số kết quả phải từ {1} đến {2}.")]
-        int limit = 20,
         string? query = null)
     {
         var eventsResponse = await eventsService.DiscoverAsync(
             User.GetUserId(),
             query,
-            offset,
-            limit,
+            request,
             cancellationToken);
 
         return Results.Ok(eventsResponse);

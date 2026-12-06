@@ -1,41 +1,40 @@
-using Fookbase.Api.Modules.Stories.Mappers;
-using Fookbase.Api.Modules.Stories.Repositories;
-using Microsoft.AspNetCore.WebUtilities;
-using Fookbase.Api.Modules.Media.Domain.Enums;
 using System.Text;
 using System.Text.Json;
 using Fookbase.Api.Modules.Friends.Services;
+using Fookbase.Api.Modules.Media.Domain.Enums;
 using Fookbase.Api.Modules.Media.Services;
 using Fookbase.Api.Modules.Messages.DTOs.Responses;
 using Fookbase.Api.Modules.Messages.Services;
-using Fookbase.Api.Modules.Profile.Repositories;
-using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Posts.Domain.Enums;
+using Fookbase.Api.Modules.Profile.Repositories;
 using Fookbase.Api.Modules.Stories.Config;
 using Fookbase.Api.Modules.Stories.DTOs.Responses;
 using Fookbase.Api.Modules.Stories.Entities;
+using Fookbase.Api.Modules.Stories.Mappers;
+using Fookbase.Api.Modules.Stories.Repositories;
 using Fookbase.Api.Shared.ErrorHandling;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Stories.Services;
 
 public sealed class StoriesService(
-    StoriesRepository repository,
-    UserProfileRepository userProfiles,
-    StoryViewsRepository storyViewRepository,
-    StoryReactionsRepository storyReactionRepository,
-    FookbaseUnitOfWork unitOfWork,
+    StoriesRepository storiesRepository,
+    UserProfileRepository userProfileRepository,
+    StoryViewsRepository storyViewsRepository,
+    StoryReactionsRepository storyReactionsRepository,
+    FookbaseUnitOfWork fookbaseUnitOfWork,
     UserBlockService userBlockService,
     MediaService mediaService,
-    MediaReadService mediaRead,
+    MediaReadService mediaReadService,
     MessagesService messagesService,
-    StoriesOptions options,
+    StoriesOptions storiesOptions,
     TimeProvider timeProvider)
 {
     public const int DefaultPageSize = 30;
     public const int MaximumPageSize = 100;
 
-    public async Task<ApplicationResult<StoryResponse>> CreateAsync(
+    public async Task<StoryResponse> CreateAsync(
         Guid actorUserId,
         Guid mediaId,
         string? caption,
@@ -44,34 +43,26 @@ public sealed class StoriesService(
     {
         if (caption?.Trim().Length > 2_200)
         {
-            return Validation<StoryResponse>("invalid_story_caption",
-                "Story caption cannot exceed 2200 characters.");
+            throw new BusinessException(ErrorCode.INVALID_STORY_CAPTION);
         }
 
         if (!TryParsePrivacy(privacy, out var parsedPrivacy))
         {
-            return Validation<StoryResponse>("invalid_story_privacy",
-                "Story privacy must be one of: public, friends, onlyMe.");
+            throw new BusinessException(ErrorCode.INVALID_STORY_PRIVACY);
         }
 
-        var mediaValidation = await mediaService.ValidateStoryMediaAsync(
-            actorUserId, mediaId, cancellationToken);
-        if (!mediaValidation.Succeeded)
-        {
-            return ApplicationResult<StoryResponse>.Failure(mediaValidation.Error!);
-        }
+        await mediaService.ValidateStoryMediaAsync(actorUserId, mediaId, cancellationToken);
 
         var now = timeProvider.GetUtcNow();
         var story = new Story(
             Guid.NewGuid(), actorUserId, mediaId, caption, parsedPrivacy, now,
-            now.AddHours(options.LifetimeHours));
-        await repository.InsertAsync(story, cancellationToken: cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ApplicationResult<StoryResponse>.Success(
-            (await LoadResponsesAsync([story], actorUserId, cancellationToken))[0]);
+            now.AddHours(storiesOptions.LifetimeHours));
+        await storiesRepository.InsertAsync(story, cancellationToken: cancellationToken);
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
+        return (await LoadResponsesAsync([story], actorUserId, cancellationToken))[0];
     }
 
-    public async Task<ApplicationResult<StoryTrayResponse>> GetActiveTrayAsync(
+    public async Task<StoryTrayResponse> GetActiveTrayAsync(
         Guid viewerUserId,
         CancellationToken cancellationToken = default)
     {
@@ -84,7 +75,7 @@ public sealed class StoriesService(
             .ToArray();
         var friendUserIds = access.FriendUserIds;
         var blockedUserIds = access.BlockedUserIds;
-        var stories = await repository.LoadVisibleActiveStoriesAsync(now, authorIds, viewerUserId, blockedUserIds, friendUserIds, cancellationToken);
+        var stories = await storiesRepository.LoadVisibleActiveStoriesAsync(now, authorIds, viewerUserId, blockedUserIds, friendUserIds, cancellationToken);
 
         var responses = await LoadResponsesAsync(stories, viewerUserId, cancellationToken);
         var groups = responses
@@ -97,40 +88,38 @@ public sealed class StoriesService(
             .ThenByDescending(group => group.Author.UserId == viewerUserId)
             .ThenByDescending(group => group.Stories.Max(story => story.CreatedAtUtc))
             .ToArray();
-        return ApplicationResult<StoryTrayResponse>.Success(new StoryTrayResponse(groups));
+        return new StoryTrayResponse(groups);
     }
 
-    public async Task<ApplicationResult<StoryResponse>> GetAsync(
+    public async Task<StoryResponse> GetAsync(
         Guid viewerUserId,
         Guid storyId,
         CancellationToken cancellationToken = default)
     {
-        var story = await repository.FindStoryAsync(storyId, cancellationToken);
+        var story = await storiesRepository.FindStoryAsync(storyId, cancellationToken);
         if (story is null || !await CanAccessAsync(story, viewerUserId, false, cancellationToken))
         {
-            return NotFound<StoryResponse>();
+            throw new BusinessException(ErrorCode.STORY_NOT_FOUND);
         }
 
-        return ApplicationResult<StoryResponse>.Success(
-            (await LoadResponsesAsync([story], viewerUserId, cancellationToken))[0]);
+        return (await LoadResponsesAsync([story], viewerUserId, cancellationToken))[0];
     }
 
-    public async Task<ApplicationResult<MessageResponse>> ReplyAsync(
+    public async Task<MessageResponse> ReplyAsync(
         Guid actorUserId,
         Guid storyId,
         string? content,
         CancellationToken cancellationToken = default)
     {
-        var story = await repository.FindStoryAsync(storyId, cancellationToken);
+        var story = await storiesRepository.FindStoryAsync(storyId, cancellationToken);
         if (story is null || !await CanAccessAsync(story, actorUserId, false, cancellationToken))
         {
-            return NotFound<MessageResponse>();
+            throw new BusinessException(ErrorCode.STORY_NOT_FOUND);
         }
 
         if (story.AuthorUserId == actorUserId)
         {
-            return Forbidden<MessageResponse>("cannot_reply_to_own_story",
-                "You cannot reply to your own story.");
+            throw new BusinessException(ErrorCode.CANNOT_REPLY_TO_OWN_STORY);
         }
 
         return await messagesService.SendStoryReplyAsync(
@@ -141,46 +130,41 @@ public sealed class StoriesService(
             cancellationToken);
     }
 
-    public async Task<ApplicationResult> DeleteAsync(
+    public async Task DeleteAsync(
         Guid actorUserId,
         Guid storyId,
         CancellationToken cancellationToken = default)
     {
-        var story = await repository.FindStoryForUpdateAsync(storyId, cancellationToken);
+        var story = await storiesRepository.FindStoryForUpdateAsync(storyId, cancellationToken);
         if (story is null || story.DeletedAtUtc is not null)
         {
-            return NotFound();
+            throw new BusinessException(ErrorCode.STORY_NOT_FOUND);
         }
 
         if (story.AuthorUserId != actorUserId)
         {
-            return Forbidden("story_delete_forbidden", "Only the story author can delete it.");
+            throw new BusinessException(ErrorCode.STORY_DELETE_FORBIDDEN);
         }
 
         story.Delete(timeProvider.GetUtcNow());
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ApplicationResult.Success();
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task<ApplicationResult<StoryArchivePageResponse>> GetArchiveAsync(
+    public async Task<StoryArchivePageResponse> GetArchiveAsync(
         Guid actorUserId,
         string? cursorValue,
         int limit,
         CancellationToken cancellationToken = default)
     {
-        if (!TryValidateLimit(limit, out var error))
-        {
-            return ApplicationResult<StoryArchivePageResponse>.Failure(error!);
-        }
+        ValidateLimit(limit);
 
         if (!TryDecodeCursor(cursorValue, out ArchiveCursor? cursor))
         {
-            return Validation<StoryArchivePageResponse>("invalid_story_archive_cursor",
-                "The story archive cursor is invalid.");
+            throw new BusinessException(ErrorCode.INVALID_STORY_ARCHIVE_CURSOR);
         }
 
         var now = timeProvider.GetUtcNow();
-        var query = repository.QueryArchivedStories(actorUserId, now);
+        var query = storiesRepository.QueryArchivedStories(actorUserId, now);
         if (cursor is not null)
         {
             query = query.Where(story =>
@@ -194,34 +178,34 @@ public sealed class StoriesService(
             .Take(limit + 1)
             .ToListAsync(cancellationToken);
         var page = candidates.Take(limit).ToArray();
-        return ApplicationResult<StoryArchivePageResponse>.Success(new StoryArchivePageResponse(
+        return new StoryArchivePageResponse(
             await LoadResponsesAsync(page, actorUserId, cancellationToken),
             candidates.Count > limit && page.Length > 0
                 ? EncodeCursor(new ArchiveCursor(page[^1].CreatedAtUtc, page[^1].Id))
-                : null));
+                : null);
     }
 
-    public async Task<ApplicationResult<StoryMediaAccessResponse>> GetMediaAccessAsync(
+    public async Task<StoryMediaAccessResponse> GetMediaAccessAsync(
         Guid actorUserId,
         Guid storyId,
         bool poster,
         CancellationToken cancellationToken = default)
     {
-        var story = await repository.FindStoryAsync(storyId, cancellationToken);
+        var story = await storiesRepository.FindStoryAsync(storyId, cancellationToken);
         if (story is null || !await CanAccessAsync(story, actorUserId, true, cancellationToken))
         {
-            return NotFound<StoryMediaAccessResponse>();
+            throw new BusinessException(ErrorCode.STORY_NOT_FOUND);
         }
 
         var access = poster
-            ? await mediaRead.CreatePosterReadUrlAsync(story.MediaId, cancellationToken)
-            : await mediaRead.CreateReadUrlAsync(story.MediaId, cancellationToken);
-        if (!access.Succeeded)
+            ? await mediaReadService.FindPosterReadUrlAsync(story.MediaId, cancellationToken)
+            : await mediaReadService.FindReadUrlAsync(story.MediaId, cancellationToken);
+        if (access is null)
         {
-            return NotFound<StoryMediaAccessResponse>();
+            throw new BusinessException(ErrorCode.STORY_NOT_FOUND);
         }
 
-        return ApplicationResult<StoryMediaAccessResponse>.Success(StoriesMapper.ToMediaAccessResponse(access.Value!));
+        return StoriesMapper.ToMediaAccessResponse(access);
     }
 
     internal async Task<IReadOnlyList<StoryResponse>> LoadResponsesAsync(
@@ -237,18 +221,18 @@ public sealed class StoriesService(
         var storyIds = stories.Select(story => story.Id).ToArray();
         var authorIds = stories.Select(story => story.AuthorUserId).Distinct().ToArray();
         var mediaIds = stories.Select(story => story.MediaId).Distinct().ToArray();
-        var media = await repository.LoadMediaAsync(mediaIds, cancellationToken);
+        var media = await storiesRepository.LoadMediaAsync(mediaIds, cancellationToken);
         var profiles = await LoadProfilesAsync(authorIds, cancellationToken);
-        var viewedStoryIds = await storyViewRepository.LoadViewedStoryIdsAsync(viewerUserId, storyIds, cancellationToken);
+        var viewedStoryIds = await storyViewsRepository.LoadViewedStoryIdsAsync(viewerUserId, storyIds, cancellationToken);
         var ownedStoryIds = stories
             .Where(story => story.AuthorUserId == viewerUserId)
             .Select(story => story.Id)
             .ToArray();
         var viewerCounts = ownedStoryIds.Length == 0
             ? new Dictionary<Guid, int>()
-            : await storyViewRepository.LoadViewerCountsAsync(ownedStoryIds, cancellationToken);
-        var reactionCounts = await storyReactionRepository.LoadReactionCountsAsync(storyIds, cancellationToken);
-        var viewerReactions = await storyReactionRepository.LoadViewerReactionsAsync(storyIds, viewerUserId, cancellationToken);
+            : await storyViewsRepository.LoadViewerCountsAsync(ownedStoryIds, cancellationToken);
+        var reactionCounts = await storyReactionsRepository.LoadReactionCountsAsync(storyIds, cancellationToken);
+        var viewerReactions = await storyReactionsRepository.LoadViewerReactionsAsync(storyIds, viewerUserId, cancellationToken);
 
         var responses = new List<StoryResponse>(stories.Count);
         foreach (var story in stories)
@@ -290,7 +274,7 @@ public sealed class StoriesService(
         IReadOnlyCollection<Guid> userIds,
         CancellationToken cancellationToken)
     {
-        var profiles = await userProfiles.LoadAuthorIdentitiesAsync(userIds, cancellationToken);
+        var profiles = await userProfileRepository.LoadAuthorIdentitiesAsync(userIds, cancellationToken);
         return profiles.Values
             .ToDictionary(profile => profile.UserId, profile => new ProfileRow(
                 profile.UserId, profile.DisplayName, profile.AvatarUrl));
@@ -349,13 +333,15 @@ public sealed class StoriesService(
         return Enum.IsDefined(privacy);
     }
 
-    internal static bool TryValidateLimit(int limit, out ApplicationError? error)
+    internal static void ValidateLimit(int limit)
     {
-        error = limit is < 1 or > MaximumPageSize
-            ? new ApplicationError(ErrorCode.INVALID_PAGINATION,
-                $"Limit must be between 1 and {MaximumPageSize}.", ApplicationErrorType.VALIDATION)
-            : null;
-        return error is null;
+        if (limit is < 1 or > MaximumPageSize)
+        {
+            throw new BusinessException(ErrorCode.INVALID_PAGINATION with
+            {
+                Message = $"Số mục mỗi trang phải từ 1 đến {MaximumPageSize}."
+            });
+        }
     }
 
     internal static bool TryDecodeCursor<T>(string? value, out T? cursor)
@@ -377,24 +363,6 @@ public sealed class StoriesService(
     }
 
     internal static string EncodeCursor<T>(T cursor) => WebEncoders.Base64UrlEncode(JsonSerializer.SerializeToUtf8Bytes(cursor));
-
-    internal static ApplicationResult NotFound() => ApplicationResult.Failure(new ApplicationError(
-        "story_not_found", "The story was not found.", ApplicationErrorType.NOT_FOUND));
-
-    internal static ApplicationResult<T> NotFound<T>() => ApplicationResult<T>.Failure(new ApplicationError(
-        "story_not_found", "The story was not found.", ApplicationErrorType.NOT_FOUND));
-
-    private static ApplicationResult Validation(string code, string message) => ApplicationResult.Failure(
-        new ApplicationError(code, message, ApplicationErrorType.VALIDATION));
-
-    private static ApplicationResult<T> Validation<T>(string code, string message) => ApplicationResult<T>.Failure(
-        new ApplicationError(code, message, ApplicationErrorType.VALIDATION));
-
-    private static ApplicationResult Forbidden(string code, string message) => ApplicationResult.Failure(
-        new ApplicationError(code, message, ApplicationErrorType.FORBIDDEN));
-
-    private static ApplicationResult<T> Forbidden<T>(string code, string message) => ApplicationResult<T>.Failure(
-        new ApplicationError(code, message, ApplicationErrorType.FORBIDDEN));
 
     private sealed record StoryAccessContext(
         Guid ViewerUserId,

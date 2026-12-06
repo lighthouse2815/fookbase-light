@@ -5,6 +5,7 @@ using Fookbase.Api.Modules.Pages.Services;
 using Fookbase.Api.Modules.Posts.Domain.Enums;
 using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Posts.Repositories;
+using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Posts.Services;
@@ -60,7 +61,7 @@ public sealed class PostAccessService(
         return new PostViewerContext(userId, relationships.FriendUserIds, relationships.BlockedUserIds);
     }
 
-    internal async Task<PostsServiceError> GetInteractionAccessErrorAsync(
+    internal async Task EnsureInteractionAccessAsync(
         PostViewerContext actor,
         Post post,
         CancellationToken cancellationToken)
@@ -69,50 +70,55 @@ public sealed class PostAccessService(
         {
             if (actor.BlockedUserIds.Contains(post.AuthorUserId))
             {
-                return PostsServiceError.RELATIONSHIP_BLOCKED;
+                throw new BusinessException(ErrorCode.RELATIONSHIP_BLOCKED);
             }
 
-            return await groupPostAccessService.CanParticipateAsync(post, actor, cancellationToken)
-                ? PostsServiceError.NONE
-                : PostsServiceError.FORBIDDEN;
+            if (!await groupPostAccessService.CanParticipateAsync(post, actor, cancellationToken))
+            {
+                throw new BusinessException(ErrorCode.FORBIDDEN);
+            }
+
+            return;
         }
 
         if (post.ContainerType == PostContainerType.PAGE)
         {
-            return await pagePostAccessService.CanParticipateAsync(post, actor, cancellationToken)
-                ? PostsServiceError.NONE
-                : PostsServiceError.FORBIDDEN;
+            if (!await pagePostAccessService.CanParticipateAsync(post, actor, cancellationToken))
+            {
+                throw new BusinessException(ErrorCode.FORBIDDEN);
+            }
+
+            return;
         }
 
         if (post.ContainerType == PostContainerType.EVENT)
         {
             var item = await repository.FindEventAsync(post.ContainerId, cancellationToken);
-            return item is not null && await eventPostAccessService.CanPostAsync(item, actor.UserId, cancellationToken)
-                ? PostsServiceError.NONE : PostsServiceError.FORBIDDEN;
+            if (item is null || !await eventPostAccessService.CanPostAsync(item, actor.UserId, cancellationToken))
+            {
+                throw new BusinessException(ErrorCode.FORBIDDEN);
+            }
+
+            return;
         }
 
         if (actor.UserId == post.AuthorUserId)
         {
-            return PostsServiceError.NONE;
+            return;
         }
 
         if (actor.BlockedUserIds.Contains(post.AuthorUserId))
         {
-            return PostsServiceError.RELATIONSHIP_BLOCKED;
+            throw new BusinessException(ErrorCode.RELATIONSHIP_BLOCKED);
         }
 
-        if (post.Privacy == PostPrivacy.PUBLIC)
+        if (post.Privacy == PostPrivacy.PUBLIC ||
+            (post.Privacy == PostPrivacy.FRIENDS && actor.FriendUserIds.Contains(post.AuthorUserId)))
         {
-            return PostsServiceError.NONE;
+            return;
         }
 
-        if (post.Privacy == PostPrivacy.FRIENDS &&
-            actor.FriendUserIds.Contains(post.AuthorUserId))
-        {
-            return PostsServiceError.NONE;
-        }
-
-        return PostsServiceError.FORBIDDEN;
+        throw new BusinessException(ErrorCode.FORBIDDEN);
     }
 }
 

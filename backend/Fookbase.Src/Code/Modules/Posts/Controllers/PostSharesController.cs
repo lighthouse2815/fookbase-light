@@ -1,7 +1,6 @@
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Posts.DTOs.Requests;
 using Fookbase.Api.Modules.Posts.Services;
-using Fookbase.Api.Shared.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -27,8 +26,6 @@ public sealed class PostSharesController(PostSharesService postSharesService) : 
             request.DestinationId,
             request.Caption,
             cancellationToken);
-        return result.Succeeded
-            ? Results.Created($"/api/posts/{postId}/shares/{result.Value!.Id}", result.Value)
-            : result.Error!.ToHttpResult();
+        return Results.Created($"/api/posts/{postId}/shares/{result.Id}", result);
     }
 }

@@ -39,8 +39,11 @@ export default function GroupDetailPage() {
   const [error, setError] = useState<string | null>(null)
   const [isJoining, setIsJoining] = useState(false)
   const [requested, setRequested] = useState(false)
-  const [newRuleTitle, setNewRuleTitle] = useState('')
-  const [newRuleDescription, setNewRuleDescription] = useState('')
+  const [ruleTitle, setRuleTitle] = useState('')
+  const [ruleDescription, setRuleDescription] = useState('')
+  const [editingRuleId, setEditingRuleId] = useState<string | null>(null)
+  const [savingRule, setSavingRule] = useState(false)
+  const [ruleError, setRuleError] = useState<string | null>(null)
   const [invitee, setInvitee] = useState<UserProfileSummary | null>(null)
   const [isSavingDetails, setIsSavingDetails] = useState(false)
   const [isGroupPendingDeletion, setIsGroupPendingDeletion] = useState(false)
@@ -164,16 +167,35 @@ export default function GroupDetailPage() {
     }
   }
 
-  const createRule = async (event: React.FormEvent<HTMLFormElement>) => {
+  const beginRuleEdit = (rule?: GroupRule) => {
+    setEditingRuleId(rule?.id ?? null)
+    setRuleTitle(rule?.title ?? '')
+    setRuleDescription(rule?.description ?? '')
+    setRuleError(null)
+  }
+
+  const saveRule = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!newRuleTitle.trim()) return
+    if (!ruleTitle.trim() || savingRule || !canManageRules) return
+    setSavingRule(true)
+    setRuleError(null)
     try {
-      const rule = await groupsApi.createRule(groupId, newRuleTitle, newRuleDescription, rules.length)
-      setRules((current) => [...current, rule].sort((first, second) => first.sortOrder - second.sortOrder))
-      setNewRuleTitle('')
-      setNewRuleDescription('')
+      const editingRule = rules.find((rule) => rule.id === editingRuleId)
+      if (editingRuleId && !editingRule) {
+        setRuleError('Quy tắc này không còn trong nhóm.')
+        return
+      }
+      const rule = editingRule
+        ? await groupsApi.updateRule(groupId, editingRule.id, ruleTitle.trim(), ruleDescription.trim(), editingRule.sortOrder)
+        : await groupsApi.createRule(groupId, ruleTitle.trim(), ruleDescription.trim(), rules.length)
+      setRules((current) => editingRule
+        ? current.map((item) => item.id === rule.id ? rule : item)
+        : [...current, rule].sort((first, second) => first.sortOrder - second.sortOrder))
+      beginRuleEdit()
     } catch (requestError) {
-      setError(requestError instanceof ApiError ? requestError.message : 'Không thể tạo quy tắc.')
+      setRuleError(requestError instanceof ApiError ? requestError.message : 'Không thể lưu quy tắc.')
+    } finally {
+      setSavingRule(false)
     }
   }
 
@@ -181,6 +203,7 @@ export default function GroupDetailPage() {
     try {
       await groupsApi.deleteRule(groupId, ruleId)
       setRules((current) => current.filter((rule) => rule.id !== ruleId))
+      if (editingRuleId === ruleId) beginRuleEdit()
     } catch (requestError) {
       setError(requestError instanceof ApiError ? requestError.message : 'Không thể xóa quy tắc.')
     }
@@ -370,7 +393,30 @@ export default function GroupDetailPage() {
             <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-text-muted">{group.description || 'Nhóm chưa có phần giới thiệu.'}</p>
             <p className="mt-3 text-xs font-medium text-text-light">{group.privacy === 'public' ? 'Mọi người có thể xem nhóm này.' : 'Chỉ thành viên được duyệt mới có thể xem nội dung.'}</p>
           </section>
-          <section className="rounded-xl border border-border bg-surface p-4"><h2 className="font-heading font-bold text-text">Quy tắc</h2>{rules.length === 0 ? <p className="mt-2 text-sm text-text-muted">Chưa có quy tắc nào.</p> : <ol className="mt-3 flex list-decimal flex-col gap-3 pl-5 text-sm text-text">{rules.map((rule) => <li key={rule.id}><p className="font-semibold">{rule.title}</p>{rule.description && <p className="text-text-muted">{rule.description}</p>}{canManageRules && <button type="button" onClick={() => void removeRule(rule.id)} className="mt-1 border-0 bg-transparent text-xs text-[#ff8a9b] cursor-pointer">Xóa</button>}</li>)}</ol>}{canManageRules && <form onSubmit={createRule} className="mt-4 flex flex-col gap-2"><input value={newRuleTitle} onChange={(event) => setNewRuleTitle(event.target.value)} placeholder="Tên quy tắc mới" className="rounded-md border border-border bg-surface-2 px-2 py-1.5 text-sm text-text" /><input value={newRuleDescription} onChange={(event) => setNewRuleDescription(event.target.value)} placeholder="Mô tả" className="rounded-md border border-border bg-surface-2 px-2 py-1.5 text-sm text-text" /><button className="rounded-md border-0 bg-surface-2 px-3 py-1.5 text-sm font-semibold text-primary cursor-pointer">Thêm quy tắc</button></form>}</section>
+          <section className="rounded-xl border border-border bg-surface p-4">
+            <h2 className="font-heading font-bold text-text">Quy tắc</h2>
+            {rules.length === 0 ? <p className="mt-2 text-sm text-text-muted">Chưa có quy tắc nào.</p> : (
+              <ol className="mt-3 flex list-decimal flex-col gap-3 pl-5 text-sm text-text">
+                {rules.map((rule) => <li key={rule.id}>
+                  <p className="font-semibold">{rule.title}</p>
+                  {rule.description && <p className="whitespace-pre-wrap text-text-muted">{rule.description}</p>}
+                  {canManageRules && <div className="mt-1 flex gap-3 text-xs">
+                    <button type="button" disabled={savingRule} onClick={() => beginRuleEdit(rule)} className="text-primary">Sửa</button>
+                    <button type="button" disabled={savingRule} onClick={() => void removeRule(rule.id)} className="text-danger">Xóa</button>
+                  </div>}
+                </li>)}
+              </ol>
+            )}
+            {canManageRules && <form onSubmit={saveRule} aria-busy={savingRule} className="mt-4 flex flex-col gap-2">
+              <input aria-label="Tên quy tắc" required maxLength={200} disabled={savingRule} value={ruleTitle} onChange={(event) => setRuleTitle(event.target.value)} placeholder={editingRuleId ? 'Tên quy tắc' : 'Tên quy tắc mới'} className="rounded-md border border-border bg-surface-2 px-2 py-1.5 text-sm text-text" />
+              <textarea aria-label="Mô tả quy tắc" maxLength={2_000} disabled={savingRule} value={ruleDescription} onChange={(event) => setRuleDescription(event.target.value)} placeholder="Mô tả" className="rounded-md border border-border bg-surface-2 px-2 py-1.5 text-sm text-text" />
+              {ruleError && <p role="alert" className="text-sm text-danger">{ruleError}</p>}
+              <div className="flex flex-wrap gap-2">
+                {editingRuleId && <button type="button" disabled={savingRule} onClick={() => beginRuleEdit()} className="px-3 py-1.5 text-sm text-text-muted">Hủy sửa</button>}
+                <button type="submit" disabled={savingRule || !ruleTitle.trim()} className="rounded-md bg-surface-2 px-3 py-1.5 text-sm font-semibold text-primary disabled:opacity-60">{savingRule ? 'Đang lưu…' : editingRuleId ? 'Lưu thay đổi' : 'Thêm quy tắc'}</button>
+              </div>
+            </form>}
+          </section>
           <div id="group-members" className="scroll-mt-5">
           <section className="rounded-xl border border-border bg-surface p-4"><h2 className="font-heading font-bold text-text">Thành viên</h2><div className="mt-3 flex flex-col gap-2">{members.map((member) => <div key={member.userId} className="flex items-center justify-between gap-2 text-sm"><div className="flex min-w-0 items-center gap-2"><span className="grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-full bg-primary text-[10px] font-bold text-white">{member.avatarUrl ? <img src={resolveProfileImageUrl(member.avatarUrl)} alt="" loading="lazy" className="h-full w-full object-cover" /> : (member.displayName ?? 'TV').slice(0, 2).toUpperCase()}</span><span className="truncate text-text">{member.userId === session!.user.id ? 'Bạn' : member.displayName ?? 'Thành viên'}</span></div><span className="text-xs text-text-muted">{roleLabels[member.role]}</span>{isOwner && member.userId !== session!.user.id && <select value={member.role} onChange={(event) => void changeRole(member.userId, event.target.value as GroupMember['role'])} className="max-w-22 rounded border border-border bg-surface-2 text-xs text-text"><option value="member">Thành viên</option><option value="moderator">Kiểm duyệt viên</option><option value="admin">Quản trị viên</option><option value="owner">Chủ nhóm</option></select>}{canManage && member.userId !== session!.user.id && member.role !== 'owner' && <button type="button" onClick={() => void removeMember(member.userId)} className="border-0 bg-transparent text-xs text-[#ff8a9b] cursor-pointer">Xóa</button>}</div>)}</div></section>
           </div>

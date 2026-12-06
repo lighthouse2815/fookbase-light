@@ -1,6 +1,4 @@
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
-using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Stories.DTOs.Requests;
 using Fookbase.Api.Modules.Stories.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -12,61 +10,42 @@ namespace Fookbase.Api.Modules.Stories.Controllers;
 [Authorize]
 [Route("api/stories")]
 public sealed class StoriesController(
-    StoriesService service,
-    StoryReactionsService reactionsService,
-    StoryViewsService viewsService) : ControllerBase
+    StoriesService storiesService,
+    StoryReactionsService storyReactionsService,
+    StoryViewsService storyViewsService) : ControllerBase
 {
     [HttpGet]
-    public async Task<IResult> GetTrayAsync(
-        CancellationToken cancellationToken)
-    {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
-        var result = await service.GetActiveTrayAsync(actorUserId, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
-    }
+    public async Task<IResult> GetTrayAsync(CancellationToken cancellationToken) =>
+        Results.Ok(await storiesService.GetActiveTrayAsync(User.GetUserId(), cancellationToken));
 
     [HttpPost]
     public async Task<IResult> CreateAsync(
         CreateStoryRequest request,
         CancellationToken cancellationToken)
     {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
-        var result = await service.CreateAsync(
-            actorUserId, request.MediaId, request.Caption, request.Privacy, cancellationToken);
-        return result.Succeeded
-            ? Results.Created($"/api/stories/{result.Value!.Id}", result.Value)
-            : result.Error!.ToHttpResult();
+        var story = await storiesService.CreateAsync(
+            User.GetUserId(), request.MediaId, request.Caption, request.Privacy, cancellationToken);
+        return Results.Created($"/api/stories/{story.Id}", story);
     }
 
     [HttpGet("archive")]
     public async Task<IResult> GetArchiveAsync(
         CancellationToken cancellationToken,
         string? cursor = null,
-        int limit = StoriesService.DefaultPageSize)
-    {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
-        var result = await service.GetArchiveAsync(actorUserId, cursor, limit, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
-    }
+        int limit = StoriesService.DefaultPageSize) =>
+        Results.Ok(await storiesService.GetArchiveAsync(User.GetUserId(), cursor, limit, cancellationToken));
 
     [HttpGet("{storyId:guid}")]
-    public async Task<IResult> GetAsync(
-        Guid storyId,
-        CancellationToken cancellationToken)
-    {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
-        var result = await service.GetAsync(actorUserId, storyId, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
-    }
+    public async Task<IResult> GetAsync(Guid storyId, CancellationToken cancellationToken) =>
+        Results.Ok(await storiesService.GetAsync(User.GetUserId(), storyId, cancellationToken));
 
     [HttpDelete("{storyId:guid}")]
     public async Task<IResult> DeleteAsync(
         Guid storyId,
         CancellationToken cancellationToken)
     {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
-        var result = await service.DeleteAsync(actorUserId, storyId, cancellationToken);
-        return result.Succeeded ? Results.NoContent() : result.Error!.ToHttpResult();
+        await storiesService.DeleteAsync(User.GetUserId(), storyId, cancellationToken);
+        return Results.NoContent();
     }
 
     [HttpPost("{storyId:guid}/view")]
@@ -74,9 +53,8 @@ public sealed class StoriesController(
         Guid storyId,
         CancellationToken cancellationToken)
     {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
-        var result = await viewsService.RecordViewAsync(actorUserId, storyId, cancellationToken);
-        return result.Succeeded ? Results.NoContent() : result.Error!.ToHttpResult();
+        await storyViewsService.RecordViewAsync(User.GetUserId(), storyId, cancellationToken);
+        return Results.NoContent();
     }
 
     [HttpGet("{storyId:guid}/viewers")]
@@ -84,32 +62,23 @@ public sealed class StoriesController(
         Guid storyId,
         CancellationToken cancellationToken,
         string? cursor = null,
-        int limit = StoriesService.DefaultPageSize)
-    {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
-        var result = await viewsService.GetViewersAsync(actorUserId, storyId, cursor, limit, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
-    }
+        int limit = StoriesService.DefaultPageSize) =>
+        Results.Ok(await storyViewsService.GetViewersAsync(User.GetUserId(), storyId, cursor, limit, cancellationToken));
 
     [HttpPost("{storyId:guid}/reaction")]
     public async Task<IResult> SetReactionAsync(
         Guid storyId,
         SetStoryReactionRequest request,
-        CancellationToken cancellationToken)
-    {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
-        var result = await reactionsService.SetReactionAsync(actorUserId, storyId, request.Type, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
-    }
+        CancellationToken cancellationToken) =>
+        Results.Ok(await storyReactionsService.SetReactionAsync(User.GetUserId(), storyId, request.Type, cancellationToken));
 
     [HttpDelete("{storyId:guid}/reaction")]
     public async Task<IResult> RemoveReactionAsync(
         Guid storyId,
         CancellationToken cancellationToken)
     {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
-        var result = await reactionsService.RemoveReactionAsync(actorUserId, storyId, cancellationToken);
-        return result.Succeeded ? Results.NoContent() : result.Error!.ToHttpResult();
+        await storyReactionsService.RemoveReactionAsync(User.GetUserId(), storyId, cancellationToken);
+        return Results.NoContent();
     }
 
     [HttpPost("{storyId:guid}/reply")]
@@ -118,11 +87,9 @@ public sealed class StoriesController(
         CreateStoryReplyRequest request,
         CancellationToken cancellationToken)
     {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
-        var result = await service.ReplyAsync(actorUserId, storyId, request.Content, cancellationToken);
-        return result.Succeeded ? Results.Created(
-            $"/api/messages/conversations/{result.Value!.ConversationId}/messages/{result.Value.Id}", result.Value)
-            : result.Error!.ToHttpResult();
+        var message = await storiesService.ReplyAsync(User.GetUserId(), storyId, request.Content, cancellationToken);
+        return Results.Created(
+            $"/api/messages/conversations/{message.ConversationId}/messages/{message.Id}", message);
     }
 
     [HttpGet("{storyId:guid}/media/access")]
@@ -140,13 +107,6 @@ public sealed class StoriesController(
     private async Task<IResult> GetMediaAccessAsync(
         Guid storyId,
         bool poster,
-        CancellationToken cancellationToken)
-    {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
-        var result = await service.GetMediaAccessAsync(actorUserId, storyId, poster, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
-    }
-
-    private static bool TryGetActorUserId(ClaimsPrincipal principal, out Guid userId) =>
-        Guid.TryParse(principal.FindFirstValue(JwtRegisteredClaimNames.Sub), out userId);
+        CancellationToken cancellationToken) =>
+        Results.Ok(await storiesService.GetMediaAccessAsync(User.GetUserId(), storyId, poster, cancellationToken));
 }

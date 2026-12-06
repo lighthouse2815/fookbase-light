@@ -12,37 +12,37 @@ namespace Fookbase.Api.Modules.Feed.Controllers;
 public sealed class FeedController(FeedService service) : ControllerBase
 {
     [HttpGet]
-    public Task<IActionResult> GetHomeFeedAsync(
+    public Task<IResult> GetHomeFeedAsync(
         CancellationToken cancellationToken,
         string? cursor = null,
         int limit = FeedService.DefaultPageSize) =>
         GetFeedAsync(false, cursor, limit, cancellationToken);
 
     [HttpGet("following")]
-    public Task<IActionResult> GetFollowingFeedAsync(
+    public Task<IResult> GetFollowingFeedAsync(
         CancellationToken cancellationToken,
         string? cursor = null,
         int limit = FeedService.DefaultPageSize) =>
         GetFeedAsync(true, cursor, limit, cancellationToken);
 
-    private async Task<IActionResult> GetFeedAsync(
+    private async Task<IResult> GetFeedAsync(
         bool following, string? cursor, int limit,
         CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(User.FindFirstValue(JwtRegisteredClaimNames.Sub), out var viewerUserId))
         {
-            return Unauthorized();
+            return Results.Unauthorized();
         }
 
         try
         {
-            return Ok(following
+            return Results.Ok(following
                 ? await service.GetFollowingFeedAsync(viewerUserId, cursor, limit, cancellationToken)
                 : await service.GetHomeFeedAsync(viewerUserId, cursor, limit, cancellationToken));
         }
         catch (FormatException)
         {
-            return BadRequest(new
+            return Results.BadRequest(new
             {
                 code = "invalid_feed_cursor",
                 message = "The feed cursor or limit is invalid."

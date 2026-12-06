@@ -13,5 +13,5 @@ export interface MemoryToday {
 }
 
 export const memoriesApi = {
-  getToday: () => apiRequest<MemoryToday>('/api/memories/today'),
+  getToday: (init?: RequestInit) => apiRequest<MemoryToday>('/api/memories/today', init),
 }

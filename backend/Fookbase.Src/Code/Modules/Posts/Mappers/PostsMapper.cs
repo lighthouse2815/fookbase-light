@@ -21,10 +21,6 @@ internal static partial class PostsMapper
             displayAuthor, post.ContainerType.ToString().ToLowerInvariant(), mentions,
             post.PostType == PostType.REEL ? "reel" : "standardPost", shareCount, post.IsPinned, viewerHasSaved);
 
-    internal static PostResponse ToEmptyPostResponse(Post post, IReadOnlyList<Guid> mediaIds) =>
-        MapPost(post, post.ContainerType == PostContainerType.PAGE ? null : post.AuthorUserId, mediaIds, 0,
-            new Dictionary<string, int>(), null, null, null, null, "standardPost", 0, false, false);
-
     private static partial PostResponse MapPost(
         Post post, Guid? authorUserId, IReadOnlyList<Guid> mediaIds, int commentCount,
         IReadOnlyDictionary<string, int> reactionCounts, string? viewerReaction, PostDisplayIdentityResponse? displayAuthor,

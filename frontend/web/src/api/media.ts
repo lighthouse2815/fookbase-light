@@ -39,6 +39,7 @@ export const mediaApi = {
       headers: completionToken ? { 'X-Media-Upload-Token': completionToken } : undefined,
     }),
   getMetadata: (mediaId: string) => apiRequest<Media>(`/api/media/${mediaId}`),
+  delete: (mediaId: string) => apiRequest<void>(`/api/media/${mediaId}`, { method: 'DELETE' }),
   uploadFile: async (file: File, onProgress?: (progress: number) => void) => {
     const completed = await mediaApi.uploadFileWithMetadata(file, onProgress)
     return completed.id

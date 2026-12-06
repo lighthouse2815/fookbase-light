@@ -1,7 +1,9 @@
 using Fookbase.Api.Modules.Events.Domain.Enums;
+using Fookbase.Api.Modules.Events.DTOs.Requests;
 using Fookbase.Api.Modules.Events.DTOs.Responses;
 using Fookbase.Api.Modules.Events.Entities;
 using Fookbase.Api.Modules.Events.Projections;
+using Fookbase.Api.Modules.Friends.Repositories;
 using Fookbase.Api.Modules.Groups.Domain.Enums;
 using Fookbase.Api.Modules.Media.Repositories;
 using Fookbase.Api.Modules.Pages.Domain.Enums;
@@ -12,7 +14,9 @@ using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Events.Repositories;
 
-public sealed class EventsRepository(FookbaseDbContextProvider fookbaseDbContextProvider)
+public sealed class EventsRepository(
+    FookbaseDbContextProvider fookbaseDbContextProvider,
+    FriendshipRepository friendshipRepository)
     : EfCoreRepository<FookbaseDbContext, Event>(fookbaseDbContextProvider)
 {
     private readonly FookbaseDbContext dbContext = fookbaseDbContextProvider.Context;
@@ -25,19 +29,42 @@ public sealed class EventsRepository(FookbaseDbContextProvider fookbaseDbContext
 
     internal async Task<EventPageResponse<Event>> LoadPageAsync(
         IQueryable<Event> eventsQuery,
-        int offset,
-        int limit,
+        Guid actorUserId,
+        EventListRequest request,
+        bool orderByLatestEnd,
         CancellationToken cancellationToken)
     {
+        if (request.StartsFromUtc?.ToUniversalTime() is { } startsFromUtc)
+            eventsQuery = eventsQuery.Where(eventRecord => eventRecord.StartsAtUtc >= startsFromUtc);
+
+        if (request.StartsBeforeUtc?.ToUniversalTime() is { } startsBeforeUtc)
+            eventsQuery = eventsQuery.Where(eventRecord => eventRecord.StartsAtUtc < startsBeforeUtc);
+
+        if (request.LocationType is { } locationType)
+            eventsQuery = eventsQuery.Where(eventRecord => eventRecord.LocationType == locationType);
+
+        if (request.Rsvp is { } rsvp)
+            eventsQuery = eventsQuery.Where(eventRecord => eventRecord.Participants.Any(participant =>
+                participant.UserId == actorUserId && participant.Status == rsvp));
+
         var totalCount = await eventsQuery.CountAsync(cancellationToken);
-        var events = await eventsQuery.AsNoTracking()
-            .OrderBy(eventRecord => eventRecord.StartsAtUtc)
+        eventsQuery = eventsQuery.AsNoTracking();
+        var orderedEvents = (request.Sort, orderByLatestEnd) switch
+        {
+            (EventListSort.POPULAR, _) => eventsQuery
+                .OrderByDescending(eventRecord => eventRecord.Participants.Count(participant =>
+                    participant.Status == EventParticipantStatus.GOING || participant.Status == EventParticipantStatus.INTERESTED))
+                .ThenBy(eventRecord => eventRecord.StartsAtUtc),
+            (_, true) => eventsQuery.OrderByDescending(eventRecord => eventRecord.EndsAtUtc ?? eventRecord.StartsAtUtc),
+            _ => eventsQuery.OrderBy(eventRecord => eventRecord.StartsAtUtc)
+        };
+        var events = await orderedEvents
             .ThenBy(eventRecord => eventRecord.Id)
-            .Skip(offset)
-            .Take(limit)
+            .Skip(request.Offset)
+            .Take(request.Limit)
             .ToListAsync(cancellationToken);
 
-        return new EventPageResponse<Event>(events, offset, limit, totalCount);
+        return new EventPageResponse<Event>(events, request.Offset, request.Limit, totalCount);
     }
 
     internal async Task<Dictionary<Guid, EventInvitationSummary>> LoadInvitationSummariesAsync(
@@ -219,6 +246,42 @@ public sealed class EventsRepository(FookbaseDbContextProvider fookbaseDbContext
             (dbContext.EventParticipants.Any(participantRecord => participantRecord.EventId == eventRecord.Id && participantRecord.UserId == actorUserId) ||
             eventRecord.CreatedByUserId == actorUserId));
 
+    internal async Task<IQueryable<Event>> QueryFriendsAndFollowingEventsAsync(
+        Guid actorUserId,
+        DateTimeOffset currentTimeUtc)
+    {
+        var friendUserIds = friendshipRepository.QueryFriendIds(actorUserId);
+
+        var eventsQuery = (await GetQueryableAsync())
+            .Where(eventRecord => eventRecord.DeletedAtUtc == null &&
+                eventRecord.Status == EventStatus.PUBLISHED &&
+                eventRecord.HostType == EventHostType.USER &&
+                eventRecord.StartsAtUtc >= currentTimeUtc)
+            .Where(eventRecord => friendUserIds.Contains(eventRecord.HostId) ||
+                dbContext.UserFollows.Any(follow =>
+                    follow.FollowerUserId == actorUserId && follow.FollowingUserId == eventRecord.HostId))
+            .Where(eventRecord => eventRecord.Privacy == EventPrivacy.PUBLIC ||
+                eventRecord.Participants.Any(participant => participant.UserId == actorUserId) ||
+                eventRecord.Invitations.Any(invitation =>
+                    invitation.InviteeUserId == actorUserId && invitation.Status == EventInvitationStatus.PENDING));
+
+        return ExcludeBlockedUserHosts(eventsQuery, actorUserId);
+    }
+
+    internal async Task<IQueryable<Event>> QueryHistoryAsync(
+        Guid actorUserId,
+        DateTimeOffset currentTimeUtc)
+    {
+        var eventsQuery = (await GetQueryableAsync())
+            .Where(eventRecord => eventRecord.DeletedAtUtc == null &&
+                eventRecord.Status == EventStatus.PUBLISHED &&
+                (eventRecord.EndsAtUtc ?? eventRecord.StartsAtUtc) <= currentTimeUtc &&
+                eventRecord.Participants.Any(participant =>
+                    participant.UserId == actorUserId && participant.Status == EventParticipantStatus.GOING));
+
+        return ExcludeBlockedUserHosts(eventsQuery, actorUserId);
+    }
+
     internal async Task<IQueryable<Event>> QueryDiscoverEventsAsync(
         string? searchText,
         DateTimeOffset currentTimeUtc)
@@ -240,4 +303,10 @@ public sealed class EventsRepository(FookbaseDbContextProvider fookbaseDbContext
 
         return eventsQuery;
     }
+
+    private IQueryable<Event> ExcludeBlockedUserHosts(IQueryable<Event> eventsQuery, Guid actorUserId) =>
+        eventsQuery.Where(eventRecord => eventRecord.HostType != EventHostType.USER ||
+            !dbContext.BlockedUsers.Any(block =>
+                (block.BlockerUserId == actorUserId && block.BlockedUserId == eventRecord.HostId) ||
+                (block.BlockerUserId == eventRecord.HostId && block.BlockedUserId == actorUserId)));
 }

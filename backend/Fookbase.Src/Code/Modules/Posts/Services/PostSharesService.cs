@@ -7,7 +7,7 @@ using Fookbase.Api.Modules.Posts.Domain.Enums;
 using Fookbase.Api.Modules.Posts.DTOs.Responses;
 using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Posts.Repositories;
-using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Shared.ErrorHandling;
 using Volo.Abp.Domain.Repositories;
 
 namespace Fookbase.Api.Modules.Posts.Services;
@@ -23,7 +23,7 @@ public sealed class PostSharesService(
     FookbaseUnitOfWork unitOfWork,
     TimeProvider timeProvider)
 {
-    public async Task<ApplicationResult<PostShareResponse>> SharePostAsync(
+    public async Task<PostShareResponse> SharePostAsync(
         Guid actorUserId,
         Guid originalPostId,
         string? destinationTypeValue,
@@ -34,22 +34,19 @@ public sealed class PostSharesService(
         if (!Enum.TryParse<PostShareDestinationType>(destinationTypeValue, true, out var destinationType) ||
             !Enum.IsDefined(destinationType) || destinationId == Guid.Empty)
         {
-            return Validation(
-                "invalid_share_destination", "A valid profile, group, or page destination is required.");
+            throw new BusinessException(ErrorCode.INVALID_SHARE_DESTINATION);
         }
 
         if (caption?.Trim().Length > 10_000)
         {
-            return Validation(
-                "invalid_share_caption", "Share caption cannot exceed 10000 characters.");
+            throw new BusinessException(ErrorCode.INVALID_SHARE_CAPTION);
         }
 
         var viewer = await postAccess.CreateViewerContextAsync(actorUserId, cancellationToken);
         var original = await postsRepository.FindActivePostAsync(originalPostId, cancellationToken);
         if (original is null || !await postAccess.CanViewNonEventPostAsync(original, viewer, cancellationToken))
         {
-            return ApplicationResult<PostShareResponse>.Failure(new ApplicationError(
-                "post_not_found", "The post was not found.", ApplicationErrorType.NOT_FOUND));
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
 
         var destinationAllowed = destinationType switch
@@ -63,10 +60,7 @@ public sealed class PostSharesService(
         };
         if (!destinationAllowed)
         {
-            return ApplicationResult<PostShareResponse>.Failure(new ApplicationError(
-                "share_destination_forbidden",
-                "You are not allowed to share to this destination.",
-                ApplicationErrorType.FORBIDDEN));
+            throw new BusinessException(ErrorCode.SHARE_DESTINATION_FORBIDDEN);
         }
 
         var share = new PostShare(
@@ -92,9 +86,6 @@ public sealed class PostSharesService(
         }
 
         var originalResponse = (await postResponses.LoadResponsesAsync([original], actorUserId, cancellationToken))[0];
-        return ApplicationResult<PostShareResponse>.Success(PostsMapper.ToShareResponse(share, originalResponse));
+        return PostsMapper.ToShareResponse(share, originalResponse);
     }
-
-    private static ApplicationResult<PostShareResponse> Validation(string code, string message) =>
-        ApplicationResult<PostShareResponse>.Failure(new ApplicationError(code, message, ApplicationErrorType.VALIDATION));
 }

@@ -90,6 +90,7 @@ const messages = {
     editRegistrationDetails: 'Edit registration details',
     emailAddress: 'Email address',
     mobileOrEmail: 'Mobile number or email',
+    loginIdentifier: 'Username, email or mobile number',
     mobileOrEmailPlaceholder: 'you@example.com or 0912 345 678',
     firstName: 'First name',
     lastName: 'Last name',
@@ -318,6 +319,7 @@ const messages = {
     editRegistrationDetails: 'Sửa thông tin đăng ký',
     emailAddress: 'Địa chỉ email',
     mobileOrEmail: 'Số di động hoặc email',
+    loginIdentifier: 'Tên người dùng, email hoặc số điện thoại',
     mobileOrEmailPlaceholder: 'you@example.com hoặc 0912 345 678',
     firstName: 'Tên',
     lastName: 'Họ',
@@ -466,6 +468,7 @@ const messages = {
 interface StoredPreferences {
   language?: AppLanguage
   theme?: AppTheme
+  catClawEnabled?: boolean
 }
 
 function getInitialPreferences(): Required<StoredPreferences> {
@@ -475,30 +478,32 @@ function getInitialPreferences(): Required<StoredPreferences> {
       ? stored.language
       : navigator.language.toLowerCase().startsWith('vi') ? 'vi' : 'en'
     const theme = stored.theme === 'light' || stored.theme === 'dark' ? stored.theme : 'dark'
-    return { language, theme }
+    return { language, theme, catClawEnabled: stored.catClawEnabled !== false }
   } catch {
-    return { language: navigator.language.toLowerCase().startsWith('vi') ? 'vi' : 'en', theme: 'dark' }
+    return { language: navigator.language.toLowerCase().startsWith('vi') ? 'vi' : 'en', theme: 'dark', catClawEnabled: true }
   }
 }
 
 export function PreferencesProvider({ children }: { children: React.ReactNode }) {
-  const [{ language, theme }, setPreferences] = useState(getInitialPreferences)
+  const [{ language, theme, catClawEnabled }, setPreferences] = useState(getInitialPreferences)
 
   const t = useCallback((key: string) => messages[language][key as keyof typeof messages.en], [language])
 
   useEffect(() => {
     document.documentElement.lang = window.location.pathname === '/' ? 'vi' : language
     document.documentElement.dataset.theme = theme
-    localStorage.setItem(preferencesStorageKey, JSON.stringify({ language, theme }))
-  }, [language, theme])
+    localStorage.setItem(preferencesStorageKey, JSON.stringify({ language, theme, catClawEnabled }))
+  }, [language, theme, catClawEnabled])
 
   const value = useMemo<PreferencesContextValue>(() => ({
     language,
     theme,
+    catClawEnabled,
     setLanguage: (nextLanguage) => setPreferences((current) => ({ ...current, language: nextLanguage })),
     setTheme: (nextTheme) => setPreferences((current) => ({ ...current, theme: nextTheme })),
+    setCatClawEnabled: (enabled) => setPreferences((current) => ({ ...current, catClawEnabled: enabled })),
     t,
-  }), [language, theme, t])
+  }), [language, theme, catClawEnabled, t])
 
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>
 }

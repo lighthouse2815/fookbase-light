@@ -21,7 +21,9 @@ public sealed class AlbumMedia : Entity
 
     [MaxLength(1_000)]
     public string? Caption { get; private set; }
+
     public long SortOrder { get; private set; }
+    
     public DateTimeOffset AddedAtUtc { get; private set; }
 
     private AlbumMedia()

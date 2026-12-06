@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { X } from 'lucide-react'
-import { AccountAvatar } from './AccountAvatar'
+import { ImageAvatar } from './ImageAvatar'
 import { ModerationHistory } from './ModerationHistory'
 import { adminApi, type AdminUser, type AdminUserProfile, type UserModerationState } from './api/admin'
 import { ApiError } from './api/client'
@@ -72,7 +72,7 @@ export default function UserDetailDialog({ user, moderationState, currentTime, o
       </header>
       <div className="grid gap-5 p-4 sm:p-5">
         <div className="flex min-w-0 items-center gap-3">
-          <AccountAvatar user={{ username: user.username, avatarUrl: profile ? profile.avatarUrl : user.avatarUrl }} />
+          <ImageAvatar name={user.username} avatarUrl={profile ? profile.avatarUrl : user.avatarUrl} />
           <div className="min-w-0 [overflow-wrap:anywhere]">
             {profile?.displayName && <p className="text-base font-bold">{profile.displayName}</p>}
             <p className={profile?.displayName ? 'text-sm text-text-muted' : 'text-base font-bold'}>@{user.username}</p>

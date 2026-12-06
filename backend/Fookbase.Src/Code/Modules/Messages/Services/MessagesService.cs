@@ -9,110 +9,95 @@ using Fookbase.Api.Modules.Messages.Entities;
 using Fookbase.Api.Modules.Messages.Hubs;
 using Fookbase.Api.Modules.Messages.Mappers;
 using Fookbase.Api.Modules.Messages.Repositories;
-using Fookbase.Api.Modules.Notifications.Services;
+using Fookbase.Api.Modules.Mobile.Services;
 using Fookbase.Api.Modules.Posts.Domain.Enums;
-using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Messages.Services;
 
 public sealed class MessagesService(
-    MessagesRepository repository,
-    ConversationsService conversations,
-    FookbaseUnitOfWork unitOfWork,
-    TimeProvider timeProvider,
-    IHubContext<MessagesHub> hubContext,
+    MessagesRepository messagesRepository,
+    ConversationsService conversationsService,
+    FookbaseUnitOfWork fookbaseUnitOfWork,
+    IHubContext<MessagesHub> messagesHubContext,
     UserBlockService userBlockService,
     MediaService mediaService,
-    MediaReadService mediaRead,
-    PushNotificationService pushNotifications)
+    MediaReadService mediaReadService,
+    PushNotificationService pushNotificationService)
 {
     public const int MaximumLimit = 100;
     public const int MaximumContentLength = 5_000;
 
-    internal static ApplicationError MessageNotFoundError { get; } =
-        new("message_not_found", "The message was not found.", ApplicationErrorType.NOT_FOUND);
-
-    public async Task<ApplicationResult<MessageHistoryResponse>> GetMessagesAsync(Guid actorUserId, Guid conversationId, string? before, int limit, CancellationToken cancellationToken = default)
+    public async Task<MessageHistoryResponse> GetMessagesAsync(Guid actorUserId, Guid conversationId, string? before, int limit, CancellationToken cancellationToken = default)
     {
         var cursor = string.IsNullOrWhiteSpace(before) ? null : MessageCursorCodec.Decode<MessageCursor>(before);
-        var access = await conversations.GetActiveConversationAccessAsync(actorUserId, conversationId, cancellationToken);
-        if (!access.Succeeded) return ApplicationResult<MessageHistoryResponse>.Failure(access.Error!);
-        var relationshipError = await conversations.ValidateConversationRelationshipAsync(access.Value!.Conversation, actorUserId, cancellationToken);
-        if (relationshipError is not null) return ApplicationResult<MessageHistoryResponse>.Failure(relationshipError);
+        var (conversation, _) = await conversationsService.GetActiveConversationAccessAsync(actorUserId, conversationId, cancellationToken);
+        await conversationsService.EnsureConversationRelationshipAsync(conversation, actorUserId, cancellationToken);
         var blockedUserIds = (await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
-        var query = repository.QueryVisibleConversationMessages(conversationId, blockedUserIds);
+        var query = messagesRepository.QueryVisibleConversationMessages(conversationId, blockedUserIds);
         if (cursor is not null)
             query = query.Where(message => message.CreatedAtUtc < cursor.CreatedAtUtc ||
                 (message.CreatedAtUtc == cursor.CreatedAtUtc && message.Id.CompareTo(cursor.MessageId) < 0));
         var candidates = await query.OrderByDescending(message => message.CreatedAtUtc).ThenByDescending(message => message.Id).Take(limit + 1).ToListAsync(cancellationToken);
         var page = candidates.Take(limit).ToArray();
         var items = (await BuildMessageResponsesAsync(page, actorUserId, blockedUserIds, cancellationToken)).Reverse().ToArray();
-        return ApplicationResult<MessageHistoryResponse>.Success(new MessageHistoryResponse(items,
-            candidates.Count > limit && page.Length > 0 ? EncodeMessageCursor(page[^1]) : null, candidates.Count > limit));
+        return new MessageHistoryResponse(items,
+            candidates.Count > limit && page.Length > 0 ? EncodeMessageCursor(page[^1]) : null, candidates.Count > limit);
     }
 
-    public async Task<ApplicationResult<bool>> MarkConversationReadAsync(Guid actorUserId, Guid conversationId, MarkConversationReadRequest request, CancellationToken cancellationToken = default)
+    public async Task MarkConversationReadAsync(Guid actorUserId, Guid conversationId, MarkConversationReadRequest request, CancellationToken cancellationToken = default)
     {
-        var access = await conversations.GetActiveConversationAccessAsync(actorUserId, conversationId, cancellationToken);
-        if (!access.Succeeded) return ApplicationResult<bool>.Failure(access.Error!);
-        var (conversation, participant) = access.Value!;
-        var relationshipError = await conversations.ValidateConversationRelationshipAsync(conversation, actorUserId, cancellationToken);
-        if (relationshipError is not null) return ApplicationResult<bool>.Failure(relationshipError);
+        var (conversation, participant) = await conversationsService.GetActiveConversationAccessAsync(actorUserId, conversationId, cancellationToken);
+        await conversationsService.EnsureConversationRelationshipAsync(conversation, actorUserId, cancellationToken);
         var blockedUserIds = (await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
         var lastRead = request.LastReadMessageId is null
-            ? await repository.FindLatestVisibleMessageAsync(conversationId, blockedUserIds, cancellationToken)
-            : await repository.FindVisibleMessageForUpdateAsync(conversationId, request.LastReadMessageId.Value, blockedUserIds, cancellationToken);
+            ? await messagesRepository.FindLatestVisibleMessageAsync(conversationId, blockedUserIds, cancellationToken)
+            : await messagesRepository.FindVisibleMessageForUpdateAsync(conversationId, request.LastReadMessageId.Value, blockedUserIds, cancellationToken);
         if (lastRead is null)
         {
-            return ApplicationResult<bool>.Failure(new ApplicationError(
-                "message_not_found", "The message was not found in this conversation.", ApplicationErrorType.NOT_FOUND));
+            throw new BusinessException(ErrorCode.MESSAGE_NOT_FOUND with { Message = "Không tìm thấy tin nhắn trong cuộc trò chuyện này." });
         }
-        var now = timeProvider.GetUtcNow();
-        if (!participant.AdvanceReadCursor(lastRead.Id, lastRead.CreatedAtUtc, now)) return ApplicationResult<bool>.Success(true);
+        var now = DateTimeOffset.UtcNow;
+        if (!participant.AdvanceReadCursor(lastRead.Id, lastRead.CreatedAtUtc, now)) return;
         if (conversation.Type == ConversationType.DIRECT)
         {
-            await repository.MarkMessagesReadAsync(conversationId, actorUserId, lastRead, now, cancellationToken);
+            await messagesRepository.MarkMessagesReadAsync(conversationId, actorUserId, lastRead, now, cancellationToken);
         }
-        await repository.MarkMessageNotificationsReadAsync(actorUserId, conversationId, lastRead, now, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await messagesRepository.MarkMessageNotificationsReadAsync(actorUserId, conversationId, lastRead, now, cancellationToken);
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
         var response = new MessagesReadResponse(conversationId, actorUserId, lastRead.Id, now);
-        await conversations.NotifyActiveParticipantsAsync(conversation, actorUserId, "ReadCursorAdvanced", response, cancellationToken);
-        await conversations.NotifyActiveParticipantsAsync(conversation, actorUserId, "MessagesRead", response, cancellationToken);
-        return ApplicationResult<bool>.Success(true);
+        await conversationsService.NotifyActiveParticipantsAsync(conversation, actorUserId, "ReadCursorAdvanced", response, cancellationToken);
+        await conversationsService.NotifyActiveParticipantsAsync(conversation, actorUserId, "MessagesRead", response, cancellationToken);
     }
 
-    public Task<ApplicationResult<MessageResponse>> SendMessageAsync(
+    public Task<MessageResponse> SendMessageAsync(
         Guid actorUserId,
         Guid conversationId,
         SendMessageRequest request,
         CancellationToken cancellationToken = default) =>
         SendMessageCoreAsync(actorUserId, conversationId, request, null, cancellationToken);
 
-    public async Task<ApplicationResult<MessageResponse>> SendStoryReplyAsync(
+    public async Task<MessageResponse> SendStoryReplyAsync(
         Guid actorUserId,
         Guid storyAuthorUserId,
         Guid storyId,
         string? content,
         CancellationToken cancellationToken = default)
     {
-        var conversation = await conversations.GetOrCreateDirectConversationAsync(
+        var conversation = await conversationsService.GetOrCreateDirectConversationAsync(
             actorUserId, storyAuthorUserId, cancellationToken);
-        if (!conversation.Succeeded)
-        {
-            return ApplicationResult<MessageResponse>.Failure(conversation.Error!);
-        }
 
         return await SendMessageCoreAsync(
             actorUserId,
-            conversation.Value!.Id,
+            conversation.Id,
             new SendMessageRequest(content),
             storyId,
             cancellationToken);
     }
 
-    private async Task<ApplicationResult<MessageResponse>> SendMessageCoreAsync(
+    private async Task<MessageResponse> SendMessageCoreAsync(
         Guid actorUserId,
         Guid conversationId,
         SendMessageRequest request,
@@ -121,141 +106,122 @@ public sealed class MessagesService(
     {
         var attachmentIds = request.MediaIds?.ToArray() ?? [];
         var content = request.Content?.Trim();
-        var access = await conversations.GetActiveConversationAccessAsync(actorUserId, conversationId, cancellationToken);
-        if (!access.Succeeded) return ApplicationResult<MessageResponse>.Failure(access.Error!);
-        var conversation = access.Value!.Conversation;
-        var relationshipError = await conversations.ValidateConversationRelationshipAsync(conversation, actorUserId, cancellationToken);
-        if (relationshipError is not null) return ApplicationResult<MessageResponse>.Failure(relationshipError);
+        var (conversation, _) = await conversationsService.GetActiveConversationAccessAsync(actorUserId, conversationId, cancellationToken);
+        await conversationsService.EnsureConversationRelationshipAsync(conversation, actorUserId, cancellationToken);
         if (request.ReplyToMessageId is not null)
         {
-            var replyTo = await repository.FindConversationMessageAsync(conversationId, request.ReplyToMessageId.Value, cancellationToken);
+            var replyTo = await messagesRepository.FindConversationMessageAsync(conversationId, request.ReplyToMessageId.Value, cancellationToken);
             if (replyTo is null)
             {
-                return ApplicationResult<MessageResponse>.Failure(new ApplicationError(
-                    "invalid_reply", "A reply must reference a message in the same conversation.", ApplicationErrorType.VALIDATION));
+                throw new BusinessException(ErrorCode.INVALID_MESSAGE_REPLY);
             }
-            var replyVisibilityError = await conversations.ValidateMessageVisibilityAsync(actorUserId, replyTo, cancellationToken);
-            if (replyVisibilityError is not null) return ApplicationResult<MessageResponse>.Failure(replyVisibilityError);
+            await conversationsService.EnsureMessageVisibleAsync(actorUserId, replyTo, cancellationToken);
         }
         if (attachmentIds.Length > 0)
         {
-            var media = await mediaService.ValidatePostMediaAsync(actorUserId, attachmentIds, cancellationToken);
-            if (!media.Succeeded) return ApplicationResult<MessageResponse>.Failure(media.Error!);
+            await mediaService.ValidatePostMediaAsync(actorUserId, attachmentIds, cancellationToken);
         }
-        var now = timeProvider.GetUtcNow();
+        var now = DateTimeOffset.UtcNow;
         var message = new Message(Guid.NewGuid(), conversationId, actorUserId, attachmentIds.Length == 0 ? MessageType.TEXT : MessageType.MEDIA,
             string.IsNullOrWhiteSpace(content) ? null : content, request.ReplyToMessageId, now, storyId);
         conversation.RecordMessage(now);
-        await repository.InsertAsync(message, cancellationToken: cancellationToken);
-        repository.AddMessageAttachments(attachmentIds.Select((mediaId, index) => new MessageAttachment(message.Id, mediaId, index)));
-        var recipients = await conversations.GetVisibleRecipientUserIdsAsync(conversation, actorUserId, cancellationToken);
-        var recipientParticipants = await repository.LoadRecipientParticipantsAsync(conversationId, recipients, cancellationToken);
+        await messagesRepository.InsertAsync(message, cancellationToken: cancellationToken);
+        messagesRepository.AddMessageAttachments(attachmentIds.Select((mediaId, index) => new MessageAttachment(message.Id, mediaId, index)));
+        var recipients = await conversationsService.GetVisibleRecipientUserIdsAsync(conversation, actorUserId, cancellationToken);
+        var recipientParticipants = await messagesRepository.LoadRecipientParticipantsAsync(conversationId, recipients, cancellationToken);
         foreach (var recipient in recipientParticipants)
         {
             recipient.MarkDelivered(message.Id);
-            repository.AddMessageNotification(new MessageNotification(Guid.NewGuid(), recipient.UserId, conversationId, message.Id, now));
+            messagesRepository.AddMessageNotification(new MessageNotification(Guid.NewGuid(), recipient.UserId, conversationId, message.Id, now));
         }
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
         var actorBlockedUserIds = (await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
         var response = (await BuildMessageResponsesAsync([message], actorUserId, actorBlockedUserIds, cancellationToken))[0];
         foreach (var recipient in recipients)
         {
             var recipientBlockedUserIds = (await userBlockService.GetAccessSnapshotAsync(recipient, cancellationToken)).BlockedUserIds;
             var recipientResponse = (await BuildMessageResponsesAsync([message], recipient, recipientBlockedUserIds, cancellationToken))[0];
-            var sidebar = await conversations.BuildConversationResponseAsync(conversation, recipient, cancellationToken);
-            await hubContext.Clients.User(recipient.ToString()).SendAsync("MessageReceived", new IncomingMessageResponse(sidebar, recipientResponse), cancellationToken);
-            await hubContext.Clients.User(recipient.ToString()).SendAsync("MessageCreated", recipientResponse, cancellationToken);
+            var sidebar = await conversationsService.BuildConversationResponseAsync(conversation, recipient, cancellationToken);
+            await messagesHubContext.Clients.User(recipient.ToString()).SendAsync("MessageReceived", new IncomingMessageResponse(sidebar, recipientResponse), cancellationToken);
+            await messagesHubContext.Clients.User(recipient.ToString()).SendAsync("MessageCreated", recipientResponse, cancellationToken);
         }
-        await pushNotifications.SendMessageAsync(recipients, conversationId, cancellationToken);
-        return ApplicationResult<MessageResponse>.Success(response);
+        await pushNotificationService.SendMessageAsync(recipients, conversationId, cancellationToken);
+        return response;
     }
 
-    public async Task<ApplicationResult<MessageResponse>> EditMessageAsync(Guid actorUserId, Guid messageId, EditMessageRequest request, CancellationToken cancellationToken = default)
+    public async Task<MessageResponse> EditMessageAsync(Guid actorUserId, Guid messageId, EditMessageRequest request, CancellationToken cancellationToken = default)
     {
         var content = request.Content.Trim();
-        var message = await repository.FindMessageForUpdateAsync(messageId, cancellationToken);
-        if (message is null) return ApplicationResult<MessageResponse>.Failure(MessageNotFoundError);
-        var access = await conversations.GetActiveConversationAccessAsync(actorUserId, message.ConversationId, cancellationToken);
-        if (!access.Succeeded) return ApplicationResult<MessageResponse>.Failure(access.Error!);
-        if (message.SenderUserId != actorUserId) return ApplicationResult<MessageResponse>.Failure(ConversationsService.AccessDeniedError);
+        var message = await messagesRepository.FindMessageForUpdateAsync(messageId, cancellationToken);
+        if (message is null) throw new BusinessException(ErrorCode.MESSAGE_NOT_FOUND);
+        var (conversation, _) = await conversationsService.GetActiveConversationAccessAsync(actorUserId, message.ConversationId, cancellationToken);
+        if (message.SenderUserId != actorUserId) throw new BusinessException(ErrorCode.CONVERSATION_ACCESS_DENIED);
         try
         {
-            message.Edit(content, timeProvider.GetUtcNow());
+            message.Edit(content, DateTimeOffset.UtcNow);
         }
         catch (InvalidOperationException)
         {
-            return ApplicationResult<MessageResponse>.Failure(new ApplicationError(
-                "message_cannot_be_edited", "Only active text messages can be edited.", ApplicationErrorType.CONFLICT));
+            throw new BusinessException(ErrorCode.MESSAGE_CANNOT_BE_EDITED);
         }
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
         var actorBlockedUserIds = (await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
         var response = (await BuildMessageResponsesAsync([message], actorUserId, actorBlockedUserIds, cancellationToken))[0];
-        await NotifyMessageChangedAsync(access.Value!.Conversation, actorUserId, "MessageEdited", message, cancellationToken);
-        return ApplicationResult<MessageResponse>.Success(response);
+        await NotifyMessageChangedAsync(conversation, actorUserId, "MessageEdited", message, cancellationToken);
+        return response;
     }
 
-    public async Task<ApplicationResult<bool>> DeleteMessageAsync(Guid actorUserId, Guid messageId, CancellationToken cancellationToken = default)
+    public async Task DeleteMessageAsync(Guid actorUserId, Guid messageId, CancellationToken cancellationToken = default)
     {
-        var message = await repository.FindMessageForUpdateAsync(messageId, cancellationToken);
-        if (message is null) return ApplicationResult<bool>.Failure(MessageNotFoundError);
-        var access = await conversations.GetActiveConversationAccessAsync(actorUserId, message.ConversationId, cancellationToken);
-        if (!access.Succeeded) return ApplicationResult<bool>.Failure(access.Error!);
-        if (message.SenderUserId != actorUserId) return ApplicationResult<bool>.Failure(ConversationsService.AccessDeniedError);
-        message.Delete(timeProvider.GetUtcNow());
-        await repository.DeleteMessageAttachmentsAsync(messageId, cancellationToken);
-        await repository.DeleteMessageReactionsAsync(messageId, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        await conversations.NotifyActiveParticipantsAsync(access.Value!.Conversation, actorUserId, "MessageDeleted", new { MessageId = message.Id, ConversationId = message.ConversationId, DeletedAtUtc = message.DeletedAtUtc }, cancellationToken);
-        return ApplicationResult<bool>.Success(true);
+        var message = await messagesRepository.FindMessageForUpdateAsync(messageId, cancellationToken);
+        if (message is null) throw new BusinessException(ErrorCode.MESSAGE_NOT_FOUND);
+        var (conversation, _) = await conversationsService.GetActiveConversationAccessAsync(actorUserId, message.ConversationId, cancellationToken);
+        if (message.SenderUserId != actorUserId) throw new BusinessException(ErrorCode.CONVERSATION_ACCESS_DENIED);
+        message.Delete(DateTimeOffset.UtcNow);
+        await messagesRepository.DeleteMessageAttachmentsAsync(messageId, cancellationToken);
+        await messagesRepository.DeleteMessageReactionsAsync(messageId, cancellationToken);
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
+        await conversationsService.NotifyActiveParticipantsAsync(conversation, actorUserId, "MessageDeleted", new { MessageId = message.Id, ConversationId = message.ConversationId, DeletedAtUtc = message.DeletedAtUtc }, cancellationToken);
     }
 
-    public async Task<ApplicationResult<IReadOnlyList<MessageResponse>>> SearchMessagesAsync(Guid actorUserId, Guid conversationId, string queryText, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<MessageResponse>> SearchMessagesAsync(Guid actorUserId, Guid conversationId, string queryText, CancellationToken cancellationToken = default)
     {
         var query = queryText.Trim();
-        var access = await conversations.GetActiveConversationAccessAsync(actorUserId, conversationId, cancellationToken);
-        if (!access.Succeeded) return ApplicationResult<IReadOnlyList<MessageResponse>>.Failure(access.Error!);
-        var relationshipError = await conversations.ValidateConversationRelationshipAsync(access.Value!.Conversation, actorUserId, cancellationToken);
-        if (relationshipError is not null) return ApplicationResult<IReadOnlyList<MessageResponse>>.Failure(relationshipError);
+        var (conversation, _) = await conversationsService.GetActiveConversationAccessAsync(actorUserId, conversationId, cancellationToken);
+        await conversationsService.EnsureConversationRelationshipAsync(conversation, actorUserId, cancellationToken);
         var blocked = (await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
-        var messages = await repository.SearchConversationMessagesAsync(conversationId, blocked, query, cancellationToken);
-        return ApplicationResult<IReadOnlyList<MessageResponse>>.Success(await BuildMessageResponsesAsync(messages, actorUserId, blocked, cancellationToken));
+        var messages = await messagesRepository.SearchConversationMessagesAsync(conversationId, blocked, query, cancellationToken);
+        return await BuildMessageResponsesAsync(messages, actorUserId, blocked, cancellationToken);
     }
 
-    public async Task<ApplicationResult<MediaReadUrlResponse>> CreateMessageMediaReadUrlAsync(Guid actorUserId, Guid mediaId, CancellationToken cancellationToken = default)
+    public async Task<MediaReadUrlResponse> CreateMessageMediaReadUrlAsync(Guid actorUserId, Guid mediaId, CancellationToken cancellationToken = default)
     {
         var blockedUserIds = (await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
-        var candidates = await repository.FindMediaConversationIdsAsync(actorUserId, mediaId, blockedUserIds, cancellationToken);
-        var authorized = false;
+        var candidates = await messagesRepository.FindMediaConversationIdsAsync(actorUserId, mediaId, blockedUserIds, cancellationToken);
         foreach (var conversation in candidates)
         {
-            if (await conversations.ValidateConversationRelationshipAsync(conversation, actorUserId, cancellationToken) is null)
+            if (await conversationsService.GetConversationRelationshipErrorAsync(conversation, actorUserId, cancellationToken) is null)
             {
-                authorized = true;
-                break;
+                return await mediaReadService.FindReadUrlAsync(mediaId, cancellationToken)
+                    ?? throw new BusinessException(ErrorCode.MESSAGE_MEDIA_NOT_FOUND);
             }
         }
-        if (!authorized)
-        {
-            return ApplicationResult<MediaReadUrlResponse>.Failure(new ApplicationError(
-                "media_access_denied", "You do not have access to this conversation media.", ApplicationErrorType.FORBIDDEN));
-        }
-        return await mediaRead.CreateReadUrlAsync(mediaId, cancellationToken);
+
+        throw new BusinessException(ErrorCode.MESSAGE_MEDIA_ACCESS_DENIED);
     }
 
-    public async Task<ApplicationResult<PagedResponse<IncomingMessageResponse>>> GetUnreadNotificationsAsync(Guid actorUserId, int offset, int limit, CancellationToken cancellationToken = default)
+    public async Task<PagedResponse<IncomingMessageResponse>> GetUnreadNotificationsAsync(Guid actorUserId, int offset, int limit, CancellationToken cancellationToken = default)
     {
-        var accessSnapshot = await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken);
-        var blocked = accessSnapshot.BlockedUserIds;
-        var permittedDirectUsers = accessSnapshot.FriendUserIds.Except(blocked).ToArray();
-        var query = repository.QueryUnreadNotifications(actorUserId, blocked, permittedDirectUsers);
+        var blocked = (await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
+        var query = messagesRepository.QueryUnreadNotifications(actorUserId, blocked);
         var total = await query.CountAsync(cancellationToken);
         var notifications = await query.OrderByDescending(notification => notification.CreatedAtUtc).Skip(offset).Take(limit).ToListAsync(cancellationToken);
         var conversationIds = notifications.Select(notification => notification.ConversationId).Distinct().ToArray();
         var messageIds = notifications.Select(notification => notification.MessageId).Distinct().ToArray();
-        var conversationMap = await repository.LoadConversationsAsync(conversationIds, cancellationToken);
-        var messageMap = (await repository.LoadMessagesByIdAsync(messageIds, cancellationToken)).ToDictionary(message => message.Id);
-        var participants = await conversations.LoadParticipantMapAsync(conversationIds, cancellationToken);
-        var unread = await conversations.GetUnreadCountsAsync(actorUserId, conversationIds, blocked, cancellationToken);
+        var conversationMap = await messagesRepository.LoadConversationsAsync(conversationIds, cancellationToken);
+        var messageMap = (await messagesRepository.LoadMessagesByIdAsync(messageIds, cancellationToken)).ToDictionary(message => message.Id);
+        var participants = await conversationsService.LoadParticipantMapAsync(conversationIds, cancellationToken);
+        var unread = await conversationsService.GetUnreadCountsAsync(actorUserId, conversationIds, blocked, cancellationToken);
         var responses = (await BuildMessageResponsesAsync(messageMap.Values, actorUserId, blocked, cancellationToken)).ToDictionary(message => message.Id);
         var items = notifications
             .Where(notification => conversationMap.ContainsKey(notification.ConversationId) && responses.ContainsKey(notification.MessageId))
@@ -269,16 +235,16 @@ public sealed class MessagesService(
                     participants[notification.ConversationId]),
                 responses[notification.MessageId]))
             .ToArray();
-        return ApplicationResult<PagedResponse<IncomingMessageResponse>>.Success(new PagedResponse<IncomingMessageResponse>(items, offset, limit, total));
+        return new PagedResponse<IncomingMessageResponse>(items, offset, limit, total);
     }
 
     public async Task NotifyTypingAsync(Guid actorUserId, Guid conversationId, CancellationToken cancellationToken = default)
     {
-        var access = await conversations.GetActiveConversationAccessAsync(actorUserId, conversationId, cancellationToken);
-        if (!access.Succeeded || await conversations.ValidateConversationRelationshipAsync(access.Value!.Conversation, actorUserId, cancellationToken) is not null) return;
+        var (conversation, _) = await conversationsService.GetActiveConversationAccessAsync(actorUserId, conversationId, cancellationToken);
+        if (await conversationsService.GetConversationRelationshipErrorAsync(conversation, actorUserId, cancellationToken) is not null) return;
         var typing = new MessageTypingResponse(conversationId, actorUserId);
-        await conversations.NotifyActiveParticipantsAsync(access.Value.Conversation, actorUserId, "TypingChanged", new { typing.ConversationId, typing.SenderUserId, IsTyping = true }, cancellationToken);
-        await conversations.NotifyActiveParticipantsAsync(access.Value.Conversation, actorUserId, "TypingStarted", typing, cancellationToken);
+        await conversationsService.NotifyActiveParticipantsAsync(conversation, actorUserId, "TypingChanged", new { typing.ConversationId, typing.SenderUserId, IsTyping = true }, cancellationToken);
+        await conversationsService.NotifyActiveParticipantsAsync(conversation, actorUserId, "TypingStarted", typing, cancellationToken);
     }
 
     private async Task<IReadOnlyList<MessageResponse>> BuildMessageResponsesAsync(
@@ -291,9 +257,9 @@ public sealed class MessagesService(
         if (messages.Length == 0) return [];
         var ids = messages.Select(message => message.Id).ToArray();
         var replyIds = messages.Where(message => message.ReplyToMessageId is not null).Select(message => message.ReplyToMessageId!.Value).Distinct().ToArray();
-        var attachments = await repository.LoadAttachmentsAsync(ids, cancellationToken);
-        var reactions = await repository.LoadReactionsAsync(ids, blockedUserIds, cancellationToken);
-        var replies = replyIds.Length == 0 ? [] : await repository.LoadRepliesAsync(replyIds, blockedUserIds, cancellationToken);
+        var attachments = await messagesRepository.LoadAttachmentsAsync(ids, cancellationToken);
+        var reactions = await messagesRepository.LoadReactionsAsync(ids, blockedUserIds, cancellationToken);
+        var replies = replyIds.Length == 0 ? [] : await messagesRepository.LoadRepliesAsync(replyIds, blockedUserIds, cancellationToken);
         var stories = await LoadStoryReferencesAsync(messages, viewerUserId, blockedUserIds, cancellationToken);
         return messages.Select(message => MessagesMapper.ToMessageResponse(
             message,
@@ -319,13 +285,13 @@ public sealed class MessagesService(
         }
 
         var storyIds = references.Select(reference => reference.StoryId).Distinct().ToArray();
-        var now = timeProvider.GetUtcNow();
-        var stories = await repository.LoadStoriesAsync(storyIds, now, cancellationToken);
+        var now = DateTimeOffset.UtcNow;
+        var stories = await messagesRepository.LoadStoriesAsync(storyIds, now, cancellationToken);
         var snapshot = await userBlockService.GetAccessSnapshotAsync(viewerUserId, cancellationToken);
         var mediaIds = stories.Values.Select(story => story.MediaId).Distinct().ToArray();
         var mediaTypes = mediaIds.Length == 0
             ? new Dictionary<Guid, string>()
-            : await repository.LoadMediaTypesAsync(mediaIds, cancellationToken);
+            : await messagesRepository.LoadMediaTypesAsync(mediaIds, cancellationToken);
         var result = new Dictionary<Guid, MessageStoryReferenceResponse>();
         foreach (var reference in references)
         {
@@ -351,12 +317,12 @@ public sealed class MessagesService(
 
     private async Task NotifyMessageChangedAsync(Conversation conversation, Guid actorUserId, string eventName, Message message, CancellationToken cancellationToken)
     {
-        var recipients = await conversations.GetVisibleRecipientUserIdsForMessageAsync(conversation, actorUserId, message.SenderUserId, cancellationToken);
+        var recipients = await conversationsService.GetVisibleRecipientUserIdsForMessageAsync(conversation, actorUserId, message.SenderUserId, cancellationToken);
         foreach (var recipient in recipients)
         {
             var blockedUserIds = (await userBlockService.GetAccessSnapshotAsync(recipient, cancellationToken)).BlockedUserIds;
             var response = (await BuildMessageResponsesAsync([message], recipient, blockedUserIds, cancellationToken))[0];
-            await hubContext.Clients.User(recipient.ToString()).SendAsync(eventName, response, cancellationToken);
+            await messagesHubContext.Clients.User(recipient.ToString()).SendAsync(eventName, response, cancellationToken);
         }
     }
 

@@ -1,0 +1,296 @@
+@import '../../shared/loginWordmark.css';
+
+.zola-login {
+  --ink: #0b0a13;
+  --red: #f22a21;
+  --paper: #fbf8ee;
+  --white: #fffdf7;
+  --lime: #8dff2d;
+  --muted: #594c49;
+  --accent: #a82426;
+
+  display: flex;
+  min-height: 100svh;
+  flex-direction: column;
+  background: var(--red);
+  color: var(--ink);
+  color-scheme: light;
+}
+
+.zola-login__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: clamp(.6rem, 2vw, 1.2rem) clamp(.9rem, 3.2vw, 2.75rem);
+  border-bottom: 4px solid var(--ink);
+}
+
+.zola-login__brand {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  font: 800 clamp(1.1rem, 2.6vw, 1.85rem) 'Plus Jakarta Sans', sans-serif;
+  letter-spacing: -.055em;
+  text-transform: uppercase;
+}
+
+.zola-login__back {
+  padding: .55rem .7rem;
+  border: 2px solid var(--ink);
+  border-radius: .35rem;
+  background: var(--paper);
+  box-shadow: 2px 2px 0 var(--ink);
+  color: var(--ink);
+  font-size: .82rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.zola-login__back:hover { background: var(--lime); }
+
+.zola-login__layout {
+  display: grid;
+  width: min(100%, 110rem);
+  flex: 1;
+  align-items: center;
+  margin-inline: auto;
+  padding-block: 1rem 1.5rem;
+}
+
+.zola-login__art {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  min-height: 6rem;
+  place-items: center;
+  overflow: clip;
+  isolation: isolate;
+  container-type: inline-size;
+  background: radial-gradient(var(--ink) 1px, transparent 1px) center / 18px 18px;
+}
+
+.zola-login__wordmark {
+  --word-impact-x: 4%;
+  --word-impact-y: 7%;
+
+  position: relative;
+  display: flex;
+  justify-content: center;
+  gap: .04em;
+  grid-area: 1 / 1;
+  width: 100%;
+  padding-inline: .15em;
+  color: var(--ink);
+  font: 800 clamp(3.8rem, 21cqi, 8rem)/.9 'Plus Jakarta Sans', sans-serif;
+  letter-spacing: -.095em;
+}
+
+.zola-login__wordmark span { --word-direction: 1; }
+.zola-login__wordmark span + span { --word-direction: -1; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .zola-login__wordmark span { animation: login-wordmark-collision 2.2s both; }
+}
+
+.zola-login__chat-window {
+  display: none;
+  grid-area: 1 / 1;
+  width: min(56%, 21rem);
+  overflow: hidden;
+  rotate: -7deg;
+  border: 3px solid var(--ink);
+  border-radius: .55rem;
+  background: var(--paper);
+  box-shadow: .85rem .85rem 0 var(--ink);
+}
+
+.zola-login__chat-header {
+  display: flex;
+  gap: .4rem;
+  padding: .8rem 1rem;
+  border-bottom: 3px solid var(--ink);
+  background: var(--lime);
+}
+
+.zola-login__chat-header i {
+  width: .55rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--ink);
+}
+
+.zola-login__chat-thread { display: grid; gap: 1rem; padding: 1.6rem; }
+
+.zola-login__bubble {
+  display: grid;
+  width: 73%;
+  gap: .45rem;
+  padding: .8rem;
+  border: 2px solid var(--ink);
+  border-radius: .65rem;
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.zola-login__bubble--received { background: var(--white); }
+.zola-login__bubble--sent { justify-self: end; background: var(--lime); }
+
+.zola-login__bubble i {
+  height: .3rem;
+  border-radius: .4rem;
+  background: var(--ink);
+}
+
+.zola-login__bubble i:nth-child(2) { width: 55%; }
+.zola-login__bubble--typing { display: flex; width: auto; justify-self: start; background: var(--white); }
+.zola-login__bubble--typing i:nth-child(n) { width: .36rem; height: .36rem; border-radius: 50%; }
+
+.zola-login__form {
+  display: grid;
+  width: 100%;
+  max-width: 36rem;
+  gap: 1.1rem;
+  justify-self: center;
+  padding: clamp(1rem, 4vw, 2.3rem);
+  border: 3px solid var(--ink);
+  border-radius: .45rem;
+  margin: 0;
+  background: var(--paper);
+  box-shadow: 6px 6px 0 var(--ink);
+}
+
+.zola-login__intro h1 {
+  margin: 0;
+  font: 800 clamp(1.9rem, 4vw, 3.2rem)/1.08 'Plus Jakarta Sans', sans-serif;
+  letter-spacing: -.065em;
+  text-transform: uppercase;
+}
+
+.zola-login__intro p,
+.zola-login__notice {
+  margin: .55rem 0 0;
+  color: var(--muted);
+  font-size: .875rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.zola-login fieldset {
+  display: grid;
+  min-width: 0;
+  gap: .9rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.zola-login label,
+.zola-login__password {
+  display: grid;
+  gap: .45rem;
+  font-size: .875rem;
+  font-weight: 700;
+}
+
+.zola-login :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 3rem;
+  padding: .6rem .8rem;
+  border: 1.5px solid #46373c;
+  border-radius: .3rem;
+  background: var(--white);
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.zola-login input::placeholder { color: #6d5a55; }
+.zola-login :is(input, select):focus { border-color: var(--accent); box-shadow: none; }
+
+.zola-login :is(button, a, input, select):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.zola-login__toolbar a:focus-visible { outline-color: var(--ink); }
+
+.zola-login__password-field { position: relative; }
+.zola-login__password-field input { padding-inline-end: 4.3rem; }
+.zola-login__password-field button {
+  position: absolute;
+  inset: 0 .2rem 0 auto;
+  padding-inline: .7rem;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.zola-login__action {
+  display: flex;
+  width: 100%;
+  min-height: 3rem;
+  align-items: center;
+  justify-content: center;
+  gap: .55rem;
+  padding: .6rem .85rem;
+  border: 2px solid var(--ink);
+  border-radius: .3rem;
+  background: var(--white);
+  box-shadow: 3px 3px 0 var(--ink);
+  color: var(--ink);
+  font-size: .94rem;
+  font-weight: 800;
+}
+
+.zola-login__action--primary { background: var(--lime); box-shadow: 4px 4px 0 var(--ink); text-transform: uppercase; }
+.zola-login__action:enabled:hover { box-shadow: 1px 1px 0 var(--ink); }
+.zola-login__action:disabled { cursor: wait; opacity: .65; }
+.zola-login__text-link { justify-self: center; color: var(--accent); font-size: .875rem; font-weight: 700; }
+.zola-login__google-mark { color: #245bb6; font-size: 1rem; }
+.zola-login__divider { display: flex; align-items: center; gap: .7rem; color: var(--muted); font-size: .75rem; text-transform: uppercase; }
+.zola-login__divider::before,
+.zola-login__divider::after { height: 1px; flex: 1; background: #bdaa94; content: ''; }
+
+.zola-login__error {
+  margin: 0;
+  padding: .65rem .8rem;
+  border: 1px solid var(--accent);
+  border-radius: .3rem;
+  background: #ffe5de;
+  color: #801622;
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
+
+@media (width < 64rem) {
+  .zola-login__layout {
+    align-content: start;
+    gap: 1rem;
+    padding-inline: .85rem 1.2rem;
+  }
+}
+
+@media (width >= 64rem) {
+  .zola-login__layout {
+    grid-template-columns: minmax(0, 1fr) clamp(25rem, 39%, 36rem);
+    gap: clamp(1rem, 4vw, 4rem);
+    padding: 2rem clamp(1.25rem, 4vw, 4rem);
+  }
+
+  .zola-login__art { min-height: 28rem; align-self: stretch; }
+
+  .zola-login__wordmark {
+    --word-impact-x: 12%;
+    --word-impact-y: 45%;
+
+    flex-direction: column;
+    font-size: min(32cqi, 15rem);
+    line-height: .78;
+  }
+
+  .zola-login__wordmark span + span { text-align: right; }
+  .zola-login__chat-window { display: block; }
+}

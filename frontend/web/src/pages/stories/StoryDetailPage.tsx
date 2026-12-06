@@ -38,7 +38,7 @@ export default function StoryDetailPage() {
     setStory((current) => current?.id === updated.id ? { ...current, ...updated } : current)
   }, [])
 
-  if (story) return <StoryViewer groups={groups} initialAuthorIndex={0} initialStoryIndex={0} onClose={close} onStoriesChanged={updateStory} />
+  if (story) return <StoryViewer groups={groups} initialAuthorIndex={0} initialStoryIndex={0} onClose={close} onStoriesChanged={updateStory} onStoryDeleted={close} />
 
   return <main className="mx-auto flex min-h-[calc(100dvh-var(--app-header-height))] w-full max-w-lg flex-col items-center justify-center px-4 py-6">
     {isLoading ? <div role="status" aria-label="Đang tải Story" className="w-full max-w-xs">

@@ -36,20 +36,22 @@ public sealed class EventParticipantsRepository(FookbaseDbContextProvider fookba
                 InterestedCount = group.Count(participant => participant.Status == EventParticipantStatus.INTERESTED)
             })
             .ToDictionaryAsync(row => row.EventId, cancellationToken);
-        var viewerStatuses = viewerUserId is null
+        var viewerRsvps = viewerUserId is null
             ? []
             : await participantsQuery
                 .Where(participant => participant.UserId == viewerUserId)
-                .Select(participant => new { participant.EventId, participant.Status })
-                .ToDictionaryAsync(row => row.EventId, row => row.Status, cancellationToken);
+                .Select(participant => new { participant.EventId, participant.Status, participant.RespondedAtUtc })
+                .ToDictionaryAsync(row => row.EventId, cancellationToken);
 
         return eventIds.ToDictionary(eventId => eventId, eventId =>
         {
             var summary = counts.GetValueOrDefault(eventId);
+            var viewerRsvp = viewerRsvps.GetValueOrDefault(eventId);
             return new ParticipantSummary(
                 summary?.GoingCount ?? 0,
                 summary?.InterestedCount ?? 0,
-                viewerStatuses.TryGetValue(eventId, out var status) ? status : null);
+                viewerRsvp?.Status,
+                viewerRsvp?.RespondedAtUtc);
         });
     }
 

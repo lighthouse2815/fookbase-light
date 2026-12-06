@@ -34,6 +34,8 @@ internal static class ApplicationResultExtensions
         ApplicationErrorType.CONFLICT => StatusCodes.Status409Conflict,
         ApplicationErrorType.UNSUPPORTED_MEDIA_TYPE => StatusCodes.Status415UnsupportedMediaType,
         ApplicationErrorType.TOO_MANY_REQUESTS => StatusCodes.Status429TooManyRequests,
+        ApplicationErrorType.BAD_GATEWAY => StatusCodes.Status502BadGateway,
+        ApplicationErrorType.SERVICE_UNAVAILABLE => StatusCodes.Status503ServiceUnavailable,
         _ => StatusCodes.Status500InternalServerError
     };
 }

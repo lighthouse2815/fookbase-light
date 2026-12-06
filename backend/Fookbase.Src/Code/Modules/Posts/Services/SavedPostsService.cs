@@ -2,7 +2,7 @@ using Fookbase.Api.Modules.Posts.Common;
 using Fookbase.Api.Modules.Posts.DTOs.Responses;
 using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Posts.Repositories;
-using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 
@@ -20,7 +20,7 @@ public sealed class SavedPostsService(
     public const int DefaultPageSize = 20;
     private const int MaximumPageSize = 50;
 
-    public async Task<ApplicationResult> SavePostAsync(
+    public async Task SavePostAsync(
         Guid actorUserId,
         Guid postId,
         CancellationToken cancellationToken = default)
@@ -29,23 +29,21 @@ public sealed class SavedPostsService(
         var post = await postsRepository.FindActivePostAsync(postId, cancellationToken);
         if (post is null || !await postAccess.CanViewNonEventPostAsync(post, viewer, cancellationToken))
         {
-            return ApplicationResult.Failure(new ApplicationError(
-                "post_not_found", "The post was not found.", ApplicationErrorType.NOT_FOUND));
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
 
         var alreadySaved = await repository.IsPostSavedAsync(actorUserId, postId, cancellationToken);
         if (alreadySaved)
         {
-            return ApplicationResult.Success();
+            return;
         }
 
         await repository.InsertAsync(
             new PostSave(actorUserId, postId, timeProvider.GetUtcNow()), cancellationToken: cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ApplicationResult.Success();
     }
 
-    public async Task<ApplicationResult> RemoveSavedPostAsync(
+    public async Task RemoveSavedPostAsync(
         Guid actorUserId,
         Guid postId,
         CancellationToken cancellationToken = default)
@@ -56,11 +54,9 @@ public sealed class SavedPostsService(
             await repository.DeleteAsync(save, cancellationToken: cancellationToken);
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
-
-        return ApplicationResult.Success();
     }
 
-    public async Task<ApplicationResult<SavedPostsPageResponse>> GetSavedPostsAsync(
+    public async Task<SavedPostsPageResponse> GetSavedPostsAsync(
         Guid actorUserId,
         string? cursorValue,
         int limit,
@@ -68,8 +64,10 @@ public sealed class SavedPostsService(
     {
         if (limit is < 1 or > MaximumPageSize)
         {
-            return Validation(
-                "invalid_saved_limit", $"Limit must be between 1 and {MaximumPageSize}.");
+            throw new BusinessException(ErrorCode.INVALID_SAVED_LIMIT with
+            {
+                Message = $"Số bài viết mỗi trang phải từ 1 đến {MaximumPageSize}."
+            });
         }
 
         SavedCursor? cursor;
@@ -79,7 +77,7 @@ public sealed class SavedPostsService(
         }
         catch (FormatException)
         {
-            return Validation("invalid_saved_cursor", "The saved cursor is invalid.");
+            throw new BusinessException(ErrorCode.INVALID_SAVED_CURSOR);
         }
 
         var viewer = await postAccess.CreateViewerContextAsync(actorUserId, cancellationToken);
@@ -131,13 +129,10 @@ public sealed class SavedPostsService(
                 actorUserId,
                 "saved")
             : null;
-        return ApplicationResult<SavedPostsPageResponse>.Success(new(
+        return new(
             await postResponses.LoadResponsesAsync(items.Select(save => save.Post).ToArray(), actorUserId, cancellationToken),
-            nextCursor));
+            nextCursor);
     }
-
-    private static ApplicationResult<SavedPostsPageResponse> Validation(string code, string message) =>
-        ApplicationResult<SavedPostsPageResponse>.Failure(new ApplicationError(code, message, ApplicationErrorType.VALIDATION));
 
     private sealed record SavedCursor(DateTimeOffset SavedAtUtc, Guid PostId);
 }

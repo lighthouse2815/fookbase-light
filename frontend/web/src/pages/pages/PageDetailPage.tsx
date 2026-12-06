@@ -4,7 +4,6 @@ import { ApiError } from '../../api/client'
 import { pagesApi, type Page, type PageInvitation, type PageMember } from '../../api/pages'
 import { mediaApi } from '../../api/media'
 import { postsApi, type Post } from '../../api/posts'
-import { resolveProfileImageUrl } from '../../api/users'
 import type { UserProfileSummary } from '../../api/search'
 import { useAuth } from '../../auth/useAuth'
 import PaginationControls from '../../shared/components/PaginationControls'
@@ -13,6 +12,7 @@ import AppDialog from '../../shared/components/AppDialog'
 import UserSearchPicker from '../../shared/components/UserSearchPicker'
 import LivePostCard from '../feed/components/LivePostCard'
 import NewPostBox from '../feed/components/NewPostBox'
+import { usePageImages } from './usePageImages'
 
 const postRoles = new Set(['owner', 'admin', 'editor'])
 const memberRoles = new Set(['owner', 'admin'])
@@ -32,6 +32,7 @@ export default function PageDetailPage() {
   const [inviteRole, setInviteRole] = useState<PageInvitation['role']>('editor')
   const [transferTarget, setTransferTarget] = useState<PageMember | null>(null)
   const [isPagePendingDeletion, setIsPagePendingDeletion] = useState(false)
+  const { avatarUrl, coverUrl } = usePageImages(page)
 
   const load = useCallback(async () => {
     if (!username) return
@@ -151,8 +152,8 @@ export default function PageDetailPage() {
   return <main className="mx-auto min-h-screen w-full max-w-6xl px-3 py-5 sm:px-5">
     <Link to="/pages" className="text-sm font-semibold text-primary no-underline">← Trang</Link>
     <section className="mt-3 overflow-hidden rounded-2xl border border-border bg-surface">
-      {page.coverUrl ? <img src={resolveProfileImageUrl(page.coverUrl)} alt="" loading="lazy" decoding="async" className="h-48 w-full object-cover sm:h-72" /> : <div className="h-48 bg-primary/15 sm:h-72" />}
-      <div className="flex flex-wrap items-end justify-between gap-4 p-5"><div className="flex min-w-0 items-end gap-4"><div className="-mt-14 flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-full border-4 border-surface bg-primary text-2xl font-bold text-white">{page.avatarUrl ? <img src={resolveProfileImageUrl(page.avatarUrl)} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" /> : page.name.slice(0, 2).toUpperCase()}</div><div><p className="text-xs font-bold uppercase tracking-widest text-primary">{page.category} · {page.status}</p><h1 className="font-heading text-3xl font-bold text-text">{page.name}</h1><p className="text-sm text-text-muted">@{page.username} · {page.followerCount} người theo dõi {page.viewerRole ? `· Vai trò của bạn: ${page.viewerRole}` : ''}</p></div></div><div className="flex flex-wrap gap-2">{isOwner && <button type="button" onClick={() => void publish(page.status !== 'published')} className="rounded-lg border border-border bg-surface-2 px-4 py-2 text-sm font-semibold text-text cursor-pointer">{page.status === 'published' ? 'Hủy xuất bản' : 'Xuất bản'}</button>}<button type="button" disabled={isWorking} onClick={() => void follow()} className="rounded-lg border-0 bg-primary px-4 py-2 text-sm font-semibold text-white cursor-pointer disabled:opacity-60">{page.isFollowing ? 'Đang theo dõi' : 'Theo dõi'}</button>{session && !isOwner && <ReportButton key={page.id} targetType="page" targetId={page.id} />}</div></div>
+      {coverUrl ? <img src={coverUrl} alt="" loading="lazy" decoding="async" className="h-48 w-full object-cover sm:h-72" /> : <div className="h-48 bg-primary/15 sm:h-72" />}
+      <div className="flex flex-wrap items-end justify-between gap-4 p-5"><div className="flex min-w-0 items-end gap-4"><div className="-mt-14 flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-full border-4 border-surface bg-primary text-2xl font-bold text-white">{avatarUrl ? <img src={avatarUrl} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" /> : page.name.slice(0, 2).toUpperCase()}</div><div><p className="text-xs font-bold uppercase tracking-widest text-primary">{page.category} · {page.status}</p><h1 className="font-heading text-3xl font-bold text-text">{page.name}</h1><p className="text-sm text-text-muted">@{page.username} · {page.followerCount} người theo dõi {page.viewerRole ? `· Vai trò của bạn: ${page.viewerRole}` : ''}</p></div></div><div className="flex flex-wrap gap-2">{isOwner && <button type="button" onClick={() => void publish(page.status !== 'published')} className="rounded-lg border border-border bg-surface-2 px-4 py-2 text-sm font-semibold text-text cursor-pointer">{page.status === 'published' ? 'Hủy xuất bản' : 'Xuất bản'}</button>}<button type="button" disabled={isWorking} onClick={() => void follow()} className="rounded-lg border-0 bg-primary px-4 py-2 text-sm font-semibold text-white cursor-pointer disabled:opacity-60">{page.isFollowing ? 'Đang theo dõi' : 'Theo dõi'}</button>{session && !isOwner && <ReportButton key={page.id} targetType="page" targetId={page.id} />}</div></div>
       {page.bio && <p className="px-5 pb-5 text-sm text-text-muted">{page.bio}</p>}
     </section>
     {error && <p className="mt-4 rounded-lg border border-[#e41e3f]/40 bg-[#e41e3f]/10 p-3 text-sm text-[#ff8a9b]">{error}</p>}

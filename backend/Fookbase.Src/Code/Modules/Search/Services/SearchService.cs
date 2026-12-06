@@ -15,6 +15,7 @@ using Fookbase.Api.Modules.Posts.Services;
 using Fookbase.Api.Modules.Search.Domain.Enums;
 using Fookbase.Api.Modules.Search.DTOs.Responses;
 using Fookbase.Api.Modules.Profile.Repositories;
+using Fookbase.Api.Shared.ErrorHandling;
 using ProfileImageUrls = Fookbase.Api.Modules.Profile.Common.ProfileImageUrls;
 using Microsoft.EntityFrameworkCore;
 
@@ -59,7 +60,7 @@ public sealed class SearchService(
             total);
     }
 
-    public async Task<ApplicationResult<GlobalSearchResponse>> SearchAsync(
+    public async Task<GlobalSearchResponse> SearchAsync(
         Guid viewerUserId,
         string? queryValue,
         string? typeValue,
@@ -67,32 +68,19 @@ public sealed class SearchService(
         int limit,
         CancellationToken cancellationToken = default)
     {
-        if (!TryNormalizeQuery(queryValue, out var query, out var validationError))
-        {
-            return Failure<GlobalSearchResponse>(validationError!);
-        }
-
-        if (!TryParseType(typeValue, out var type))
-        {
-            return Validation<GlobalSearchResponse>(
-                "invalid_search_type",
-                "Type must be one of: all, people, groups, pages, posts, reels, events.");
-        }
-
-        if (limit is < 1 or > MaximumPageSize)
-        {
-            return Validation<GlobalSearchResponse>(
-                "invalid_search_limit",
-                $"Limit must be between 1 and {MaximumPageSize}.");
-        }
+        var query = NormalizeQuery(queryValue);
+        var type = ParseType(typeValue);
+        ValidateLimit(limit, MaximumPageSize);
 
         if (type == SearchType.ALL && !string.IsNullOrWhiteSpace(cursorValue))
         {
-            return Validation<GlobalSearchResponse>(
-                "invalid_search_cursor",
-                "All search does not support a cursor.");
+            throw new BusinessException(ErrorCode.INVALID_SEARCH_CURSOR with
+            {
+                Message = "Tìm kiếm tất cả không hỗ trợ tham số phân trang cursor."
+            });
         }
 
+        var cursor = DecodeCursor(cursorValue, type, query);
         var context = await CreateContextAsync(viewerUserId, cancellationToken);
         if (type == SearchType.ALL)
         {
@@ -106,7 +94,7 @@ public sealed class SearchService(
             var hashtags = (await hashtagsService.SearchHashtagsAsync(query, previewLimit, cancellationToken))
                 .Select(SearchMapper.ToHashtagResponse)
                 .ToList();
-            return ApplicationResult<GlobalSearchResponse>.Success(new(
+            return new(
                 people.Items,
                 groups.Items,
                 pages.Items,
@@ -114,12 +102,7 @@ public sealed class SearchService(
                 reels.Items,
                 null,
                 hashtags,
-                events.Items));
-        }
-
-        if (!TryDecodeCursor(cursorValue, type, query, out var cursor))
-        {
-            return Validation<GlobalSearchResponse>("invalid_search_cursor", "The search cursor is invalid.");
+                events.Items);
         }
 
         return type switch
@@ -130,36 +113,27 @@ public sealed class SearchService(
             SearchType.POSTS => ToGlobal(await SearchPostsAsync(context, query, cursor, limit, cancellationToken)),
             SearchType.REELS => ToGlobal(await SearchReelsAsync(context, query, cursor, limit, cancellationToken)),
             SearchType.EVENTS => ToGlobal(await SearchEventsAsync(query, cursor, limit, cancellationToken)),
-            _ => throw new ArgumentOutOfRangeException(nameof(type), type, null)
+            _ => throw new BusinessException(ErrorCode.INVALID_SEARCH_TYPE)
         };
     }
 
-    public async Task<ApplicationResult<SearchSuggestionsResponse>> GetSuggestionsAsync(
+    public async Task<SearchSuggestionsResponse> GetSuggestionsAsync(
         Guid viewerUserId,
         string? queryValue,
         int limit,
         CancellationToken cancellationToken = default)
     {
-        if (!TryNormalizeQuery(queryValue, out var query, out var validationError))
-        {
-            return Failure<SearchSuggestionsResponse>(validationError!);
-        }
-
-        if (limit is < 1 or > DefaultSuggestionLimit)
-        {
-            return Validation<SearchSuggestionsResponse>(
-                "invalid_search_limit",
-                $"Limit must be between 1 and {DefaultSuggestionLimit}.");
-        }
+        var query = NormalizeQuery(queryValue);
+        ValidateLimit(limit, DefaultSuggestionLimit);
 
         var context = await CreateContextAsync(viewerUserId, cancellationToken);
         var people = await SearchPeopleAsync(context, query, null, limit, cancellationToken);
         var groups = await SearchGroupsAsync(context, query, null, limit, cancellationToken);
         var pages = await SearchPagesAsync(context, query, null, limit, cancellationToken);
-        return ApplicationResult<SearchSuggestionsResponse>.Success(new(
+        return new(
             people.Items,
             groups.Items,
-            pages.Items));
+            pages.Items);
     }
 
     private async Task<SearchPage<SearchPersonResponse>> SearchPeopleAsync(
@@ -169,11 +143,6 @@ public sealed class SearchService(
         int limit,
         CancellationToken cancellationToken)
     {
-        if (cursor is not null && cursor.Name is null)
-        {
-            return new([], null);
-        }
-
         var rows = await repository.SearchPeopleAsync(context.Viewer, query, cursor?.Rank, cursor?.Name, cursor?.Id, limit, cancellationToken);
         var visible = rows.Take(limit).ToList();
         var profiles = await authorProfiles.LoadAuthorIdentitiesAsync(visible.Select(person => person.UserId), cancellationToken);
@@ -194,11 +163,6 @@ public sealed class SearchService(
         var exact = query;
         var prefix = query + "%";
         var contains = "%" + query + "%";
-        if (cursor is not null && cursor.Count is null)
-        {
-            return new([], null);
-        }
-
         var rows = await repository.SearchGroupsAsync(context.Viewer.UserId, query, cursor?.Rank, cursor?.Count, cursor?.Id, limit, cancellationToken);
         var visible = rows.Take(limit).ToList();
         return new(
@@ -217,11 +181,6 @@ public sealed class SearchService(
         var exact = query;
         var prefix = query + "%";
         var contains = "%" + query + "%";
-        if (cursor is not null && cursor.Count is null)
-        {
-            return new([], null);
-        }
-
         var rows = await repository.SearchPagesAsync(context.Viewer.UserId, query, cursor?.Rank, cursor?.Count, cursor?.Id, limit, cancellationToken);
         var visible = rows.Take(limit).ToList();
         return new(
@@ -248,14 +207,9 @@ public sealed class SearchService(
                 Rank = EF.Functions.ILike(post.Content, exact) ? 0 :
                     EF.Functions.ILike(post.Content, prefix) ? 1 : 2
             });
-        if (cursor is not null)
+        if (cursor?.Ticks is long ticks)
         {
-            if (cursor.Ticks is null)
-            {
-                return new([], null);
-            }
-
-            var createdAtUtc = new DateTimeOffset(new DateTime(cursor.Ticks.Value, DateTimeKind.Utc));
+            var createdAtUtc = new DateTimeOffset(new DateTime(ticks, DateTimeKind.Utc));
             ranked = ranked.Where(item =>
                 item.Rank > cursor.Rank ||
                 item.Rank == cursor.Rank &&
@@ -294,11 +248,6 @@ public sealed class SearchService(
         int limit,
         CancellationToken cancellationToken)
     {
-        if (cursor is not null && cursor.Ticks is null)
-        {
-            return new([], null);
-        }
-
         var rows = await repository.SearchEventsAsync(query, cursor?.Ticks, cursor?.Id, limit, cancellationToken);
         var visible = rows.Take(limit).ToList();
         var groupIds = visible.Where(x => x.HostType == EventHostType.GROUP).Select(x => x.HostId).ToArray();
@@ -328,14 +277,9 @@ public sealed class SearchService(
                 Rank = EF.Functions.ILike(post.Content, exact) ? 0 :
                     EF.Functions.ILike(post.Content, prefix) ? 1 : 2
             });
-        if (cursor is not null)
+        if (cursor?.Ticks is long ticks)
         {
-            if (cursor.Ticks is null)
-            {
-                return new([], null);
-            }
-
-            var createdAtUtc = new DateTimeOffset(new DateTime(cursor.Ticks.Value, DateTimeKind.Utc));
+            var createdAtUtc = new DateTimeOffset(new DateTime(ticks, DateTimeKind.Utc));
             ranked = ranked.Where(item =>
                 item.Rank > cursor.Rank ||
                 item.Rank == cursor.Rank &&
@@ -411,62 +355,63 @@ public sealed class SearchService(
             relationships.BlockedUserIds));
     }
 
-    private static ApplicationResult<GlobalSearchResponse> ToGlobal(SearchPage<SearchPersonResponse> page) =>
-        ApplicationResult<GlobalSearchResponse>.Success(new(page.Items, [], [], [], [], page.NextCursor));
+    private static GlobalSearchResponse ToGlobal(SearchPage<SearchPersonResponse> page) =>
+        new(page.Items, [], [], [], [], page.NextCursor);
 
-    private static ApplicationResult<GlobalSearchResponse> ToGlobal(SearchPage<SearchGroupResponse> page) =>
-        ApplicationResult<GlobalSearchResponse>.Success(new([], page.Items, [], [], [], page.NextCursor));
+    private static GlobalSearchResponse ToGlobal(SearchPage<SearchGroupResponse> page) =>
+        new([], page.Items, [], [], [], page.NextCursor);
 
-    private static ApplicationResult<GlobalSearchResponse> ToGlobal(SearchPage<SearchPageResponse> page) =>
-        ApplicationResult<GlobalSearchResponse>.Success(new([], [], page.Items, [], [], page.NextCursor));
+    private static GlobalSearchResponse ToGlobal(SearchPage<SearchPageResponse> page) =>
+        new([], [], page.Items, [], [], page.NextCursor);
 
-    private static ApplicationResult<GlobalSearchResponse> ToGlobal(SearchPage<SearchPostResponse> page) =>
-        ApplicationResult<GlobalSearchResponse>.Success(new([], [], [], page.Items, [], page.NextCursor));
+    private static GlobalSearchResponse ToGlobal(SearchPage<SearchPostResponse> page) =>
+        new([], [], [], page.Items, [], page.NextCursor);
 
-    private static ApplicationResult<GlobalSearchResponse> ToGlobal(SearchPage<SearchReelResponse> page) =>
-        ApplicationResult<GlobalSearchResponse>.Success(new([], [], [], [], page.Items, page.NextCursor));
+    private static GlobalSearchResponse ToGlobal(SearchPage<SearchReelResponse> page) =>
+        new([], [], [], [], page.Items, page.NextCursor);
 
-    private static ApplicationResult<GlobalSearchResponse> ToGlobal(SearchPage<SearchEventResponse> page) =>
-        ApplicationResult<GlobalSearchResponse>.Success(new([], [], [], [], [], page.NextCursor, null, page.Items));
+    private static GlobalSearchResponse ToGlobal(SearchPage<SearchEventResponse> page) =>
+        new([], [], [], [], [], page.NextCursor, null, page.Items);
 
-    private static bool TryNormalizeQuery(string? queryValue, out string query, out ApplicationError? error)
+    private static string NormalizeQuery(string? value)
     {
-        query = queryValue?.Trim() ?? string.Empty;
-        if (query.Length < MinimumQueryLength || query.Length > MaximumQueryLength)
+        var query = value?.Trim() ?? string.Empty;
+        if (query.Length is < MinimumQueryLength or > MaximumQueryLength)
         {
-            error = new ApplicationError(
-                "invalid_search_query",
-                $"Query must contain between {MinimumQueryLength} and {MaximumQueryLength} characters after trimming.",
-                ApplicationErrorType.VALIDATION);
-            return false;
+            throw new BusinessException(ErrorCode.INVALID_SEARCH_QUERY);
         }
 
-        error = null;
-        return true;
+        return query;
     }
 
-    private static bool TryParseType(string? value, out SearchType type)
+    private static void ValidateLimit(int limit, int maximum)
     {
-        type = value?.Trim().ToLowerInvariant() switch
+        if (limit < 1 || limit > maximum)
         {
-            null or "" or "all" => SearchType.ALL,
-            "people" => SearchType.PEOPLE,
-            "groups" => SearchType.GROUPS,
-            "pages" => SearchType.PAGES,
-            "posts" => SearchType.POSTS,
-            "reels" => SearchType.REELS,
-            "events" => SearchType.EVENTS,
-            _ => SearchType.INVALID
-        };
-        return type != SearchType.INVALID;
+            throw new BusinessException(ErrorCode.INVALID_SEARCH_LIMIT with
+            {
+                Message = $"Số lượng kết quả tìm kiếm phải từ 1 đến {maximum}."
+            });
+        }
     }
 
-    private static bool TryDecodeCursor(string? value, SearchType type, string query, out SearchCursor? cursor)
+    private static SearchType ParseType(string? value) => value?.Trim().ToLowerInvariant() switch
     {
-        cursor = null;
+        null or "" or "all" => SearchType.ALL,
+        "people" => SearchType.PEOPLE,
+        "groups" => SearchType.GROUPS,
+        "pages" => SearchType.PAGES,
+        "posts" => SearchType.POSTS,
+        "reels" => SearchType.REELS,
+        "events" => SearchType.EVENTS,
+        _ => throw new BusinessException(ErrorCode.INVALID_SEARCH_TYPE)
+    };
+
+    private static SearchCursor? DecodeCursor(string? value, SearchType type, string query)
+    {
         if (string.IsNullOrWhiteSpace(value))
         {
-            return true;
+            return null;
         }
 
         try
@@ -477,19 +422,28 @@ public sealed class SearchService(
                 payload.Type != TypeName(type) ||
                 payload.QueryHash != QueryHash(type, query) ||
                 payload.Id == Guid.Empty ||
-                payload.Rank < 0)
+                payload.Rank < 0 ||
+                !HasValidCursorPosition(type, payload))
             {
-                return false;
+                throw new BusinessException(ErrorCode.INVALID_SEARCH_CURSOR);
             }
 
-            cursor = payload;
-            return true;
+            return payload;
         }
         catch (Exception exception) when (exception is FormatException or JsonException or ArgumentException)
         {
-            return false;
+            throw new BusinessException(ErrorCode.INVALID_SEARCH_CURSOR);
         }
     }
+
+    private static bool HasValidCursorPosition(SearchType type, SearchCursor cursor) => type switch
+    {
+        SearchType.PEOPLE => cursor.Name is not null,
+        SearchType.GROUPS or SearchType.PAGES => cursor.Count is >= 0,
+        SearchType.POSTS or SearchType.REELS or SearchType.EVENTS =>
+            cursor.Ticks is long ticks && ticks >= DateTime.MinValue.Ticks && ticks <= DateTime.MaxValue.Ticks,
+        _ => false
+    };
 
     private static string EncodeCursor(
         SearchType type,
@@ -508,11 +462,6 @@ public sealed class SearchService(
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(TypeName(type) + ":" + query)));
 
     private static string TypeName(SearchType type) => type.ToString().ToLowerInvariant();
-
-    private static ApplicationResult<T> Validation<T>(string code, string message) =>
-        ApplicationResult<T>.Failure(new ApplicationError(code, message, ApplicationErrorType.VALIDATION));
-
-    private static ApplicationResult<T> Failure<T>(ApplicationError error) => ApplicationResult<T>.Failure(error);
 
     private sealed record SearchContext(PostViewerContext Viewer);
 

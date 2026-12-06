@@ -80,13 +80,17 @@ public sealed class Page : Entity
         string category,
         string? bio,
         Guid createdByUserId,
-        DateTimeOffset createdAtUtc)
+        DateTimeOffset createdAtUtc,
+        Guid? avatarMediaId = null,
+        Guid? coverMediaId = null)
     {
         Id = id;
         Name = PageNormalization.NormalizeName(name);
         Username = PageNormalization.NormalizeUsername(username);
         Category = PageNormalization.NormalizeCategory(category);
         Bio = PageNormalization.NormalizeBio(bio);
+        AvatarMediaId = avatarMediaId;
+        CoverMediaId = coverMediaId;
         CreatedByUserId = createdByUserId;
         Status = PageStatus.UNPUBLISHED;
         CreatedAtUtc = createdAtUtc;

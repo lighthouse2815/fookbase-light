@@ -4,7 +4,7 @@ using Fookbase.Api.Modules.Posts.Common;
 using Fookbase.Api.Modules.Posts.DTOs.Responses;
 using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Posts.Repositories;
-using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 
@@ -30,18 +30,12 @@ public sealed class HashtagsService(
         int days, CancellationToken cancellationToken = default)
     {
         var now = timeProvider.GetUtcNow();
-        var start = now.AddDays(-days);
-        var startMidnight = new DateTimeOffset(start.UtcDateTime.Date, TimeSpan.Zero);
-        var firstFullDay = start == startMidnight ? startMidnight : startMidnight.AddDays(1);
-        var endOfFullDays = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
-        var recentPosts = repository.QueryRecentHashtagPosts(start, now);
-        var partialDays = recentPosts.Where(post => post.CreatedAtUtc < firstFullDay || post.CreatedAtUtc >= endOfFullDays);
-
-        return await repository.LoadTopHashtagsAsync(postAccess.VisibleNonEventPosts(partialDays, null),
-            DateOnly.FromDateTime(firstFullDay.UtcDateTime), DateOnly.FromDateTime(endOfFullDays.UtcDateTime), cancellationToken);
+        var recentPosts = repository.QueryRecentHashtagPosts(now.AddDays(-days), now);
+        var publicPosts = postAccess.VisibleNonEventPosts(recentPosts, null);
+        return await repository.LoadTopHashtagsAsync(publicPosts, cancellationToken);
     }
 
-    public async Task<ApplicationResult<HashtagPostsPageResponse>> GetHashtagPostsAsync(
+    public async Task<HashtagPostsPageResponse> GetHashtagPostsAsync(
         Guid? viewerUserId,
         string tagValue,
         string? cursorValue,
@@ -50,13 +44,15 @@ public sealed class HashtagsService(
     {
         if (limit is < 1 or > MaximumPageSize)
         {
-            return Validation<HashtagPostsPageResponse>(
-                "invalid_hashtag_limit", $"Limit must be between 1 and {MaximumPageSize}.");
+            throw new BusinessException(ErrorCode.INVALID_HASHTAG_LIMIT with
+            {
+                Message = $"Số bài viết mỗi trang phải từ 1 đến {MaximumPageSize}."
+            });
         }
 
         if (!TryNormalizeHashtag(tagValue, out var tag))
         {
-            return Validation<HashtagPostsPageResponse>("invalid_hashtag", "The hashtag is invalid.");
+            throw new BusinessException(ErrorCode.INVALID_HASHTAG);
         }
 
         var cursorPurpose = $"hashtag:{tag}";
@@ -67,7 +63,7 @@ public sealed class HashtagsService(
         }
         catch (FormatException)
         {
-            return Validation<HashtagPostsPageResponse>("invalid_hashtag_cursor", "The hashtag cursor is invalid.");
+            throw new BusinessException(ErrorCode.INVALID_HASHTAG_CURSOR);
         }
 
         PostViewerContext? viewer = null;
@@ -122,10 +118,10 @@ public sealed class HashtagsService(
             ? SocialInteractionsCursor.Encode(
                 protectionProvider, new HashtagCursor(items[^1].CreatedAtUtc, items[^1].Id), viewerUserId, cursorPurpose)
             : null;
-        return ApplicationResult<HashtagPostsPageResponse>.Success(new(
+        return new(
             tag,
             await postResponses.LoadResponsesAsync(items, viewerUserId, cancellationToken),
-            nextCursor));
+            nextCursor);
     }
 
     public async Task<IReadOnlyList<HashtagSearchResult>> SearchHashtagsAsync(
@@ -186,9 +182,6 @@ public sealed class HashtagsService(
         return normalizedName.Length is > 0 and <= 50 &&
             normalizedName.All(character => char.IsLetterOrDigit(character) || character == '_');
     }
-
-    private static ApplicationResult<T> Validation<T>(string code, string message) =>
-        ApplicationResult<T>.Failure(new ApplicationError(code, message, ApplicationErrorType.VALIDATION));
 
     private sealed record HashtagCursor(DateTimeOffset CreatedAtUtc, Guid PostId);
     private sealed record ParsedHashtag(string NormalizedName, string DisplayName);

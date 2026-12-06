@@ -3,7 +3,6 @@ using Fookbase.Api.Modules.Identity.Repositories;
 using System.Globalization;
 using System.Text;
 using Fookbase.Api.Modules.Identity.Common;
-using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Identity.DTOs.Requests;
 using Fookbase.Api.Modules.Identity.DTOs.Responses;
 using Fookbase.Api.Modules.Identity.Domain.Enums;
@@ -56,7 +55,7 @@ public sealed class RegistrationChallengeService(
         var displayName = $"{challenge.FirstName} {challenge.LastName}";
         if (displayName.Length > 20)
         {
-            throw Validation(new Dictionary<string, string[]>
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, new Dictionary<string, string[]>
             {
                 ["lastName"] = [DisplayNameTooLong + " Hãy đăng ký lại với tên ngắn hơn."]
             });
@@ -69,7 +68,7 @@ public sealed class RegistrationChallengeService(
         if (await ContactExistsAsync(contact, cancellationToken))
         {
             await transaction.RollbackAsync(cancellationToken);
-            throw Conflict("duplicate_contact", "An account with this contact already exists.");
+            throw new BusinessException(ErrorCode.DUPLICATE_CONTACT);
         }
 
         var username = await GenerateUsernameAsync(challenge.FirstName, challenge.LastName, cancellationToken);
@@ -88,11 +87,9 @@ public sealed class RegistrationChallengeService(
         if (!create.Succeeded)
         {
             await transaction.RollbackAsync(cancellationToken);
-            throw new BusinessException(new ApplicationError(
-                "registration_creation_failed",
-                "The account could not be created.",
-                ApplicationErrorType.VALIDATION,
-                create.Errors.GroupBy(error => error.Code).ToDictionary(group => group.Key, group => group.Select(error => error.Description).ToArray())));
+            throw new BusinessException(ErrorCode.REGISTRATION_CREATION_FAILED, create.Errors
+                .GroupBy(error => error.Code)
+                .ToDictionary(group => group.Key, group => group.Select(error => error.Description).ToArray()));
         }
 
         await userProfileService.EnsureCreatedAsync(
@@ -125,14 +122,14 @@ public sealed class RegistrationChallengeService(
         }
         if (request.DateOfBirth is null || !IdentityInputValidator.IsOldEnoughToRegister(request.DateOfBirth.Value, timeProvider.GetUtcNow()))
         {
-            errors["dateOfBirth"] = [$"You must be at least {IdentityModuleConstants.Challenges.MinimumRegistrationAge} years old."];
+            errors["dateOfBirth"] = [$"Bạn phải đủ {IdentityModuleConstants.Challenges.MinimumRegistrationAge} tuổi để đăng ký."];
         }
-        if (!IdentityInputValidator.TryParseGender(request.Gender, out var gender)) errors["gender"] = ["Gender is invalid."];
-        if (string.IsNullOrWhiteSpace(request.Password)) errors["password"] = ["Password is required."];
+        if (!IdentityInputValidator.TryParseGender(request.Gender, out var gender)) errors["gender"] = ["Giới tính không hợp lệ."];
+        if (string.IsNullOrWhiteSpace(request.Password)) errors["password"] = ["Mật khẩu là bắt buộc."];
 
         if (errors.Count > 0)
         {
-            throw Validation(errors);
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, errors);
         }
 
         var candidate = new User(Guid.NewGuid(), contact.Kind == ContactKind.EMAIL ? contact.Value : null, "pending", timeProvider.GetUtcNow());
@@ -146,10 +143,10 @@ public sealed class RegistrationChallengeService(
             }
         }
 
-        if (errors.Count > 0) throw Validation(errors);
+        if (errors.Count > 0) throw new BusinessException(ErrorCode.VALIDATION_FAILED, errors);
         if (await ContactExistsAsync(contact, cancellationToken))
         {
-            throw Conflict("duplicate_contact", "An account with this contact already exists.");
+            throw new BusinessException(ErrorCode.DUPLICATE_CONTACT);
         }
 
         return new StartInput(
@@ -190,12 +187,6 @@ public sealed class RegistrationChallengeService(
         var result = builder.ToString().Trim('.');
         return result.Length < 3 ? "user" : result[..Math.Min(32, result.Length)];
     }
-
-    private static BusinessException Validation(IReadOnlyDictionary<string, string[]> errors) =>
-        new BusinessException(new ApplicationError(ErrorCode.VALIDATION_FAILED, ErrorCode.VALIDATION_FAILED.Message, ApplicationErrorType.VALIDATION, errors));
-
-    private static BusinessException Conflict(string code, string message) =>
-        new BusinessException(new ApplicationError(code, message, ApplicationErrorType.CONFLICT));
 
     private sealed record StartInput(
         ContactIdentifier Contact,

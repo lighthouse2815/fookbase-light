@@ -9,7 +9,7 @@ namespace Fookbase.Api.Modules.Media.Services;
 
 internal sealed class CloudinaryObjectStorage(
     Cloudinary cloudinary,
-    CloudinaryOptions options) : IObjectStorage
+    CloudinaryOptions cloudinaryOptions) : IObjectStorage
 {
     internal const string VideoTransformation = "ac_aac,vc_h264";
     internal const string PosterTransformation = "c_limit,so_0,w_720";
@@ -31,19 +31,19 @@ internal sealed class CloudinaryObjectStorage(
         {
             fields["eager"] = $"{VideoTransformation}/mp4|{PosterTransformation}/jpg";
             fields["eager_async"] = "true";
-            if (!string.IsNullOrWhiteSpace(options.VideoWebhookUrl))
+            if (!string.IsNullOrWhiteSpace(cloudinaryOptions.VideoWebhookUrl))
             {
-                fields["eager_notification_url"] = options.VideoWebhookUrl;
+                fields["eager_notification_url"] = cloudinaryOptions.VideoWebhookUrl;
             }
         }
 
         var signature = cloudinary.Api.SignParameters(new SortedDictionary<string, object>(
             fields.ToDictionary(pair => pair.Key, pair => (object)pair.Value), StringComparer.Ordinal));
-        fields["api_key"] = options.ApiKey;
+        fields["api_key"] = cloudinaryOptions.ApiKey;
         fields["signature"] = signature;
         var resourceType = mediaType == MediaType.VIDEO ? "video" : "image";
         return Task.FromResult(new DirectUploadIntent(
-            $"https://api.cloudinary.com/v1_1/{options.CloudName}/{resourceType}/upload", fields));
+            $"https://api.cloudinary.com/v1_1/{cloudinaryOptions.CloudName}/{resourceType}/upload", fields));
     }
 
     public Task<string> CreateSignedGetUrlAsync(string objectKey, MediaType mediaType,

@@ -95,6 +95,22 @@ public sealed class PostsRepository(FookbaseDbContextProvider dbContextProvider)
     internal IQueryable<Post> QueryPosts() =>
         dbContext.Posts.AsNoTracking();
 
+    internal Task<List<Post>> LoadMemoryPostsAsync(
+        Guid ownerUserId,
+        DateOnly today,
+        CancellationToken cancellationToken) =>
+        QueryPosts()
+            .Where(post =>
+                post.AuthorUserId == ownerUserId &&
+                post.ContainerType == PostContainerType.PROFILE &&
+                post.PostType == PostType.STANDARD &&
+                post.DeletedAtUtc == null &&
+                post.CreatedAtUtc.Year < today.Year &&
+                post.CreatedAtUtc.Month == today.Month &&
+                post.CreatedAtUtc.Day == today.Day)
+            .OrderByDescending(post => post.CreatedAtUtc)
+            .ToListAsync(cancellationToken);
+
     internal async Task<(List<Post> Posts, int Total)> LoadEventPostsPageAsync(
         Guid eventId,
         int offset,

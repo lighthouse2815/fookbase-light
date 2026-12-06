@@ -4,12 +4,12 @@ using Fookbase.Api.Modules.Identity.Common;
 namespace Fookbase.Api.Modules.Stories.DTOs.Requests;
 
 public sealed record CreateStoryRequest(
-    [NonEmptyGuid(ErrorMessage = "Media là bắt buộc.")]
+    [NonEmptyGuid(ErrorMessage = "Bạn cần chọn ảnh hoặc video để đăng tin.")]
     Guid MediaId,
 
     [TrimmedStringLength(2_200,
-        ErrorMessage = "Chú thích story không được vượt quá {1} ký tự.")]
+        ErrorMessage = "Chú thích của tin không được vượt quá {1} ký tự.")]
     string? Caption,
 
-    [Required(ErrorMessage = "Quyền riêng tư của story là bắt buộc.")]
+    [Required(ErrorMessage = "Bạn cần chọn quyền riêng tư cho tin.")]
     string? Privacy);

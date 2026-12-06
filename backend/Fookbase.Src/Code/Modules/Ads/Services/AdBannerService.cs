@@ -5,48 +5,41 @@ using Fookbase.Api.Modules.Ads.Mappers;
 using Fookbase.Api.Modules.Ads.Repositories;
 using Fookbase.Api.Modules.Media.Repositories;
 using Fookbase.Api.Modules.Media.Services;
-using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Shared.ErrorHandling;
 
 namespace Fookbase.Api.Modules.Ads.Services;
 
 public sealed class AdBannerService(
-    AdBannerRepository repository,
+    AdBannerRepository adBannerRepository,
     MediaRepository mediaRepository,
-    MediaReadService mediaRead,
-    FookbaseUnitOfWork unitOfWork,
-    TimeProvider timeProvider)
+    MediaReadService mediaReadService,
+    FookbaseUnitOfWork fookbaseUnitOfWork)
 {
     public async Task<AdBannerResponse?> GetSidebarAsync(CancellationToken cancellationToken = default)
     {
-        var banner = await repository.FindSidebarSettingsAsync(cancellationToken);
+        var banner = await adBannerRepository.FindSidebarSettingsAsync(cancellationToken);
         if (banner is not { Enabled: true })
         {
             return null;
         }
 
-        var image = await mediaRead.CreateReadUrlAsync(banner.MediaId, cancellationToken);
-        return image.Value is { } media
-            ? AdsMapper.ToBannerResponse(banner, media.Url)
-            : null;
+        var image = await mediaReadService.FindReadUrlAsync(banner.MediaId, cancellationToken);
+        return image is null ? null : AdsMapper.ToBannerResponse(banner, image.Url);
     }
 
     public Task<AdBannerSettingsResponse?> GetSettingsAsync(CancellationToken cancellationToken = default) =>
-        repository.FindSidebarSettingsAsync(cancellationToken);
+        adBannerRepository.FindSidebarSettingsAsync(cancellationToken);
 
-    public async Task<ApplicationResult<AdBannerSettingsResponse>> UpdateSidebarAsync(
+    public async Task<AdBannerSettingsResponse> UpdateSidebarAsync(
         Guid actorUserId, UpdateAdBannerRequest request, CancellationToken cancellationToken = default)
     {
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await fookbaseUnitOfWork.BeginTransactionAsync(cancellationToken);
         var result = await SaveSidebarAsync(actorUserId, actorUserId, request, null, cancellationToken);
-        if (result.Succeeded)
-        {
-            await transaction.CommitAsync(cancellationToken);
-        }
-
+        await transaction.CommitAsync(cancellationToken);
         return result;
     }
 
-    internal Task<ApplicationResult<AdBannerSettingsResponse>> PublishProposalAsync(
+    internal Task<AdBannerSettingsResponse> PublishProposalAsync(
         Guid actorUserId, AdProposal proposal, CancellationToken cancellationToken) =>
         SaveSidebarAsync(actorUserId, proposal.UserId, new UpdateAdBannerRequest(
             proposal.UserId, proposal.SponsorName, proposal.AltText, proposal.MediaId, proposal.TargetUrl, true),
@@ -54,44 +47,43 @@ public sealed class AdBannerService(
 
     internal async Task<AdBanner?> FindPublishedBannerForUpdateAsync(Guid proposalId, CancellationToken cancellationToken)
     {
-        await repository.LockSidebarAsync(cancellationToken);
-        var banner = await repository.FindSidebarForUpdateAsync(cancellationToken);
+        await adBannerRepository.LockSidebarAsync(cancellationToken);
+        var banner = await adBannerRepository.FindSidebarForUpdateAsync(cancellationToken);
         return banner is { Enabled: true } && banner.SourceProposalId == proposalId ? banner : null;
     }
 
-    private async Task<ApplicationResult<AdBannerSettingsResponse>> SaveSidebarAsync(Guid actorUserId, Guid mediaOwnerUserId,
+    private async Task<AdBannerSettingsResponse> SaveSidebarAsync(Guid actorUserId, Guid mediaOwnerUserId,
         UpdateAdBannerRequest request, Guid? sourceProposalId, CancellationToken cancellationToken)
     {
-        await repository.LockSidebarAsync(cancellationToken);
-        var banner = await repository.FindSidebarForUpdateAsync(cancellationToken);
+        await adBannerRepository.LockSidebarAsync(cancellationToken);
+        var banner = await adBannerRepository.FindSidebarForUpdateAsync(cancellationToken);
 
-        if (request.UserId is Guid userId && !await repository.UserExistsAsync(userId, cancellationToken))
+        if (request.UserId is Guid userId && !await adBannerRepository.UserExistsAsync(userId, cancellationToken))
         {
-            return ValidationFailure("invalid_ad_user", "The user associated with the banner does not exist.");
+            throw new BusinessException(ErrorCode.INVALID_AD_USER);
         }
 
         await mediaRepository.LockAssetAsync(request.MediaId, cancellationToken);
         var image = await mediaRepository.FindReadyImageAsync(request.MediaId, cancellationToken);
         if (image is null)
         {
-            return ValidationFailure("invalid_ad_image", "The banner media must be a ready image.");
+            throw new BusinessException(ErrorCode.INVALID_AD_IMAGE);
         }
 
         if ((sourceProposalId.HasValue || banner?.MediaId != image.Id) && image.OwnerUserId != mediaOwnerUserId)
         {
-            return ApplicationResult<AdBannerSettingsResponse>.Failure(new ApplicationError(
-                "media_not_owned", "Only the media owner can attach this image.", ApplicationErrorType.FORBIDDEN));
+            throw new BusinessException(ErrorCode.AD_IMAGE_NOT_OWNED);
         }
 
         var sponsorName = request.SponsorName.Trim();
         var altText = request.AltText.Trim();
         var targetUrl = request.TargetUrl.Trim();
-        var now = timeProvider.GetUtcNow();
+        var now = DateTimeOffset.UtcNow;
         if (banner is null)
         {
             banner = new AdBanner(Guid.NewGuid(), request.UserId, sponsorName, altText,
                 request.MediaId, targetUrl, request.Enabled, actorUserId, now, sourceProposalId);
-            await repository.InsertAsync(banner, cancellationToken: cancellationToken);
+            await adBannerRepository.InsertAsync(banner, cancellationToken: cancellationToken);
         }
         else
         {
@@ -99,11 +91,8 @@ public sealed class AdBannerService(
                 targetUrl, request.Enabled, actorUserId, now, sourceProposalId);
         }
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ApplicationResult<AdBannerSettingsResponse>.Success(AdsMapper.ToSettingsResponse(banner));
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
+        return AdsMapper.ToSettingsResponse(banner);
     }
 
-    private static ApplicationResult<AdBannerSettingsResponse> ValidationFailure(string code, string message) =>
-        ApplicationResult<AdBannerSettingsResponse>.Failure(new ApplicationError(
-            code, message, ApplicationErrorType.VALIDATION));
 }

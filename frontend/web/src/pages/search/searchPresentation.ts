@@ -1,4 +1,5 @@
 import type { GlobalSearchResponse, SearchSuggestions, SearchType } from '../../api/search'
+import { normalizeSearchText } from '../../shared/normalizeSearchText'
 
 type DestinationType = Exclude<SearchType, 'all'>
 export function getSearchDestination(type: DestinationType, identifier: string) {
@@ -60,15 +61,13 @@ export function mergeSearchResults(current: GlobalSearchResponse, next: GlobalSe
   }
 }
 
-const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/[đĐ]/g, 'd').toLocaleLowerCase('vi')
-
 export function getHighlightParts(text: string, query: string): Array<{ text: string; match: boolean }> {
-  const needle = fold(query.trim())
+  const needle = normalizeSearchText(query.trim())
   if (!needle) return [{ text, match: false }]
   let normalized = ''
   const positions: Array<{ start: number; end: number }> = []
   for (const { segment, index } of new Intl.Segmenter('vi', { granularity: 'grapheme' }).segment(text)) {
-    const value = fold(segment)
+    const value = normalizeSearchText(segment)
     normalized += value
     for (let i = 0; i < value.length; i++) positions.push({ start: index, end: index + segment.length })
   }

@@ -43,6 +43,11 @@ export default function StoryTray() {
   }, [])
 
   const ownGroup = groups.find((group) => group.stories.some((story) => story.canManage))
+  const removeStory = (storyId: string) => {
+    setSelection(null)
+    setGroups((current) => current.map((group) => ({ ...group, stories: group.stories.filter((story) => story.id !== storyId) }))
+      .filter((group) => group.stories.length > 0))
+  }
 
   return <section className="relative">
     {error && <p className="mb-2 rounded-lg bg-danger/15 px-3 py-2 text-xs text-danger">{error} <button type="button" onClick={() => void load()} className="ml-1 underline">Thử lại</button></p>}
@@ -63,7 +68,7 @@ export default function StoryTray() {
       </button>)}
     </div>
     {groups.length > 5 && <button type="button" onClick={() => trayRef.current?.scrollBy({ left: 360, behavior: 'smooth' })} className="absolute right-2 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full border-0 bg-surface-2 text-2xl text-text shadow-lg cursor-pointer" aria-label="Xem thêm Story">›</button>}
-    {selection && <StoryViewer groups={groups} initialAuthorIndex={selection.authorIndex} initialStoryIndex={selection.storyIndex} onClose={() => setSelection(null)} onStoriesChanged={updateStory} />}
+    {selection && <StoryViewer groups={groups} initialAuthorIndex={selection.authorIndex} initialStoryIndex={selection.storyIndex} onClose={() => setSelection(null)} onStoriesChanged={updateStory} onStoryDeleted={removeStory} />}
     {isCreateOpen && <CreateStoryDialog onClose={() => setIsCreateOpen(false)} onCreated={async () => { await load(); setIsCreateOpen(false) }} />}
   </section>
 }

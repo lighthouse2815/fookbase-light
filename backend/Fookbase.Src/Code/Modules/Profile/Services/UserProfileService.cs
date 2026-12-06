@@ -18,7 +18,7 @@ namespace Fookbase.Api.Modules.Profile.Services;
 public sealed class UserProfileService(
     UserProfileRepository userProfileRepository,
     MediaService mediaService,
-    PhotosService photosService,
+    AlbumMediaService albumMediaService,
     PostsService postsService,
     UserPrivacySettingsService privacySettingsService,
     FookbaseUnitOfWork unitOfWork)
@@ -143,7 +143,7 @@ public sealed class UserProfileService(
                 autoSave: true,
                 cancellationToken: cancellationToken);
 
-            await photosService.AddSystemMediaAsync(
+            await albumMediaService.AddSystemMediaAsync(
                 userId,
                 isAvatar ? PhotoAlbumType.PROFILE_PICTURES : PhotoAlbumType.COVER_PHOTOS,
                 mediaId,

@@ -5,10 +5,10 @@ using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Ads.Repositories;
 
-public sealed class AdProposalRepository(FookbaseDbContextProvider dbContextProvider)
-    : EfCoreRepository<FookbaseDbContext, AdProposal>(dbContextProvider)
+public sealed class AdProposalRepository(FookbaseDbContextProvider fookbaseDbContextProvider)
+    : EfCoreRepository<FookbaseDbContext, AdProposal>(fookbaseDbContextProvider)
 {
-    private readonly FookbaseDbContext dbContext = dbContextProvider.Context;
+    private readonly FookbaseDbContext dbContext = fookbaseDbContextProvider.Context;
 
     internal Task<AdProposal?> FindReadOnlyAsync(Guid id, CancellationToken cancellationToken) =>
         dbContext.AdProposals.AsNoTracking().SingleOrDefaultAsync(proposal => proposal.Id == id, cancellationToken);

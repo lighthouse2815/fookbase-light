@@ -1,21 +1,21 @@
-using Fookbase.Api.Modules.Stories.Mappers;
 using Fookbase.Api.Modules.Stories.DTOs.Responses;
 using Fookbase.Api.Modules.Stories.Entities;
+using Fookbase.Api.Modules.Stories.Mappers;
 using Fookbase.Api.Modules.Stories.Repositories;
-using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Stories.Services;
 
 public sealed class StoryViewsService(
-    StoryViewsRepository repository,
+    StoryViewsRepository storyViewsRepository,
     StoriesRepository storiesRepository,
-    StoryReactionsRepository reactionsRepository,
+    StoryReactionsRepository storyReactionsRepository,
     StoriesService storiesService,
-    FookbaseUnitOfWork unitOfWork,
+    FookbaseUnitOfWork fookbaseUnitOfWork,
     TimeProvider timeProvider)
 {
-    public async Task<ApplicationResult> RecordViewAsync(
+    public async Task RecordViewAsync(
         Guid viewerUserId,
         Guid storyId,
         CancellationToken cancellationToken = default)
@@ -23,19 +23,19 @@ public sealed class StoryViewsService(
         var story = await storiesRepository.FindStoryForUpdateAsync(storyId, cancellationToken);
         if (story is null || !await storiesService.CanAccessAsync(story, viewerUserId, false, cancellationToken))
         {
-            return StoriesService.NotFound();
+            throw new BusinessException(ErrorCode.STORY_NOT_FOUND);
         }
 
         if (story.AuthorUserId == viewerUserId)
         {
-            return ApplicationResult.Success();
+            return;
         }
 
         var now = timeProvider.GetUtcNow();
-        var view = await repository.FindForUpdateAsync(storyId, viewerUserId, cancellationToken);
+        var view = await storyViewsRepository.FindForUpdateAsync(storyId, viewerUserId, cancellationToken);
         if (view is null)
         {
-            await repository.InsertAsync(
+            await storyViewsRepository.InsertAsync(
                 new StoryView(storyId, viewerUserId, now), cancellationToken: cancellationToken);
         }
         else
@@ -43,45 +43,35 @@ public sealed class StoryViewsService(
             view.Refresh(now);
         }
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ApplicationResult.Success();
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task<ApplicationResult<StoryViewersPageResponse>> GetViewersAsync(
+    public async Task<StoryViewersPageResponse> GetViewersAsync(
         Guid actorUserId,
         Guid storyId,
         string? cursorValue,
         int limit,
         CancellationToken cancellationToken = default)
     {
-        if (!StoriesService.TryValidateLimit(limit, out var error))
-        {
-            return ApplicationResult<StoryViewersPageResponse>.Failure(error!);
-        }
+        StoriesService.ValidateLimit(limit);
 
         if (!StoriesService.TryDecodeCursor(cursorValue, out ViewerCursor? cursor))
         {
-            return ApplicationResult<StoryViewersPageResponse>.Failure(new ApplicationError(
-                "invalid_story_viewer_cursor",
-                "The story viewer cursor is invalid.",
-                ApplicationErrorType.VALIDATION));
+            throw new BusinessException(ErrorCode.INVALID_STORY_VIEWER_CURSOR);
         }
 
         var story = await storiesRepository.FindActiveStoryAsync(storyId, cancellationToken);
         if (story is null)
         {
-            return StoriesService.NotFound<StoryViewersPageResponse>();
+            throw new BusinessException(ErrorCode.STORY_NOT_FOUND);
         }
 
         if (story.AuthorUserId != actorUserId)
         {
-            return ApplicationResult<StoryViewersPageResponse>.Failure(new ApplicationError(
-                "story_viewers_forbidden",
-                "Only the story author can see its viewers.",
-                ApplicationErrorType.FORBIDDEN));
+            throw new BusinessException(ErrorCode.STORY_VIEWERS_FORBIDDEN);
         }
 
-        var query = repository.QueryStoryViews(storyId);
+        var query = storyViewsRepository.QueryStoryViews(storyId);
         if (cursor is not null)
         {
             query = query.Where(view =>
@@ -100,7 +90,7 @@ public sealed class StoryViewsService(
         var profiles = await storiesService.LoadProfilesAsync(viewerIds, cancellationToken);
         var reactions = viewerIds.Length == 0
             ? new Dictionary<Guid, StoryReaction>()
-            : await reactionsRepository.LoadReactionsAsync(storyId, viewerIds, cancellationToken);
+            : await storyReactionsRepository.LoadReactionsAsync(storyId, viewerIds, cancellationToken);
         var items = page.Select(view =>
         {
             var profile = profiles.GetValueOrDefault(view.ViewerUserId) ??
@@ -110,11 +100,11 @@ public sealed class StoryViewsService(
                 view.ViewedAtUtc,
                 reactions.GetValueOrDefault(view.ViewerUserId)?.Type.ToString().ToLowerInvariant());
         }).ToArray();
-        return ApplicationResult<StoryViewersPageResponse>.Success(new StoryViewersPageResponse(
+        return new StoryViewersPageResponse(
             items,
             candidates.Count > limit && page.Length > 0
                 ? StoriesService.EncodeCursor(new ViewerCursor(page[^1].ViewedAtUtc, page[^1].ViewerUserId))
-                : null));
+                : null);
     }
 
     private sealed record ViewerCursor(DateTimeOffset ViewedAtUtc, Guid ViewerUserId);

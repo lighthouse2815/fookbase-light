@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
-import { useQueryClient, type InfiniteData } from '@tanstack/react-query'
+import { useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { ApiError } from '../../../api/client'
 import { friendsApi } from '../../../api/friends'
 import { postsApi } from '../../../api/posts'
 import type { Comment, CommentAuthor, MediaAccess, Post, PostReaction, SavedPostsPage } from '../../../api/posts'
-import { resolveProfileImageUrl } from '../../../api/users'
+import { currentProfileQueryKey, resolveProfileImageUrl, usersApi } from '../../../api/users'
 import type { UserProfile } from '../../../api/users'
 import ReportButton from '../../../shared/components/ReportButton'
 import AppDialog from '../../../shared/components/AppDialog'
@@ -300,11 +300,23 @@ export default function LivePostCard({
   const currentDiscussionRef = useRef(discussion)
   const draftVersionRef = useRef(0)
   const replyVersionRef = useRef(0)
+  const { data: viewerProfile } = useQuery({
+    queryKey: currentProfileQueryKey(currentUserId),
+    queryFn: usersApi.getCurrent,
+    enabled: isCommentsDialogOpen || isPhotoOpen,
+    staleTime: 60_000,
+  })
   const commentAuthors = useMemo(() => {
     const authors: Record<string, CommentAuthor> = {}
     comments.forEach((comment) => { if (comment.author) authors[comment.author.userId] = comment.author })
+    if (viewerProfile?.userId === currentUserId) {
+      authors[currentUserId] = {
+        userId: currentUserId, username: '',
+        displayName: viewerProfile.displayName, avatarUrl: viewerProfile.avatarUrl,
+      }
+    }
     return authors
-  }, [comments])
+  }, [comments, currentUserId, viewerProfile])
   const isAuthor = post.authorUserId === currentUserId
   const canPinPost = allowProfilePin && isAuthor && post.containerType === 'profile'
   const displayAuthor = post.displayAuthor

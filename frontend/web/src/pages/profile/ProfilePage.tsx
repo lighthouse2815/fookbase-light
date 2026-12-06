@@ -8,7 +8,7 @@ import { mediaApi } from '../../api/media'
 import { postsApi } from '../../api/posts'
 import type { Post as ApiPost } from '../../api/posts'
 import { privacyApi } from '../../api/privacy'
-import { resolveProfileImageUrl, usersApi } from '../../api/users'
+import { currentProfileQueryKey, resolveProfileImageUrl, usersApi } from '../../api/users'
 import type { CurrentUserProfile, UserProfile } from '../../api/users'
 import { useAuth } from '../../auth/useAuth'
 import { formatNumber } from '../../shared/formatNumber'
@@ -386,6 +386,7 @@ export default function ProfilePage() {
         ? await usersApi.updateAvatar(mediaId)
         : await usersApi.updateCover(mediaId)
       setProfile(updatedProfile)
+      queryClient.setQueryData(currentProfileQueryKey(updatedProfile.userId), updatedProfile)
       await Promise.all([
         loadProfilePosts(updatedProfile.userId),
         loadProfilePhotos(updatedProfile.userId),
@@ -415,7 +416,10 @@ export default function ProfilePage() {
           uploading={profileMediaUpload}
           photoError={profilePhotoError}
           onChoosePhoto={(kind) => (kind === 'avatar' ? avatarInputRef : coverInputRef).current?.click()}
-          onProfileUpdated={setProfile}
+          onProfileUpdated={(updatedProfile) => {
+            setProfile(updatedProfile)
+            queryClient.setQueryData(currentProfileQueryKey(updatedProfile.userId), updatedProfile)
+          }}
           onClose={() => setProfileEditorView(null)}
         />
       )}

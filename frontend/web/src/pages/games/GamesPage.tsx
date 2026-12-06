@@ -254,7 +254,7 @@ export default function GamesPage() {
       </Link>
       <section className="my-6" aria-labelledby="hosted-games-title">
         <div className="games-library__heading">
-          <h2 id="hosted-games-title">Game từ trang khác</h2>
+          <h2 id="hosted-games-title">Game của lighthouse2815</h2>
         </div>
         <div className="games-library__grid">
           {hostedGames.map((game) => (

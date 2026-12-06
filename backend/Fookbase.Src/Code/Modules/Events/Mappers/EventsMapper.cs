@@ -15,6 +15,7 @@ internal static partial class EventsMapper
         int goingCount,
         int interestedCount,
         string? viewerRsvpStatus,
+        DateTimeOffset? viewerRespondedAtUtc,
         bool canManage,
         bool canPost);
 

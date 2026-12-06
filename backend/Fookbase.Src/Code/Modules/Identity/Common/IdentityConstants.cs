@@ -12,13 +12,12 @@ public static class IdentityModuleConstants
     {
         public const string GoogleScheme = "Google";
         public const string ExternalScheme = "GoogleExternal";
+        public const string ClientItem = "fookbase.client";
 
         public static class Clients
         {
             public const string Web = "web";
             public const string ZolaLight = "zola-light";
-            public const string Mobile = "mobile";
-            public const string ZolaMobile = "zola-mobile";
         }
     }
 

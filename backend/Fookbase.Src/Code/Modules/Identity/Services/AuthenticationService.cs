@@ -6,7 +6,6 @@ using Fookbase.Api.Modules.Identity.DTOs.Responses;
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Identity.Domain.Enums;
 using Fookbase.Api.Modules.Identity.Entities;
-using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -34,19 +33,22 @@ public sealed class AuthenticationService(
         string? userAgent,
         CancellationToken cancellationToken = default)
     {
-        var contact = ContactIdentifier.Parse(request.Identifier!);
-        var user = await FindByIdentifierAsync(contact, cancellationToken);
+        var identifier = request.Identifier!.Trim();
+        var user = EmailOrPhoneNumberAttribute.IsValidIdentifier(identifier)
+            ? await FindByIdentifierAsync(ContactIdentifier.Parse(identifier), cancellationToken)
+            : null;
+        user ??= await userManager.FindByNameAsync(identifier);
 
         if (user is null || !user.IsActive || await userManager.IsLockedOutAsync(user) ||
             await accountModerationService.IsUnavailableAsync(user.Id, cancellationToken))
         {
-            throw Failure(ErrorCode.INVALID_CREDENTIALS);
+            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
         }
 
         if (!await userManager.CheckPasswordAsync(user, request.Password!))
         {
             await userManager.AccessFailedAsync(user);
-            throw Failure(ErrorCode.INVALID_CREDENTIALS);
+            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
         }
 
         await userManager.ResetAccessFailedCountAsync(user);
@@ -64,7 +66,7 @@ public sealed class AuthenticationService(
         if (!user.IsActive || await userManager.IsLockedOutAsync(user) ||
             await accountModerationService.IsUnavailableAsync(user.Id, cancellationToken))
         {
-            throw Failure(ErrorCode.INVALID_EXTERNAL_LOGIN);
+            throw new BusinessException(ErrorCode.INVALID_EXTERNAL_LOGIN);
         }
 
         return await CompleteLoginAsync(
@@ -82,20 +84,20 @@ public sealed class AuthenticationService(
     {
         if (string.IsNullOrWhiteSpace(request.Challenge) || string.IsNullOrWhiteSpace(request.Code) ||
             !Guid.TryParseExact(request.Challenge, "N", out var challengeId))
-            throw Failure(ErrorCode.INVALID_TWO_FACTOR_CHALLENGE);
+            throw new BusinessException(ErrorCode.INVALID_TWO_FACTOR_CHALLENGE);
         var now = timeProvider.GetUtcNow();
         var challenge = await repository.FindTwoFactorChallengeForUpdateAsync(challengeId, cancellationToken);
         if (challenge is null || !challenge.IsUsableAt(now))
-            throw Failure(ErrorCode.INVALID_TWO_FACTOR_CHALLENGE);
+            throw new BusinessException(ErrorCode.INVALID_TWO_FACTOR_CHALLENGE);
         var user = await userManager.FindByIdAsync(challenge.UserId.ToString());
         if (user is null || !user.IsActive || !user.TwoFactorEnabled ||
             await accountModerationService.IsUnavailableAsync(user.Id, cancellationToken))
-            throw Failure(ErrorCode.INVALID_TWO_FACTOR_CHALLENGE);
+            throw new BusinessException(ErrorCode.INVALID_TWO_FACTOR_CHALLENGE);
         var recoveryCode = request.Code.Trim();
         var valid = await VerifyAuthenticatorCodeAsync(user, recoveryCode) ||
             (await userManager.RedeemTwoFactorRecoveryCodeAsync(user, recoveryCode)).Succeeded;
         if (!valid)
-            throw Failure(ErrorCode.INVALID_TWO_FACTOR_CODE);
+            throw new BusinessException(ErrorCode.INVALID_TWO_FACTOR_CODE);
 
         if (challenge.PendingExternalProvider is not null && challenge.PendingExternalProviderKey is not null)
         {
@@ -107,7 +109,7 @@ public sealed class AuthenticationService(
                     challenge.PendingExternalProvider));
             if (!addLogin.Succeeded)
             {
-                throw Failure(ErrorCode.INVALID_TWO_FACTOR_CHALLENGE);
+                throw new BusinessException(ErrorCode.INVALID_TWO_FACTOR_CHALLENGE);
             }
         }
 
@@ -122,7 +124,7 @@ public sealed class AuthenticationService(
     {
         if (string.IsNullOrWhiteSpace(request.RefreshToken))
         {
-            throw Failure(ErrorCode.INVALID_REFRESH_TOKEN);
+            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
         }
 
         var tokenHash = tokenService.HashRefreshToken(request.RefreshToken);
@@ -131,19 +133,19 @@ public sealed class AuthenticationService(
 
         if (currentToken is null || !currentToken.IsActiveAt(now))
         {
-            throw Failure(ErrorCode.INVALID_REFRESH_TOKEN);
+            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
         }
 
         var user = await userManager.FindByIdAsync(currentToken.UserId.ToString());
         if (user is null || !user.IsActive || await accountModerationService.IsUnavailableAsync(user.Id, cancellationToken))
         {
-            throw Failure(ErrorCode.INVALID_REFRESH_TOKEN);
+            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
         }
 
         var session = await repository.FindSessionForUpdateAsync(currentToken.SessionId, cancellationToken);
         if (session is null || session.UserId != user.Id || !session.IsActiveAt(now))
         {
-            throw Failure(ErrorCode.INVALID_REFRESH_TOKEN);
+            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
         }
 
         var replacement = tokenService.CreateRefreshToken(user.Id, session.Id, now);
@@ -155,7 +157,7 @@ public sealed class AuthenticationService(
 
         if (!rotated)
         {
-            throw Failure(ErrorCode.INVALID_REFRESH_TOKEN);
+            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
         }
 
         session.Touch(now);
@@ -172,7 +174,7 @@ public sealed class AuthenticationService(
     {
         if (string.IsNullOrWhiteSpace(request.RefreshToken))
         {
-            throw Failure(ErrorCode.INVALID_REFRESH_TOKEN);
+            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
         }
 
         var now = timeProvider.GetUtcNow();
@@ -180,7 +182,7 @@ public sealed class AuthenticationService(
             userId, tokenService.HashRefreshToken(request.RefreshToken), cancellationToken);
         if (currentToken is null)
         {
-            throw Failure(ErrorCode.INVALID_REFRESH_TOKEN);
+            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
         }
 
         await RevokeSessionAsync(userId, currentToken.SessionId, now, cancellationToken);
@@ -209,7 +211,7 @@ public sealed class AuthenticationService(
     internal async Task<User> GetActiveUserAsync(Guid userId)
     {
         var user = await userManager.FindByIdAsync(userId.ToString());
-        return user is { IsActive: true } ? user : throw Failure(ErrorCode.INVALID_ACCESS_TOKEN);
+        return user is { IsActive: true } ? user : throw new BusinessException(ErrorCode.INVALID_ACCESS_TOKEN);
     }
 
     private async Task<object> CompleteLoginAsync(
@@ -302,7 +304,7 @@ public sealed class AuthenticationService(
     {
         var session = await repository.FindUserSessionForUpdateAsync(sessionId, userId, cancellationToken);
         if (session is null)
-            throw Failure(ErrorCode.SESSION_NOT_FOUND, ApplicationErrorType.NOT_FOUND);
+            throw new BusinessException(ErrorCode.SESSION_NOT_FOUND);
         session.Revoke(now);
         await repository.RevokeSessionRefreshTokensAsync(sessionId, now, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -316,10 +318,4 @@ public sealed class AuthenticationService(
         await repository.RevokeSessionsAsync(sessionIds, now, cancellationToken);
         await repository.RevokeSessionsRefreshTokensAsync(sessionIds, now, cancellationToken);
     }
-
-    private static BusinessException Failure(
-        ErrorCode errorCode,
-        ApplicationErrorType type = ApplicationErrorType.UNAUTHORIZED,
-        IReadOnlyDictionary<string, string[]>? details = null) =>
-        new(new ApplicationError(errorCode.Code, errorCode.Message, type, details));
 }

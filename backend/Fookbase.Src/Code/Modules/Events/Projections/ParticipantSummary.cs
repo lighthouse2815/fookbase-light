@@ -5,4 +5,5 @@ namespace Fookbase.Api.Modules.Events.Projections;
 internal sealed record ParticipantSummary(
     int GoingCount,
     int InterestedCount,
-    EventParticipantStatus? ViewerStatus);
+    EventParticipantStatus? ViewerStatus,
+    DateTimeOffset? ViewerRespondedAtUtc);

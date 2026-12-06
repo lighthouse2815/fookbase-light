@@ -6,10 +6,10 @@ using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Ads.Repositories;
 
-public sealed class AdBannerRepository(FookbaseDbContextProvider dbContextProvider)
-    : EfCoreRepository<FookbaseDbContext, AdBanner>(dbContextProvider)
+public sealed class AdBannerRepository(FookbaseDbContextProvider fookbaseDbContextProvider)
+    : EfCoreRepository<FookbaseDbContext, AdBanner>(fookbaseDbContextProvider)
 {
-    private readonly FookbaseDbContext dbContext = dbContextProvider.Context;
+    private readonly FookbaseDbContext dbContext = fookbaseDbContextProvider.Context;
 
     internal Task<AdBannerSettingsResponse?> FindSidebarSettingsAsync(CancellationToken cancellationToken) =>
         dbContext.Database.CurrentTransaction is null && ServiceProvider.GetService<AdBannerReadCache>() is { } cache

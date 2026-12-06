@@ -39,6 +39,10 @@ export default function StoryArchivePage() {
     stories: [...stories].reverse(),
   }], [stories])
   const updateStory = (updated: StoryUpdate) => setStories((current) => current.map((story) => story.id === updated.id ? { ...story, ...updated } : story))
+  const removeStory = (storyId: string) => {
+    setSelectedIndex(null)
+    setStories((current) => current.filter((story) => story.id !== storyId))
+  }
 
   return <main className="mx-auto min-h-screen w-full max-w-4xl px-3 py-6 sm:px-6">
     <div className="mb-5 flex items-center gap-4">
@@ -68,7 +72,7 @@ export default function StoryArchivePage() {
     )}
     <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">{stories.map((story, index) => <button key={story.id} type="button" onClick={() => setSelectedIndex(index)} className="group relative aspect-[9/14] overflow-hidden rounded-xl border border-border bg-surface-2 text-left"><ArchivePreview story={story} /><span className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/90 to-transparent px-3 pb-3 pt-12 text-xs text-white"><span className="line-clamp-2">{story.caption ?? 'Story'}</span><span className="mt-1 block text-white/65">{new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(story.createdAtUtc))}</span></span></button>)}</div>
     {nextCursor && <div className="mt-5 text-center"><button type="button" disabled={isLoadingMore} onClick={() => void load(nextCursor)} className="rounded-lg border border-border bg-surface px-4 py-2 text-sm font-semibold text-text disabled:opacity-50">{isLoadingMore ? 'Đang tải…' : 'Tải thêm'}</button></div>}
-    {selectedIndex !== null && groups[0]?.stories.length > 0 && <StoryViewer groups={groups} initialAuthorIndex={0} initialStoryIndex={groups[0].stories.length - 1 - selectedIndex} onClose={() => setSelectedIndex(null)} onStoriesChanged={updateStory} />}
+    {selectedIndex !== null && groups[0]?.stories.length > 0 && <StoryViewer groups={groups} initialAuthorIndex={0} initialStoryIndex={groups[0].stories.length - 1 - selectedIndex} onClose={() => setSelectedIndex(null)} onStoriesChanged={updateStory} onStoryDeleted={removeStory} />}
   </main>
 }
 

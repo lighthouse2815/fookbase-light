@@ -5,20 +5,19 @@ using Fookbase.Api.Modules.Admin.Entities;
 using Fookbase.Api.Modules.Admin.Mappers;
 using Fookbase.Api.Modules.Admin.Repositories;
 using Fookbase.Api.Modules.Identity.DTOs.Responses;
-using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Admin.Services;
 
 public sealed class CommunityModerationService(
-    AdminRepository repository,
-    FookbaseUnitOfWork unitOfWork,
-    TimeProvider timeProvider)
+    AdminRepository adminRepository,
+    FookbaseUnitOfWork fookbaseUnitOfWork)
 {
     public async Task<PagedResponse<AdminCommunityResponse>> GetCommunitiesAsync(
         ReportTargetType targetType, AdminCommunityPageRequest request, CancellationToken cancellationToken)
     {
-        var communities = repository.QueryCommunities(targetType);
+        var communities = adminRepository.QueryCommunities(targetType);
         if (!string.IsNullOrWhiteSpace(request.Query))
         {
             var query = request.Query.Trim().ToLowerInvariant();
@@ -35,47 +34,47 @@ public sealed class CommunityModerationService(
 
     public Task<ModerationActionPageResponse> GetHistoryAsync(
         ReportTargetType targetType, Guid targetId, ModerationHistoryRequest request, CancellationToken cancellationToken) =>
-        ModerationService.LoadHistoryAsync(repository.QueryTargetModerationHistory(targetType, targetId),
+        ModerationService.LoadHistoryAsync(adminRepository.QueryTargetModerationHistory(targetType, targetId),
             request.Cursor, request.Limit, cancellationToken);
 
-    public Task<ApplicationResult<ModerationActionResponse>> SetRestrictionAsync(
+    public Task<ModerationActionResponse> SetRestrictionAsync(
         Guid moderatorUserId, ReportTargetType targetType, Guid targetId, UpdateCommunityRestrictionRequest request,
         CancellationToken cancellationToken) =>
         SetRestrictionAsync(moderatorUserId, targetType, targetId, request.Restricted!.Value,
             request.Reason, request.InternalNote, null, cancellationToken);
 
-    public async Task<ApplicationResult<ModerationActionResponse>> RestrictFromReportAsync(
+    public async Task<ModerationActionResponse> RestrictFromReportAsync(
         Guid moderatorUserId, Guid reportId, ModerationReasonRequest request, CancellationToken cancellationToken)
     {
-        var report = await repository.FindReportForUpdateAsync(reportId, cancellationToken);
+        var report = await adminRepository.FindReportForUpdateAsync(reportId, cancellationToken);
         if (report is null)
-            return Failure("report_not_found", "The report was not found.", ApplicationErrorType.NOT_FOUND);
+            throw new BusinessException(ErrorCode.REPORT_NOT_FOUND);
         if (report.TargetType is not (ReportTargetType.PAGE or ReportTargetType.GROUP))
-            return Failure("invalid_community_report", "Only reports about pages or groups can restrict a community.", ApplicationErrorType.VALIDATION);
+            throw new BusinessException(ErrorCode.INVALID_COMMUNITY_REPORT);
         if (report.Status is not (ContentReportStatus.PENDING or ContentReportStatus.REVIEWED))
-            return Failure("report_already_closed", "The report has already been closed.", ApplicationErrorType.CONFLICT);
+            throw new BusinessException(ErrorCode.REPORT_ALREADY_CLOSED);
 
         return await SetRestrictionAsync(moderatorUserId, report.TargetType, report.TargetId, true,
             request.Reason, request.InternalNote, report, cancellationToken);
     }
 
-    private async Task<ApplicationResult<ModerationActionResponse>> SetRestrictionAsync(
+    private async Task<ModerationActionResponse> SetRestrictionAsync(
         Guid moderatorUserId, ReportTargetType targetType, Guid targetId, bool restricted,
         string? reason, string? internalNote, ContentReport? report, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(reason))
-            return Failure("moderation_reason_required", "A moderation reason is required.", ApplicationErrorType.VALIDATION);
+            throw new BusinessException(ErrorCode.MODERATION_REASON_REQUIRED);
 
-        var now = timeProvider.GetUtcNow();
+        var now = DateTimeOffset.UtcNow;
         Guid ownerUserId;
         ModerationActionType actionType;
         if (targetType == ReportTargetType.PAGE)
         {
-            var page = await repository.FindPageForModerationAsync(targetId, cancellationToken);
+            var page = await adminRepository.FindPageForModerationAsync(targetId, cancellationToken);
             if (page is null)
-                return Failure("page_not_found", "The page was not found.", ApplicationErrorType.NOT_FOUND);
+                throw new BusinessException(ErrorCode.PAGE_NOT_FOUND);
             if ((page.ModerationRestrictedAtUtc is not null) == restricted && report is null)
-                return RestrictionConflict();
+                throw new BusinessException(ErrorCode.COMMUNITY_RESTRICTION_CONFLICT);
 
             ownerUserId = page.Members.FirstOrDefault()?.UserId ?? page.CreatedByUserId;
             actionType = restricted ? ModerationActionType.HIDE_PAGE : ModerationActionType.RESTORE_PAGE;
@@ -83,11 +82,11 @@ public sealed class CommunityModerationService(
         }
         else
         {
-            var group = await repository.FindGroupForModerationAsync(targetId, cancellationToken);
+            var group = await adminRepository.FindGroupForModerationAsync(targetId, cancellationToken);
             if (group is null)
-                return Failure("group_not_found", "The group was not found.", ApplicationErrorType.NOT_FOUND);
+                throw new BusinessException(ErrorCode.GROUP_NOT_FOUND);
             if ((group.ModerationRestrictedAtUtc is not null) == restricted && report is null)
-                return RestrictionConflict();
+                throw new BusinessException(ErrorCode.COMMUNITY_RESTRICTION_CONFLICT);
 
             ownerUserId = group.OwnerUserId;
             actionType = restricted ? ModerationActionType.LOCK_GROUP : ModerationActionType.UNLOCK_GROUP;
@@ -97,22 +96,16 @@ public sealed class CommunityModerationService(
         report?.UpdateStatus(ContentReportStatus.RESOLVED, now);
         var action = new ModerationAction(report?.Id, moderatorUserId, ownerUserId, targetType, targetId,
             actionType, reason, internalNote, now);
-        await repository.InsertAsync(action, cancellationToken: cancellationToken);
+        await adminRepository.InsertAsync(action, cancellationToken: cancellationToken);
         try
         {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
+            await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateConcurrencyException)
         {
-            return RestrictionConflict();
+            throw new BusinessException(ErrorCode.COMMUNITY_RESTRICTION_CONFLICT);
         }
 
-        return ApplicationResult<ModerationActionResponse>.Success(AdminMapper.ToActionResponse(action));
+        return AdminMapper.ToActionResponse(action);
     }
-
-    private static ApplicationResult<ModerationActionResponse> RestrictionConflict() =>
-        Failure("community_restriction_conflict", "The moderation state has changed. Refresh and try again.", ApplicationErrorType.CONFLICT);
-
-    private static ApplicationResult<ModerationActionResponse> Failure(string code, string message, ApplicationErrorType type) =>
-        ApplicationResult<ModerationActionResponse>.Failure(new ApplicationError(code, message, type));
 }

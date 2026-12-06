@@ -5,34 +5,35 @@ using Fookbase.Api.Modules.Groups.DTOs.Responses;
 using Fookbase.Api.Modules.Groups.Entities;
 using Fookbase.Api.Modules.Groups.Mappers;
 using Fookbase.Api.Modules.Groups.Repositories;
+using Fookbase.Api.Modules.Media.DTOs.Responses;
 using Fookbase.Api.Modules.Media.Services;
 using Fookbase.Api.Modules.Posts.Domain.Enums;
 using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Posts.Services;
-using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Groups.Services;
 
 public sealed class GroupsService(
-    GroupsRepository repository,
-    FookbaseUnitOfWork unitOfWork,
+    GroupsRepository groupsRepository,
+    FookbaseUnitOfWork fookbaseUnitOfWork,
     GroupPostAccessService groupPostAccessService,
     MediaService mediaService,
-    PostsService postsService,
-    TimeProvider timeProvider)
+    MediaReadService mediaReadService,
+    PostsService postsService)
 {
     public const int DefaultPageSize = 20;
     public const int MaximumPageSize = 50;
 
-    public async Task<ApplicationResult<GroupResponse>> CreateAsync(
+    public async Task<GroupResponse> CreateAsync(
         Guid actorUserId,
         CreateGroupRequest request,
         CancellationToken cancellationToken = default)
     {
         var privacy = Enum.Parse<GroupPrivacy>(request.Privacy, true);
 
-        var now = timeProvider.GetUtcNow();
+        var now = DateTimeOffset.UtcNow;
         var group = new Group(
             Guid.NewGuid(),
             request.Name,
@@ -41,31 +42,31 @@ public sealed class GroupsService(
             actorUserId,
             now);
         var owner = new GroupMember(group.Id, actorUserId, GroupMemberRole.OWNER, now);
-        await repository.InsertAsync(group, cancellationToken: cancellationToken);
-        repository.AddGroupMember(owner);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ApplicationResult<GroupResponse>.Success(GroupsMapper.ToGroupResponse(group, 1, owner.Role));
+        await groupsRepository.InsertAsync(group, cancellationToken: cancellationToken);
+        groupsRepository.AddGroupMember(owner);
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
+        return GroupsMapper.ToGroupResponse(group, 1, owner.Role);
     }
 
-    public async Task<ApplicationResult<GroupResponse>> GetAsync(
+    public async Task<GroupResponse> GetAsync(
         Guid groupId,
         Guid? viewerUserId,
         CancellationToken cancellationToken = default)
     {
-        var group = await repository.FindActiveGroupAsync(groupId, cancellationToken);
+        var group = await groupsRepository.FindActiveGroupAsync(groupId, cancellationToken);
         if (group is null ||
             !await groupPostAccessService.CanViewGroupAsync(group, viewerUserId, cancellationToken))
         {
-            return ApplicationResult<GroupResponse>.Failure(GroupErrors.NotFound);
+            throw new BusinessException(ErrorCode.GROUP_NOT_FOUND);
         }
 
         var viewerRole = viewerUserId is null
             ? null
-            : await repository.GetMemberRoleAsync(groupId, viewerUserId.Value, cancellationToken);
-        return ApplicationResult<GroupResponse>.Success(GroupsMapper.ToGroupResponse(group, group.MemberCount, viewerRole));
+            : await groupsRepository.GetMemberRoleAsync(groupId, viewerUserId.Value, cancellationToken);
+        return GroupsMapper.ToGroupResponse(group, group.MemberCount, viewerRole);
     }
 
-    public async Task<ApplicationResult<GroupCursorPageResponse<GroupResponse>>> GetMineAsync(
+    public async Task<GroupCursorPageResponse<GroupResponse>> GetMineAsync(
         Guid actorUserId,
         string? cursorValue,
         int limit,
@@ -73,8 +74,8 @@ public sealed class GroupsService(
     {
         var cursor = GroupCursor.DecodeOrNull(cursorValue);
         var query =
-            from membership in repository.QueryGroupMembers()
-            join itemGroup in repository.QueryGroups() on membership.GroupId equals itemGroup.Id
+            from membership in groupsRepository.QueryGroupMembers()
+            join itemGroup in groupsRepository.QueryGroups() on membership.GroupId equals itemGroup.Id
             where membership.UserId == actorUserId && itemGroup.DeletedAtUtc == null
             select new { Group = itemGroup, membership.Role };
         if (cursor is not null)
@@ -91,16 +92,16 @@ public sealed class GroupsService(
             .Take(limit + 1)
             .ToListAsync(cancellationToken);
         var page = candidates.Take(limit).ToList();
-        return ApplicationResult<GroupCursorPageResponse<GroupResponse>>.Success(
-            new GroupCursorPageResponse<GroupResponse>(
-                page.Select(item => GroupsMapper.ToGroupResponse(
-                    item.Group,
-                    item.Group.MemberCount,
-                    item.Role)).ToList(),
-                candidates.Count > limit ? GroupCursor.Encode(page[^1].Group.CreatedAtUtc, page[^1].Group.Id) : null));
+        return new GroupCursorPageResponse<GroupResponse>(
+            page.Select(item => GroupsMapper.ToGroupResponse(
+                item.Group,
+                item.Group.MemberCount,
+                item.Role)).ToList(),
+            candidates.Count > limit ? GroupCursor.Encode(page[^1].Group.CreatedAtUtc, page[^1].Group.Id) : null);
     }
 
-    public async Task<ApplicationResult<GroupCursorPageResponse<GroupResponse>>> DiscoverAsync(
+    public async Task<GroupCursorPageResponse<GroupResponse>> DiscoverAsync(
+        Guid? viewerUserId,
         string? queryText,
         string? cursorValue,
         int limit,
@@ -108,8 +109,14 @@ public sealed class GroupsService(
     {
         var cursor = GroupCursor.DecodeOrNull(cursorValue);
         var normalizedQuery = queryText?.Trim().ToLowerInvariant();
-        var query = repository.QueryGroups().Where(group =>
+        var query = groupsRepository.QueryGroups().Where(group =>
             group.DeletedAtUtc == null && group.Privacy == GroupPrivacy.PUBLIC);
+        if (viewerUserId is { } userId)
+        {
+            var memberships = groupsRepository.QueryGroupMembers().Where(member => member.UserId == userId);
+            query = query.Where(group => !memberships.Any(member => member.GroupId == group.Id));
+        }
+
         if (!string.IsNullOrWhiteSpace(normalizedQuery))
         {
             query = query.Where(group =>
@@ -131,29 +138,28 @@ public sealed class GroupsService(
             .Take(limit + 1)
             .ToListAsync(cancellationToken);
         var page = candidates.Take(limit).ToList();
-        return ApplicationResult<GroupCursorPageResponse<GroupResponse>>.Success(
-            new GroupCursorPageResponse<GroupResponse>(
-                page.Select(group => GroupsMapper.ToGroupResponse(group, group.MemberCount, null))
-                    .ToList(),
-                candidates.Count > limit ? GroupCursor.Encode(page[^1].CreatedAtUtc, page[^1].Id) : null));
+        return new GroupCursorPageResponse<GroupResponse>(
+            page.Select(group => GroupsMapper.ToGroupResponse(group, group.MemberCount, null))
+                .ToList(),
+            candidates.Count > limit ? GroupCursor.Encode(page[^1].CreatedAtUtc, page[^1].Id) : null);
     }
 
-    public async Task<ApplicationResult<GroupResponse>> UpdateAsync(
+    public async Task<GroupResponse> UpdateAsync(
         Guid actorUserId,
         Guid groupId,
         UpdateGroupRequest request,
         CancellationToken cancellationToken = default)
     {
-        var group = await repository.FindActiveGroupAsync(groupId, cancellationToken);
+        var group = await groupsRepository.FindActiveGroupAsync(groupId, cancellationToken);
         if (group is null)
         {
-            return ApplicationResult<GroupResponse>.Failure(GroupErrors.NotFound);
+            throw new BusinessException(ErrorCode.GROUP_NOT_FOUND);
         }
 
-        var actorRole = await repository.GetMemberRoleAsync(groupId, actorUserId, cancellationToken);
+        var actorRole = await groupsRepository.GetMemberRoleAsync(groupId, actorUserId, cancellationToken);
         if (!CanManageGroup(actorRole))
         {
-            return ApplicationResult<GroupResponse>.Failure(GroupErrors.Forbidden);
+            throw new BusinessException(ErrorCode.GROUP_FORBIDDEN);
         }
 
         var privacy = Enum.Parse<GroupPrivacy>(request.Privacy, true);
@@ -163,22 +169,18 @@ public sealed class GroupsService(
         var desiredCoverMediaId = request.RemoveCover ? null : request.CoverMediaId ?? group.CoverMediaId;
         if (request.CoverMediaId is not null)
         {
-            var media = await mediaService.ValidateGroupCoverImageAsync(
+            await mediaService.ValidateGroupCoverImageAsync(
                 actorUserId,
                 request.CoverMediaId.Value,
                 cancellationToken);
-            if (!media.Succeeded)
-            {
-                return ApplicationResult<GroupResponse>.Failure(media.Error!);
-            }
         }
 
         await using var transaction = coverChanged
-            ? await unitOfWork.BeginTransactionAsync(cancellationToken)
+            ? await fookbaseUnitOfWork.BeginTransactionAsync(cancellationToken)
             : null;
-        group.Update(request.Name, request.Description, privacy, timeProvider.GetUtcNow());
-        group.SetCover(desiredCoverMediaId, timeProvider.GetUtcNow());
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        group.Update(request.Name, request.Description, privacy, DateTimeOffset.UtcNow);
+        group.SetCover(desiredCoverMediaId, DateTimeOffset.UtcNow);
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
         if (transaction is not null)
         {
             await postsService.CreateImageUpdatePostAsync(
@@ -192,43 +194,43 @@ public sealed class GroupsService(
             await transaction.CommitAsync(cancellationToken);
         }
 
-        return ApplicationResult<GroupResponse>.Success(GroupsMapper.ToGroupResponse(group, group.MemberCount, actorRole));
+        return GroupsMapper.ToGroupResponse(group, group.MemberCount, actorRole);
     }
 
-    public async Task<ApplicationResult> DeleteAsync(
+    public async Task DeleteAsync(
         Guid actorUserId,
         Guid groupId,
         CancellationToken cancellationToken = default)
     {
-        var group = await repository.FindActiveGroupAsync(groupId, cancellationToken);
+        var group = await groupsRepository.FindActiveGroupAsync(groupId, cancellationToken);
         if (group is null)
         {
-            return ApplicationResult.Failure(GroupErrors.NotFound);
+            throw new BusinessException(ErrorCode.GROUP_NOT_FOUND);
         }
 
-        if (await repository.GetMemberRoleAsync(groupId, actorUserId, cancellationToken) != GroupMemberRole.OWNER)
+        if (await groupsRepository.GetMemberRoleAsync(groupId, actorUserId, cancellationToken) != GroupMemberRole.OWNER)
         {
-            return ApplicationResult.Failure(GroupErrors.Forbidden);
+            throw new BusinessException(ErrorCode.GROUP_FORBIDDEN);
         }
 
-        group.Delete(timeProvider.GetUtcNow());
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ApplicationResult.Success();
+        group.Delete(DateTimeOffset.UtcNow);
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task<ApplicationResult<Guid>> GetCoverMediaIdAsync(
+    public async Task<MediaReadUrlResponse> GetCoverAsync(
         Guid groupId,
         Guid? viewerUserId,
         CancellationToken cancellationToken = default)
     {
-        var group = await repository.FindActiveGroupAsync(groupId, cancellationToken);
+        var group = await groupsRepository.FindActiveGroupAsync(groupId, cancellationToken);
         if (group?.CoverMediaId is null ||
             !await groupPostAccessService.CanViewGroupAsync(group, viewerUserId, cancellationToken))
         {
-            return ApplicationResult<Guid>.Failure(GroupErrors.NotFound);
+            throw new BusinessException(ErrorCode.GROUP_NOT_FOUND);
         }
 
-        return ApplicationResult<Guid>.Success(group.CoverMediaId.Value);
+        return await mediaReadService.FindReadUrlAsync(group.CoverMediaId.Value, cancellationToken)
+            ?? throw new BusinessException(ErrorCode.NOT_FOUND);
     }
 
     private static bool CanManageGroup(GroupMemberRole? role) =>

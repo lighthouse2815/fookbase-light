@@ -56,11 +56,11 @@ CI chạy Expo Doctor, typecheck, lint và export. Workflow thủ công **Androi
 
 Bản build Fookbase Mobile đã liên kết EAS lấy project ID từ cấu hình EAS. Với cấu hình thủ công, đặt `FOOKBASE_EAS_PROJECT_ID`. Trên Android, đặt `FOOKBASE_GOOGLE_SERVICES_FILE` trỏ tới tệp Firebase của đúng package Android tại môi trường build. Cấu hình thông tin xác thực FCM trong EAS và bật `PushNotifications__Enabled=true` trên API. Cần tạo lại bản build native sau khi thêm cấu hình.
 
-Sau khi người dùng cấp quyền, app đăng ký Expo push token với API. Chạm vào thông báo tin nhắn sẽ mở cuộc trò chuyện tương ứng.
+Sau khi người dùng cấp quyền, app đăng ký Expo push token qua `POST /api/notifications/push-tokens/mobile`. Chạm vào thông báo tin nhắn sẽ mở cuộc trò chuyện tương ứng. Backend quản lý thiết bị, gửi Expo push và kiểm tra receipt trong `backend/Fookbase.Src/Code/Modules/Mobile`.
 
 ## Google và App Links
 
-Backend cần cấu hình Google hiện có và `GoogleAuthentication__MobileCallbackUrl` trùng `EXPO_PUBLIC_MOBILE_CALLBACK_URL`. Endpoint start là `/api/auth/google/mobile/start`; Google OAuth redirect URI là `/signin-google`, theo middleware backend. App nhận callback chứa mã một lần và state, không chứa access/refresh token.
+Backend cần cấu hình Google hiện có và `GoogleAuthentication__MobileCallbackUrl` trùng `EXPO_PUBLIC_MOBILE_CALLBACK_URL`. Endpoint `/api/auth/google/mobile/start` do module `Mobile` quản lý. Google OAuth redirect URI là `/signin-google` theo middleware backend. App nhận mã dùng một lần và state trong callback, rồi đổi mã để lấy phiên đăng nhập.
 
 Domain callback cần phục vụ `/.well-known/assetlinks.json` qua HTTPS với application ID và SHA-256 certificate đúng của APK. Với khóa development, lấy fingerprint bằng `keytool -list -v -keystore android/app/debug.keystore -alias androiddebugkey -storepass android`. Production dùng fingerprint Play App Signing hoặc khóa phát hành tương ứng. Không dùng certificate mẫu. Cho đến khi domain/certificate được thiết lập và thử trên thiết bị, Google mobile chưa được nghiệm thu.
 

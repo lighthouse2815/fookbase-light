@@ -14,6 +14,7 @@ const statusClass = {
 }
 const actionClass = 'rounded-lg border border-border px-3 py-2 text-sm font-semibold hover:bg-surface-2 disabled:opacity-50'
 const primaryClass = 'rounded-lg bg-primary-dark px-3 py-2 text-sm font-semibold text-white disabled:opacity-50'
+const fieldClass = 'rounded-lg border border-border bg-surface-2 p-2 text-text'
 
 export default function AdProposalsPanel() {
   const { language, t } = usePreferences()
@@ -29,8 +30,10 @@ export default function AdProposalsPanel() {
   const [previewRevision, setPreviewRevision] = useState(0)
   const [isRejecting, setIsRejecting] = useState(false)
   const [reason, setReason] = useState('')
-  const [action, setAction] = useState<Decision | null>(null)
+  const [action, setAction] = useState<Decision | 'save-banner' | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [editingBanner, setEditingBanner] = useState(false)
+  const [bannerError, setBannerError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const actionInFlight = useRef(false)
   const dateFormat = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' })
@@ -124,14 +127,61 @@ export default function AdProposalsPanel() {
     void decide('reject')
   }
 
+  const saveBanner = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (actionInFlight.current || loading || loadError) return
+    const values = new FormData(event.currentTarget)
+    actionInFlight.current = true
+    setAction('save-banner')
+    setBannerError(null)
+    setNotice(null)
+    try {
+      const settings = await adminAdsApi.updateSidebar({
+        userId: banner?.userId ?? null,
+        sponsorName: String(values.get('sponsorName') ?? '').trim(),
+        altText: String(values.get('altText') ?? '').trim(),
+        mediaId: String(values.get('mediaId') ?? '').trim(),
+        targetUrl: String(values.get('targetUrl') ?? '').trim(),
+        enabled: values.has('enabled'),
+      })
+      setBanner(settings)
+      setEditingBanner(false)
+      setNotice(t('adBannerSaved'))
+      reload()
+    } catch (error) {
+      setBannerError(error instanceof ApiError ? error.message : t('unableSaveAdBanner'))
+    } finally {
+      actionInFlight.current = false
+      setAction(null)
+    }
+  }
+
   return (
     <section className="space-y-4" aria-label={t('ads')}>
-      <div className="management-panel flex items-center gap-3.5 p-4 sm:p-5">
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary-light"><PanelRight size={21} aria-hidden="true" /></span>
-        <div className="min-w-0">
-          <h2 className="font-heading text-sm font-bold">{t('currentAdBanner')}</h2>
-          <p className="mt-0.5 text-sm text-text-muted [overflow-wrap:anywhere]">{banner?.enabled ? banner.sponsorName : t('noActiveAdBanner')}</p>
+      <div className="management-panel space-y-4 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center gap-3.5">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary-light"><PanelRight size={21} aria-hidden="true" /></span>
+          <div className="min-w-0 flex-1">
+            <h2 className="font-heading text-sm font-bold">{t('currentAdBanner')}</h2>
+            <p className="mt-0.5 text-sm text-text-muted [overflow-wrap:anywhere]">{banner?.enabled ? banner.sponsorName : t('noActiveAdBanner')}</p>
+          </div>
+          {!editingBanner && <button type="button" className={actionClass} disabled={loading || Boolean(loadError) || action !== null}
+            onClick={() => { setBannerError(null); setEditingBanner(true) }}>{t('editAdBanner')}</button>}
         </div>
+        {editingBanner && <form className="grid gap-3 border-t border-border pt-4" onSubmit={saveBanner} aria-busy={action === 'save-banner'}>
+          <fieldset className="grid gap-3 sm:grid-cols-2" disabled={action !== null || loading}>
+            <label className="grid gap-1 text-sm font-semibold">{t('adSponsorName')}<input name="sponsorName" required maxLength={120} defaultValue={banner?.sponsorName ?? ''} className={fieldClass} /></label>
+            <label className="grid gap-1 text-sm font-semibold">{t('adImageDescription')}<input name="altText" required maxLength={240} defaultValue={banner?.altText ?? ''} className={fieldClass} /></label>
+            <label className="grid gap-1 text-sm font-semibold">{t('adMediaId')}<input name="mediaId" required maxLength={36} defaultValue={banner?.mediaId ?? ''} className={fieldClass} /></label>
+            <label className="grid gap-1 text-sm font-semibold">{t('adTargetUrl')}<input name="targetUrl" type="url" required maxLength={2048} defaultValue={banner?.targetUrl ?? ''} className={fieldClass} /></label>
+            <label className="flex items-center gap-2 text-sm"><input name="enabled" type="checkbox" defaultChecked={banner?.enabled ?? true} />{t('adBannerEnabled')}</label>
+          </fieldset>
+          {bannerError && <p role="alert" className="text-sm text-danger">{bannerError}</p>}
+          <div className="flex flex-wrap gap-2">
+            <button type="submit" className={primaryClass} disabled={action !== null || loading || Boolean(loadError)}>{t(action === 'save-banner' ? 'saving' : 'saveAdBanner')}</button>
+            <button type="button" className={actionClass} disabled={action === 'save-banner'} onClick={() => setEditingBanner(false)}>{t('cancel')}</button>
+          </div>
+        </form>}
       </div>
       {notice && <p role="status" className="rounded-lg border border-secondary/25 bg-secondary/10 p-3 text-sm text-secondary">{notice}</p>}
       <div className="ad-review-grid">
@@ -224,7 +274,7 @@ export default function AdProposalsPanel() {
             <button type="button" className={actionClass} disabled={action !== null || loading} onClick={() => setIsRejecting(true)}>{t('rejectAd')}</button>
           </div>)}
           {selected.status === 'approved' && !isPublished && <button type="button" className={primaryClass}
-            disabled={action !== null || loading} onClick={() => void decide('publish')}>
+            disabled={editingBanner || action !== null || loading} onClick={() => void decide('publish')}>
             {t(banner?.enabled ? 'replaceAdBanner' : 'publishAdBanner')}
           </button>}
         </div>}

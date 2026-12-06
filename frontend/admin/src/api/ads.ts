@@ -16,9 +16,16 @@ export interface AdProposal {
   contentVersion?: string
 }
 
-interface SidebarBanner {
+export interface SidebarBannerSettings {
+  userId: string | null
   sponsorName: string
+  altText: string
+  mediaId: string
+  targetUrl: string
   enabled: boolean
+}
+
+interface SidebarBanner extends SidebarBannerSettings {
   sourceProposalId: string | null
 }
 
@@ -32,6 +39,8 @@ function proposalAction(id: string, action: string, contentVersion?: string) {
 export const adminAdsApi = {
   getSidebar: async (init?: RequestInit) =>
     (await apiRequest<SidebarBanner | null | undefined>(`${basePath}/sidebar`, init)) ?? null,
+  updateSidebar: (settings: SidebarBannerSettings) =>
+    apiRequest<SidebarBanner>(`${basePath}/sidebar`, { method: 'PUT', body: JSON.stringify(settings) }),
   list: (status: AdProposalStatus | '', offset: number, init?: RequestInit) => {
     const query = new URLSearchParams({ offset: String(offset) })
     if (status) query.set('status', status)

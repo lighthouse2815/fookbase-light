@@ -1,7 +1,6 @@
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Posts.DTOs.Requests;
 using Fookbase.Api.Modules.Posts.Services;
-using Fookbase.Api.Shared.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -24,7 +23,7 @@ public sealed class PostReactionsController(PostsUseCase useCase) : ControllerBa
 
         var result = await useCase.GetReactionsAsync(
             actorUserId, postId, type, offset, limit, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(result);
     }
 
     [HttpPut("{postId:guid}/reaction")]
@@ -37,7 +36,7 @@ public sealed class PostReactionsController(PostsUseCase useCase) : ControllerBa
 
         var result = await useCase.SetReactionAsync(
             actorUserId, postId, request.Type, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(result);
     }
 
     [HttpDelete("{postId:guid}/reaction")]
@@ -48,6 +47,6 @@ public sealed class PostReactionsController(PostsUseCase useCase) : ControllerBa
         var actorUserId = User.GetUserId();
 
         var result = await useCase.RemoveReactionAsync(actorUserId, postId, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(result);
     }
 }

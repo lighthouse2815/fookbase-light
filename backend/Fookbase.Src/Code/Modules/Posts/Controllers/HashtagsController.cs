@@ -1,6 +1,5 @@
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Posts.Services;
-using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Shared.Caching;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -24,6 +23,6 @@ public sealed class HashtagsController(HashtagsService hashtagsService) : Contro
         var viewerUserId = User.Identity?.IsAuthenticated == true ? User.GetUserId() : (Guid?)null;
 
         var result = await hashtagsService.GetHashtagPostsAsync(viewerUserId, tag, cursor, limit, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(result);
     }
 }

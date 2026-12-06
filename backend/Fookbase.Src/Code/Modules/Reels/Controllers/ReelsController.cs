@@ -1,6 +1,4 @@
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
-using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Reels.DTOs.Requests;
 using Fookbase.Api.Modules.Reels.Services;
 using Fookbase.Api.Shared.Caching;
@@ -13,18 +11,16 @@ namespace Fookbase.Api.Modules.Reels.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/reels")]
-public sealed class ReelsController(ReelsService service) : ControllerBase
+public sealed class ReelsController(ReelsService reelsService) : ControllerBase
 {
     [HttpPost]
     public async Task<IResult> CreateAsync(
         CreateReelRequest request,
         CancellationToken cancellationToken)
     {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
-        var result = await service.CreateAsync(actorUserId, request.Caption, request.Privacy,
+        var reel = await reelsService.CreateAsync(User.GetUserId(), request.Caption, request.Privacy,
             request.VideoMediaId, cancellationToken);
-        return result.Succeeded ? Results.Created("/api/reels/" + result.Value!.Id, result.Value)
-            : result.Error!.ToHttpResult();
+        return Results.Created($"/api/reels/{reel.Id}", reel);
     }
 
     [HttpGet]
@@ -32,9 +28,8 @@ public sealed class ReelsController(ReelsService service) : ControllerBase
         [FromQuery] ReelFeedRequest request,
         CancellationToken cancellationToken)
     {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
-        var result = await service.GetFeedAsync(actorUserId, request.Mode, request.Cursor, request.Limit, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        var feed = await reelsService.GetFeedAsync(User.GetUserId(), request.Mode, request.Cursor, request.Limit, cancellationToken);
+        return Results.Ok(feed);
     }
 
     [HttpGet("{reelId:guid}")]
@@ -44,9 +39,9 @@ public sealed class ReelsController(ReelsService service) : ControllerBase
         Guid reelId,
         CancellationToken cancellationToken)
     {
-        if (!TryGetViewerUserId(User, out var viewerUserId)) return Results.Unauthorized();
-        var result = await service.GetAsync(viewerUserId, reelId, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        var viewerUserId = User.Identity?.IsAuthenticated == true ? User.GetUserId() : (Guid?)null;
+        var reel = await reelsService.GetAsync(viewerUserId, reelId, cancellationToken);
+        return Results.Ok(reel);
     }
 
     [HttpGet("{reelId:guid}/video/access")]
@@ -67,32 +62,14 @@ public sealed class ReelsController(ReelsService service) : ControllerBase
         CreateReelViewRequest request,
         CancellationToken cancellationToken)
     {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
-        var result = await service.RecordViewAsync(actorUserId, reelId, request.WatchDurationMs,
+        await reelsService.RecordViewAsync(User.GetUserId(), reelId, request.WatchDurationMs,
             request.Completed, request.Replayed, cancellationToken);
-        return result.Succeeded ? Results.NoContent() : result.Error!.ToHttpResult();
+        return Results.NoContent();
     }
 
     private async Task<IResult> GetMediaAccessAsync(Guid reelId, bool poster, CancellationToken cancellationToken)
     {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Results.Unauthorized();
-        var result = await service.GetMediaAccessAsync(actorUserId, reelId, poster, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        var mediaAccess = await reelsService.GetMediaAccessAsync(User.GetUserId(), reelId, poster, cancellationToken);
+        return Results.Ok(mediaAccess);
     }
-
-    private static bool TryGetViewerUserId(ClaimsPrincipal principal, out Guid? userId)
-    {
-        if (principal.Identity?.IsAuthenticated != true)
-        {
-            userId = null;
-            return true;
-        }
-
-        var parsed = TryGetActorUserId(principal, out var actorUserId);
-        userId = parsed ? actorUserId : null;
-        return parsed;
-    }
-
-    private static bool TryGetActorUserId(ClaimsPrincipal principal, out Guid userId) =>
-        Guid.TryParse(principal.FindFirstValue(JwtRegisteredClaimNames.Sub), out userId);
 }

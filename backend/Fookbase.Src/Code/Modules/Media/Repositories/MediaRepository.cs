@@ -5,10 +5,10 @@ using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Media.Repositories;
 
-public sealed class MediaRepository(FookbaseDbContextProvider dbContextProvider)
-    : EfCoreRepository<FookbaseDbContext, MediaAsset>(dbContextProvider)
+public sealed class MediaRepository(FookbaseDbContextProvider fookbaseDbContextProvider)
+    : EfCoreRepository<FookbaseDbContext, MediaAsset>(fookbaseDbContextProvider)
 {
-    private readonly FookbaseDbContext dbContext = dbContextProvider.Context;
+    private readonly FookbaseDbContext dbContext = fookbaseDbContextProvider.Context;
 
     internal Task<MediaAsset?> FindAssetForUpdateAsync(Guid mediaId, CancellationToken cancellationToken) =>
         FindAsync(

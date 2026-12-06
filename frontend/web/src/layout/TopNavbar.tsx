@@ -1,15 +1,17 @@
+import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
 import { useRealtime } from '../realtime/useRealtime'
 import { PreferenceControls, usePreferences } from '../preferences'
 import type { AppNotification } from '../api/notifications'
-import { resolveProfileImageUrl, usersApi, type UserProfile } from '../api/users'
+import { currentProfileQueryKey, resolveProfileImageUrl, usersApi, type UserProfile } from '../api/users'
 import { messagesApi, type Conversation, type IncomingMessage, type Message } from '../api/messages'
 import { getNotificationPresentation } from '../shared/notificationPresentation'
 import { dismissToast, showToast } from '../shared/toastState'
 import NotificationCenter from '../shared/components/NotificationCenter'
 import SystemAnnouncementDialog from '../shared/components/SystemAnnouncementDialog'
+import BrandIcon from '../shared/components/BrandIcon'
 import GlobalSearch from '../pages/search/GlobalSearch'
 import { blockedUsersPath } from '../routes/paths'
 import { Mascot } from 'page-mascot'
@@ -395,15 +397,20 @@ export default function TopNavbar() {
     onlineUserIds,
     readAtByConversation,
   } = useRealtime()
-  const { language, setLanguage, setTheme, t, theme } = usePreferences()
+  const { language, setLanguage, setTheme, t, theme, catClawEnabled, setCatClawEnabled } = usePreferences()
   const location = useLocation()
   const navigate = useNavigate()
   const [activeHeaderPopup, setActiveHeaderPopup] = useState<'menu' | 'messages' | 'notifications' | 'profile' | null>(null)
   const [openAnnouncement, setOpenAnnouncement] = useState<AppNotification | null>(null)
   const lastToastedNotificationRef = useRef<string | null>(null)
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
-  const fallbackDisplayName = 'Tài khoản của bạn'
-  const [displayName, setDisplayName] = useState(fallbackDisplayName)
+  const { data: currentProfile } = useQuery({
+    queryKey: currentProfileQueryKey(session?.user.id),
+    queryFn: usersApi.getCurrent,
+    enabled: Boolean(session),
+    staleTime: 60_000,
+  })
+  const avatarUrl = currentProfile?.avatarUrl ?? null
+  const displayName = currentProfile?.displayName ?? 'Tài khoản của bạn'
   const [isAppearanceOpen, setIsAppearanceOpen] = useState(false)
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [messageProfiles, setMessageProfiles] = useState<ReadonlyMap<string, UserProfile>>(new Map())
@@ -462,24 +469,6 @@ export default function TopNavbar() {
     })
   }, [latestNotification, isNotificationsOpen, isNotificationsPage, location.pathname, location.hash, markNotificationRead, navigate, openAnnouncement, readAnnouncement])
 
-  useEffect(() => {
-    let isCurrent = true
-    void usersApi.getCurrent()
-      .then((profile) => {
-        if (isCurrent) {
-          setAvatarUrl(profile.avatarUrl)
-          setDisplayName(profile.displayName)
-        }
-      })
-      .catch(() => {
-        if (isCurrent) {
-          setAvatarUrl(null)
-          setDisplayName(fallbackDisplayName)
-        }
-      })
-
-    return () => { isCurrent = false }
-  }, [fallbackDisplayName, session?.user.id])
 
   useEffect(() => {
     if (!isMessagesOpen) return
@@ -566,10 +555,11 @@ export default function TopNavbar() {
         <div className="flex h-14 min-w-0 flex-1 items-center gap-2 lg:w-[280px] lg:flex-none">
           <Link
             to="/feed"
-            className="w-10 h-10 rounded-full bg-primary flex items-center justify-center shrink-0 cursor-pointer border-none hover:brightness-110 transition no-underline"
+            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-none no-underline"
             title={t('home')}
+            aria-label={t('home')}
           >
-            <span className="text-white text-xl font-bold">f</span>
+            <BrandIcon />
           </Link>
           <div className="hidden items-center shrink-0 2xl:flex" title="Fookbase Kitty">
             <Mascot
@@ -734,6 +724,12 @@ export default function TopNavbar() {
                 </section>
                 <section className="w-1/2 shrink-0 p-3">
                   <div className="mb-3 flex items-center gap-2"><button type="button" onClick={() => setIsAppearanceOpen(false)} className="grid h-10 w-10 place-items-center rounded-full border-2 border-primary bg-surface-2 text-text cursor-pointer hover:bg-surface-3" aria-label="Quay lại"><BackIcon /></button><h2 className="text-2xl font-bold text-text">Màn hình và trợ năng</h2></div>
+                  <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-text hover:bg-surface-2">
+                    Hiệu ứng mèo cào khi vào trang
+                    <input type="checkbox" role="switch" checked={catClawEnabled} onChange={(event) => setCatClawEnabled(event.target.checked)} className="peer sr-only" />
+                    <span aria-hidden="true" className="relative h-6 w-11 shrink-0 rounded-full bg-surface-3 transition-colors after:absolute after:left-0.5 after:top-0.5 after:size-5 after:rounded-full after:bg-white after:shadow-sm after:transition-transform peer-checked:bg-primary peer-checked:after:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-primary motion-reduce:transition-none motion-reduce:after:transition-none" />
+                  </label>
+                  <div className="my-3 border-t border-border" />
                   <div className="flex gap-3 px-1 py-2"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-surface-2"><MoonIcon /></span><div><h3 className="font-bold text-text">Chế độ tối</h3><p className="mt-1 text-sm leading-5 text-text-muted">Điều chỉnh giao diện để giảm độ chói và cho đôi mắt được nghỉ ngơi.</p></div></div>
                   <div className="mt-2 space-y-1 px-1">
                     <button type="button" onClick={() => setTheme('light')} className="flex w-full items-center justify-between rounded-lg border-0 bg-transparent px-3 py-2.5 text-left text-sm text-text cursor-pointer hover:bg-surface-2"><span>Tắt</span><span className={`h-5 w-5 rounded-full border-2 ${theme === 'light' ? 'border-primary bg-primary shadow-[inset_0_0_0_3px_var(--color-surface)]' : 'border-text-light'}`} /></button>

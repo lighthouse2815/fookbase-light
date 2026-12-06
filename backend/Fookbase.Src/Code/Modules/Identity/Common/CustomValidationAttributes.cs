@@ -21,7 +21,7 @@ public sealed class EmailOrPhoneNumberAttribute : ValidationAttribute
         value is string identifier &&
         (string.IsNullOrWhiteSpace(identifier) || IsValidIdentifier(identifier));
 
-    private static bool IsValidIdentifier(string identifier)
+    internal static bool IsValidIdentifier(string identifier)
     {
         var trimmed = identifier.Trim();
         if (EmailValidator.IsValid(trimmed)) return true;
@@ -37,6 +37,21 @@ public sealed class EmailOrPhoneNumberAttribute : ValidationAttribute
         }
 
         return VietnameseMobile.IsMatch(digits);
+    }
+}
+
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter)]
+public sealed class LoginIdentifierAttribute()
+    : ValidationAttribute("Tên người dùng, email hoặc số điện thoại không hợp lệ.")
+{
+    public override bool IsValid(object? value)
+    {
+        if (value is null) return true;
+        if (value is not string identifier) return false;
+        var trimmed = identifier.Trim();
+        return trimmed.Length == 0 || EmailOrPhoneNumberAttribute.IsValidIdentifier(trimmed) ||
+            (trimmed.Length <= 256 && trimmed.All(character =>
+                char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-' or '+'));
     }
 }
 

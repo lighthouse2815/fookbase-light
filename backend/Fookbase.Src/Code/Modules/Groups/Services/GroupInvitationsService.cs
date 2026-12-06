@@ -7,19 +7,17 @@ using Fookbase.Api.Modules.Groups.Mappers;
 using Fookbase.Api.Modules.Groups.Repositories;
 using Fookbase.Api.Modules.Notifications.Domain.Enums;
 using Fookbase.Api.Modules.Notifications.Services;
-using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.EntityFrameworkCore;
-using static Fookbase.Api.Modules.Groups.Common.GroupErrors;
 
 namespace Fookbase.Api.Modules.Groups.Services;
 
 public sealed class GroupInvitationsService(
-    GroupsRepository repository,
-    FookbaseUnitOfWork unitOfWork,
-    NotificationService notificationService,
-    TimeProvider timeProvider)
+    GroupsRepository groupsRepository,
+    FookbaseUnitOfWork fookbaseUnitOfWork,
+    NotificationService notificationService)
 {
-    public async Task<ApplicationResult<GroupCursorPageResponse<GroupInviteResponse>>> GetMyInvitesAsync(
+    public async Task<GroupCursorPageResponse<GroupInviteResponse>> GetMyInvitesAsync(
         Guid actorUserId,
         string? cursorValue,
         int limit,
@@ -27,8 +25,8 @@ public sealed class GroupInvitationsService(
     {
         var cursor = GroupCursor.DecodeOrNull(cursorValue);
         var query =
-            from invite in repository.QueryGroupInvites()
-            join itemGroup in repository.QueryGroups() on invite.GroupId equals itemGroup.Id
+            from invite in groupsRepository.QueryGroupInvites()
+            join itemGroup in groupsRepository.QueryGroups() on invite.GroupId equals itemGroup.Id
             where invite.InviteeUserId == actorUserId &&
                   invite.Status == GroupInviteStatus.PENDING &&
                   itemGroup.DeletedAtUtc == null
@@ -47,15 +45,14 @@ public sealed class GroupInvitationsService(
             .Take(limit + 1)
             .ToListAsync(cancellationToken);
         var page = candidates.Take(limit).ToList();
-        return ApplicationResult<GroupCursorPageResponse<GroupInviteResponse>>.Success(
-            new GroupCursorPageResponse<GroupInviteResponse>(
-                page.Select(item => GroupsMapper.ToInviteResponse(
-                    item.Invite,
-                    GroupsMapper.ToGroupResponse(item.Group, item.Group.MemberCount, null))).ToList(),
-                candidates.Count > limit ? GroupCursor.Encode(page[^1].Invite.CreatedAtUtc, page[^1].Invite.Id) : null));
+        return new GroupCursorPageResponse<GroupInviteResponse>(
+            page.Select(item => GroupsMapper.ToInviteResponse(
+                item.Invite,
+                GroupsMapper.ToGroupResponse(item.Group, item.Group.MemberCount, null))).ToList(),
+            candidates.Count > limit ? GroupCursor.Encode(page[^1].Invite.CreatedAtUtc, page[^1].Invite.Id) : null);
     }
 
-    public async Task<ApplicationResult<GroupInviteResponse>> InviteAsync(
+    public async Task<GroupInviteResponse> InviteAsync(
         Guid actorUserId,
         Guid groupId,
         CreateGroupInviteRequest request,
@@ -63,45 +60,33 @@ public sealed class GroupInvitationsService(
     {
         if (request.UserId == actorUserId)
         {
-            return Failure<GroupInviteResponse>(
-                "invalid_group_invitee",
-                "You cannot invite yourself.",
-                ApplicationErrorType.VALIDATION);
+            throw new BusinessException(ErrorCode.INVALID_GROUP_INVITEE);
         }
 
-        var group = await repository.FindActiveGroupAsync(groupId, cancellationToken);
+        var group = await groupsRepository.FindActiveGroupAsync(groupId, cancellationToken);
         if (group is null)
         {
-            return ApplicationResult<GroupInviteResponse>.Failure(GroupErrors.NotFound);
+            throw new BusinessException(ErrorCode.GROUP_NOT_FOUND);
         }
 
-        if (await repository.GetMemberRoleAsync(groupId, actorUserId, cancellationToken) is null)
+        if (await groupsRepository.GetMemberRoleAsync(groupId, actorUserId, cancellationToken) is null)
         {
-            return ApplicationResult<GroupInviteResponse>.Failure(GroupErrors.Forbidden);
+            throw new BusinessException(ErrorCode.GROUP_FORBIDDEN);
         }
 
-        if (!await repository.UserExistsAsync(request.UserId, cancellationToken))
+        if (!await groupsRepository.UserExistsAsync(request.UserId, cancellationToken))
         {
-            return Failure<GroupInviteResponse>(
-                "group_invitee_not_found",
-                "The invited user does not exist.",
-                ApplicationErrorType.NOT_FOUND);
+            throw new BusinessException(ErrorCode.GROUP_INVITEE_NOT_FOUND);
         }
 
-        if (await repository.HasMembershipAsync(groupId, request.UserId, cancellationToken))
+        if (await groupsRepository.HasMembershipAsync(groupId, request.UserId, cancellationToken))
         {
-            return Failure<GroupInviteResponse>(
-                "already_group_member",
-                "The invited user is already a group member.",
-                ApplicationErrorType.CONFLICT);
+            throw new BusinessException(ErrorCode.ALREADY_GROUP_MEMBER);
         }
 
-        if (await repository.HasPendingInvitationAsync(groupId, request.UserId, cancellationToken))
+        if (await groupsRepository.HasPendingInvitationAsync(groupId, request.UserId, cancellationToken))
         {
-            return Failure<GroupInviteResponse>(
-                "pending_group_invite",
-                "A pending group invite already exists.",
-                ApplicationErrorType.CONFLICT);
+            throw new BusinessException(ErrorCode.PENDING_GROUP_INVITE);
         }
 
         var invite = new GroupInvite(
@@ -109,8 +94,8 @@ public sealed class GroupInvitationsService(
             groupId,
             actorUserId,
             request.UserId,
-            timeProvider.GetUtcNow());
-        repository.AddGroupInvite(invite);
+            DateTimeOffset.UtcNow);
+        groupsRepository.AddGroupInvite(invite);
         var notification = await notificationService.QueueAsync(
             request.UserId,
             actorUserId,
@@ -118,55 +103,52 @@ public sealed class GroupInvitationsService(
             NotificationEntityType.GROUP_INVITE,
             invite.Id,
             cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
         if (notification is not null)
         {
             await notificationService.PublishAsync(notification, cancellationToken);
         }
 
-        return ApplicationResult<GroupInviteResponse>.Success(GroupsMapper.ToInviteResponse(invite));
+        return GroupsMapper.ToInviteResponse(invite);
     }
 
-    public async Task<ApplicationResult<GroupInviteResponse>> AcceptInviteAsync(
+    public async Task<GroupInviteResponse> AcceptInviteAsync(
         Guid actorUserId,
         Guid groupId,
         Guid inviteId,
         CancellationToken cancellationToken = default) =>
         await RespondToInviteAsync(actorUserId, groupId, inviteId, true, cancellationToken);
 
-    public async Task<ApplicationResult<GroupInviteResponse>> DeclineInviteAsync(
+    public async Task<GroupInviteResponse> DeclineInviteAsync(
         Guid actorUserId,
         Guid groupId,
         Guid inviteId,
         CancellationToken cancellationToken = default) =>
         await RespondToInviteAsync(actorUserId, groupId, inviteId, false, cancellationToken);
 
-    private async Task<ApplicationResult<GroupInviteResponse>> RespondToInviteAsync(
+    private async Task<GroupInviteResponse> RespondToInviteAsync(
         Guid actorUserId,
         Guid groupId,
         Guid inviteId,
         bool accept,
         CancellationToken cancellationToken)
     {
-        var invite = await repository.FindInviteForUpdateAsync(inviteId, groupId, actorUserId, cancellationToken);
-        if (invite is null || await repository.FindActiveGroupAsync(groupId, cancellationToken) is null)
+        var invite = await groupsRepository.FindInviteForUpdateAsync(inviteId, groupId, actorUserId, cancellationToken);
+        if (invite is null || await groupsRepository.FindActiveGroupAsync(groupId, cancellationToken) is null)
         {
-            return ApplicationResult<GroupInviteResponse>.Failure(GroupErrors.NotFound);
+            throw new BusinessException(ErrorCode.GROUP_NOT_FOUND);
         }
 
-        if (accept && await repository.HasMembershipAsync(groupId, actorUserId, cancellationToken))
+        if (accept && await groupsRepository.HasMembershipAsync(groupId, actorUserId, cancellationToken))
         {
-            return Failure<GroupInviteResponse>(
-                "already_group_member",
-                "The invitee is already a group member.",
-                ApplicationErrorType.CONFLICT);
+            throw new BusinessException(ErrorCode.ALREADY_GROUP_MEMBER);
         }
 
-        var now = timeProvider.GetUtcNow();
+        var now = DateTimeOffset.UtcNow;
         if (accept)
         {
             invite.Accept(now);
-            repository.AddGroupMember(new GroupMember(
+            groupsRepository.AddGroupMember(new GroupMember(
                 groupId,
                 actorUserId,
                 GroupMemberRole.MEMBER,
@@ -177,7 +159,7 @@ public sealed class GroupInvitationsService(
             invite.Decline(now);
         }
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ApplicationResult<GroupInviteResponse>.Success(GroupsMapper.ToInviteResponse(invite));
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
+        return GroupsMapper.ToInviteResponse(invite);
     }
 }

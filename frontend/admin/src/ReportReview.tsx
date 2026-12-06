@@ -20,6 +20,7 @@ export default function ReportReview({ id, reportId, working, onWorkingChange, o
   const [loadError, setLoadError] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const [confirmingRestriction, setConfirmingRestriction] = useState(false)
+  const [removedPostId, setRemovedPostId] = useState<string | null>(null)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -74,7 +75,10 @@ export default function ReportReview({ id, reportId, working, onWorkingChange, o
 
   const restrictionLabel = t(detail?.targetType === 'page' ? 'hidePage' : 'lockGroup')
   const isPending = detail?.status === 'pending'
+  const isReviewed = detail?.status === 'reviewed'
   const isPost = detail?.targetType === 'post'
+  const canDeletePost = isPost && detail.targetPreview !== null
+  const postWasRemoved = isPost && removedPostId === detail.targetId
   const canRestrict = (detail?.targetType === 'page' || detail?.targetType === 'group')
     && (isPending || detail.status === 'reviewed') && !!detail.targetPreview
   const targetPreview = detail?.targetPreview?.trim()
@@ -99,7 +103,8 @@ export default function ReportReview({ id, reportId, working, onWorkingChange, o
           <h3 className="mb-1 mt-4 text-sm font-semibold">{t('recentModerationHistory')}</h3>
           <ModerationHistoryList items={detail.recentActions} />
 
-          {(isPending || canRestrict) && (
+          {postWasRemoved && <p role="status" className="mt-2 text-sm text-text-muted">{t('postRemoved')}</p>}
+          {(isPending || isReviewed || (canDeletePost && !postWasRemoved)) && (
             <div className="mt-3 flex flex-wrap gap-2 border-t border-border pt-3">
               {isPending && (detail.targetType === 'user' || isPost) && (
                 <>
@@ -109,11 +114,24 @@ export default function ReportReview({ id, reportId, working, onWorkingChange, o
                   <button type="button" disabled={working} className={`${actionClass} text-warning`} onClick={suspend}>{t('suspend')}</button>
                 </>
               )}
-              {isPending && isPost && (
+              {isPending && canDeletePost && (
                 <button type="button" disabled={working} className={`${actionClass} text-danger`} onClick={() => {
                   if (window.confirm(t('removePostConfirm'))) void run(() => adminApi.removeReportedContent(reportId))
+                }}>{t('removePostAndReview')}</button>
+              )}
+              {canDeletePost && !postWasRemoved && (
+                <button type="button" disabled={working} className={`${actionClass} text-danger`} onClick={() => {
+                  if (window.confirm(t('removePostOnlyConfirm'))) void run(async () => {
+                    try { await adminApi.deletePost(detail.targetId) }
+                    catch (error) { if (!(error instanceof ApiError) || error.status !== 404) throw error }
+                    setRemovedPostId(detail.targetId)
+                  })
                 }}>{t('removePost')}</button>
               )}
+              {isPending && <button type="button" disabled={working} className={actionClass}
+                onClick={() => void run(() => adminApi.updateReportStatus(reportId, 'reviewed'))}>{t('markReviewed')}</button>}
+              {isReviewed && <button type="button" disabled={working} className={actionClass}
+                onClick={() => void run(() => adminApi.updateReportStatus(reportId, 'resolved'))}>{t('resolve')}</button>}
               {canRestrict && (
                 <button type="button" disabled={working} className={`${actionClass} text-danger`} onClick={() => setConfirmingRestriction(true)}>{restrictionLabel}</button>
               )}

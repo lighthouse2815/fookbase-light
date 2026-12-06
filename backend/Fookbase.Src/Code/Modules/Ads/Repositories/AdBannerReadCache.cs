@@ -5,9 +5,9 @@ using Microsoft.Extensions.Caching.Hybrid;
 namespace Fookbase.Api.Modules.Ads.Repositories;
 
 internal sealed class AdBannerReadCache(
-    [FromKeyedServices(CacheVersions.ReadCacheServiceKey)] HybridCache cache,
-    CacheVersions versions,
-    IServiceScopeFactory scopes)
+    [FromKeyedServices(CacheVersions.ReadCacheServiceKey)] HybridCache hybridCache,
+    CacheVersions cacheVersions,
+    IServiceScopeFactory serviceScopeFactory)
 {
     private static readonly HybridCacheEntryOptions CacheOptions = new()
     {
@@ -17,8 +17,8 @@ internal sealed class AdBannerReadCache(
 
     internal async Task<AdBannerSettingsResponse?> LoadAsync(CancellationToken cancellationToken)
     {
-        var version = versions.Get(CacheRegion.AdSettings);
-        var entry = await cache.GetOrCreateAsync($"ads-sidebar:{version}", scopes, static async (scopeFactory, token) =>
+        var version = cacheVersions.Get(CacheRegion.AdSettings);
+        var entry = await hybridCache.GetOrCreateAsync($"ads-sidebar:{version}", serviceScopeFactory, static async (scopeFactory, token) =>
         {
             await using var scope = scopeFactory.CreateAsyncScope();
             var dbContext = scope.ServiceProvider.GetRequiredService<FookbaseDbContext>();

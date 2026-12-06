@@ -453,27 +453,6 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.ToTable("EventParticipants");
                 });
 
-            modelBuilder.Entity("Fookbase.Api.Modules.Friends.Entities.BlockedUser", b =>
-                {
-                    b.Property<Guid>("BlockerUserId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("BlockedUserId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTimeOffset>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.HasKey("BlockerUserId", "BlockedUserId");
-
-                    b.HasIndex("BlockedUserId");
-
-                    b.ToTable("BlockedUsers", t =>
-                        {
-                            t.HasCheckConstraint("CK_BlockedUsers_DifferentUsers", "\"BlockerUserId\" <> \"BlockedUserId\"");
-                        });
-                });
-
             modelBuilder.Entity("Fookbase.Api.Modules.Friends.Entities.FriendRequest", b =>
                 {
                     b.Property<Guid>("Id")
@@ -546,6 +525,27 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.ToTable("Friendships", t =>
                         {
                             t.HasCheckConstraint("CK_Friendships_CanonicalPair", "\"User1Id\" < \"User2Id\"");
+                        });
+                });
+
+            modelBuilder.Entity("Fookbase.Api.Modules.Friends.Entities.UserBlock", b =>
+                {
+                    b.Property<Guid>("BlockerUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BlockedUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("BlockerUserId", "BlockedUserId");
+
+                    b.HasIndex("BlockedUserId");
+
+                    b.ToTable("BlockedUsers", t =>
+                        {
+                            t.HasCheckConstraint("CK_BlockedUsers_DifferentUsers", "\"BlockerUserId\" <> \"BlockedUserId\"");
                         });
                 });
 
@@ -1899,30 +1899,6 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.ToTable("Hashtags");
                 });
 
-            modelBuilder.Entity("Fookbase.Api.Modules.Posts.Entities.HashtagDailyStats", b =>
-                {
-                    b.Property<DateOnly>("Day")
-                        .HasColumnType("date");
-
-                    b.Property<Guid>("HashtagId")
-                        .HasColumnType("uuid");
-
-                    b.Property<int>("ContainerType")
-                        .HasColumnType("integer");
-
-                    b.Property<Guid>("ContainerId")
-                        .HasColumnType("uuid");
-
-                    b.Property<int>("PostCount")
-                        .HasColumnType("integer");
-
-                    b.HasKey("Day", "HashtagId", "ContainerType", "ContainerId");
-
-                    b.HasIndex("HashtagId");
-
-                    b.ToTable("HashtagDailyStats");
-                });
-
             modelBuilder.Entity("Fookbase.Api.Modules.Posts.Entities.Post", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2664,25 +2640,6 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("Fookbase.Api.Modules.Friends.Entities.BlockedUser", b =>
-                {
-                    b.HasOne("Fookbase.Api.Modules.Identity.Entities.User", "BlockedAccount")
-                        .WithMany()
-                        .HasForeignKey("BlockedUserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("Fookbase.Api.Modules.Identity.Entities.User", "BlockerUser")
-                        .WithMany()
-                        .HasForeignKey("BlockerUserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("BlockedAccount");
-
-                    b.Navigation("BlockerUser");
-                });
-
             modelBuilder.Entity("Fookbase.Api.Modules.Friends.Entities.FriendRequest", b =>
                 {
                     b.HasOne("Fookbase.Api.Modules.Identity.Entities.User", "ReceiverUser")
@@ -2719,6 +2676,25 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.Navigation("User1");
 
                     b.Navigation("User2");
+                });
+
+            modelBuilder.Entity("Fookbase.Api.Modules.Friends.Entities.UserBlock", b =>
+                {
+                    b.HasOne("Fookbase.Api.Modules.Identity.Entities.User", "BlockedUser")
+                        .WithMany()
+                        .HasForeignKey("BlockedUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Fookbase.Api.Modules.Identity.Entities.User", "BlockerUser")
+                        .WithMany()
+                        .HasForeignKey("BlockerUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("BlockedUser");
+
+                    b.Navigation("BlockerUser");
                 });
 
             modelBuilder.Entity("Fookbase.Api.Modules.Friends.Entities.UserFollow", b =>
@@ -3287,15 +3263,6 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.Navigation("Comment");
 
                     b.Navigation("User");
-                });
-
-            modelBuilder.Entity("Fookbase.Api.Modules.Posts.Entities.HashtagDailyStats", b =>
-                {
-                    b.HasOne("Fookbase.Api.Modules.Posts.Entities.Hashtag", null)
-                        .WithMany()
-                        .HasForeignKey("HashtagId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
                 });
 
             modelBuilder.Entity("Fookbase.Api.Modules.Posts.Entities.Post", b =>

@@ -10,7 +10,7 @@ public static partial class PageNormalization
         var normalized = TextNormalization.NormalizeOptionalText(value) ?? string.Empty;
         if (normalized.Length is < 1 or > 120)
         {
-            throw new ArgumentException("Page name must contain between 1 and 120 characters.");
+            throw new ArgumentException("Tên trang phải có từ 1 đến 120 ký tự.");
         }
 
         return normalized;
@@ -22,7 +22,7 @@ public static partial class PageNormalization
         if (normalized.Length is < 3 or > 50 ||
             !UsernamePattern().IsMatch(normalized))
         {
-            throw new ArgumentException("Page username must contain 3-50 lowercase letters, digits, dots, or underscores.");
+            throw new ArgumentException("Tên người dùng của trang phải có từ 3 đến 50 ký tự, chỉ gồm chữ cái thường không dấu, chữ số, dấu chấm hoặc dấu gạch dưới.");
         }
 
         return normalized;
@@ -33,7 +33,7 @@ public static partial class PageNormalization
         var normalized = TextNormalization.NormalizeOptionalText(value) ?? string.Empty;
         if (normalized.Length is < 1 or > 80)
         {
-            throw new ArgumentException("Page category must contain between 1 and 80 characters.");
+            throw new ArgumentException("Danh mục trang phải có từ 1 đến 80 ký tự.");
         }
 
         return normalized;
@@ -44,7 +44,7 @@ public static partial class PageNormalization
         var normalized = TextNormalization.NormalizeOptionalText(value);
         if (normalized?.Length > 2_000)
         {
-            throw new ArgumentException("Page bio cannot exceed 2000 characters.");
+            throw new ArgumentException("Giới thiệu trang không được vượt quá 2.000 ký tự.");
         }
 
         return normalized;

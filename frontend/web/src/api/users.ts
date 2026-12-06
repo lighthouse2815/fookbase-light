@@ -1,6 +1,8 @@
 import { apiBaseUrl, apiRequest, getAccessToken } from './client'
 import type { PagedResponse } from './friends'
 
+export const currentProfileQueryKey = (userId?: string) => ['current-profile', userId] as const
+
 export const maximumDisplayNameLength = 20
 
 interface Birthday {
@@ -92,6 +94,13 @@ export const usersApi = {
 }
 
 export const birthdaysApi = {
+  getPage: (view: 'friends' | 'today' | 'upcoming', offset: number, limit: number, search: string, days: number, init?: RequestInit) => {
+    const params = new URLSearchParams({ offset: String(offset), limit: String(limit) })
+    if (view === 'upcoming') params.set('days', String(days))
+    if (search) params.set('search', search)
+    const path = view === 'friends' ? '/api/birthdays' : `/api/birthdays/${view}`
+    return apiRequest<PagedResponse<BirthdayFriend>>(`${path}?${params}`, init)
+  },
   getAll: (init?: RequestInit) => apiRequest<BirthdayFriend[]>('/api/birthdays', init),
   getToday: (init?: RequestInit) => apiRequest<BirthdayFriend[]>('/api/birthdays/today', init),
   getUpcoming: (days = 7, init?: RequestInit) => apiRequest<BirthdayFriend[]>(`/api/birthdays/upcoming?days=${days}`, init),

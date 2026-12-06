@@ -1,0 +1,48 @@
+@keyframes login-wordmark-collision {
+  0% {
+    translate: 0 calc(-1 * var(--word-direction) * clamp(10rem, 36vw, 36rem));
+    scale: 0.94 1.08;
+    rotate: calc(-5deg * var(--word-direction));
+    animation-timing-function: cubic-bezier(0.42, 0, 0.82, 0.42);
+  }
+
+  43% {
+    translate: calc(var(--word-direction) * var(--word-impact-x)) calc(var(--word-direction) * var(--word-impact-y));
+    scale: 1 1;
+    rotate: 0deg;
+    animation-timing-function: ease-out;
+  }
+
+  49% {
+    translate: calc(var(--word-direction) * var(--word-impact-x)) calc(var(--word-direction) * var(--word-impact-y));
+    scale: 1.06 0.82;
+    animation-timing-function: cubic-bezier(0.13, 0.78, 0.28, 1);
+  }
+
+  66% {
+    translate: calc(-4% * var(--word-direction)) calc(-25% * var(--word-direction));
+    scale: 0.98 1.06;
+    rotate: calc(4deg * var(--word-direction));
+    animation-timing-function: ease-in-out;
+  }
+
+  81% {
+    translate: 0 calc(7% * var(--word-direction));
+    scale: 1.025 0.96;
+    rotate: calc(-1.4deg * var(--word-direction));
+    animation-timing-function: ease-out;
+  }
+
+  91% {
+    translate: 0 calc(-3% * var(--word-direction));
+    scale: 1 1.015;
+    rotate: calc(0.5deg * var(--word-direction));
+    animation-timing-function: ease-in-out;
+  }
+
+  100% {
+    translate: 0 0;
+    scale: 1 1;
+    rotate: 0deg;
+  }
+}

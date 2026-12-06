@@ -3,7 +3,6 @@ using Fookbase.Api.Modules.Ads.Domain.Enums;
 using Fookbase.Api.Modules.Ads.DTOs.Requests;
 using Fookbase.Api.Modules.Ads.Services;
 using Fookbase.Api.Modules.Identity.Common;
-using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Shared.Caching;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -14,13 +13,13 @@ namespace Fookbase.Api.Modules.Admin.Controllers;
 [ApiController]
 [Route("api/admin/ads")]
 [Authorize(Policy = AdminPolicy.Name)]
-public sealed class AdminAdsController(AdBannerService service, AdProposalService proposals) : ControllerBase
+public sealed class AdminAdsController(AdBannerService adBannerService, AdProposalService adProposalService) : ControllerBase
 {
     [HttpGet("sidebar")]
     [OutputCache(PolicyName = RedisOutputCachePolicies.AdminAdSettings)]
     public async Task<IResult> GetSidebarSettingsAsync(CancellationToken cancellationToken)
     {
-        var settings = await service.GetSettingsAsync(cancellationToken);
+        var settings = await adBannerService.GetSettingsAsync(cancellationToken);
         return settings is null ? Results.NoContent() : Results.Ok(settings);
     }
 
@@ -30,21 +29,21 @@ public sealed class AdminAdsController(AdBannerService service, AdProposalServic
         UpdateAdBannerRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await service.UpdateSidebarAsync(User.GetUserId(), request, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        var response = await adBannerService.UpdateSidebarAsync(User.GetUserId(), request, cancellationToken);
+        return Results.Ok(response);
     }
 
     [HttpGet("proposals")]
     public async Task<IResult> GetProposalsAsync(AdProposalStatus? status,
         [FromQuery] AdProposalPageRequest page, CancellationToken cancellationToken) =>
-        Results.Ok(await proposals.ListForReviewAsync(status, page, cancellationToken));
+        Results.Ok(await adProposalService.ListForReviewAsync(status, page, cancellationToken));
 
     [HttpGet("proposals/{id:guid}/image")]
     public async Task<IResult> GetProposalImageAsync(Guid id, string? contentVersion,
         CancellationToken cancellationToken)
     {
-        var result = await proposals.GetPreviewAsync(id, cancellationToken, contentVersion);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        var response = await adProposalService.GetPreviewAsync(id, cancellationToken, contentVersion);
+        return Results.Ok(response);
     }
 
     [HttpPost("proposals/{id:guid}/approve")]
@@ -52,8 +51,8 @@ public sealed class AdminAdsController(AdBannerService service, AdProposalServic
     public async Task<IResult> ApproveProposalAsync(Guid id, string? contentVersion,
         CancellationToken cancellationToken)
     {
-        var result = await proposals.ApproveAsync(id, User.GetUserId(), cancellationToken, contentVersion);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        var response = await adProposalService.ApproveAsync(id, User.GetUserId(), cancellationToken, contentVersion);
+        return Results.Ok(response);
     }
 
     [HttpPost("proposals/{id:guid}/reject")]
@@ -61,8 +60,8 @@ public sealed class AdminAdsController(AdBannerService service, AdProposalServic
     public async Task<IResult> RejectProposalAsync(Guid id, RejectAdProposalRequest request,
         string? contentVersion, CancellationToken cancellationToken)
     {
-        var result = await proposals.RejectAsync(id, User.GetUserId(), request, cancellationToken, contentVersion);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        var response = await adProposalService.RejectAsync(id, User.GetUserId(), request, cancellationToken, contentVersion);
+        return Results.Ok(response);
     }
 
     [HttpPut("proposals/{id:guid}/publish")]
@@ -70,7 +69,7 @@ public sealed class AdminAdsController(AdBannerService service, AdProposalServic
     public async Task<IResult> PublishProposalAsync(Guid id, string? contentVersion,
         CancellationToken cancellationToken)
     {
-        var result = await proposals.PublishAsync(id, User.GetUserId(), cancellationToken, contentVersion);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        var response = await adProposalService.PublishAsync(id, User.GetUserId(), cancellationToken, contentVersion);
+        return Results.Ok(response);
     }
 }

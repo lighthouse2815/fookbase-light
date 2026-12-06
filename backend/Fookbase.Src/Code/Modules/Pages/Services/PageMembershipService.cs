@@ -6,34 +6,30 @@ using Fookbase.Api.Modules.Pages.DTOs.Responses;
 using Fookbase.Api.Modules.Pages.Entities;
 using Fookbase.Api.Modules.Pages.Mappers;
 using Fookbase.Api.Modules.Pages.Repositories;
-using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.EntityFrameworkCore;
-using static Fookbase.Api.Modules.Pages.Common.PageErrors;
 using static Fookbase.Api.Modules.Pages.Common.PagePagination;
 
 namespace Fookbase.Api.Modules.Pages.Services;
 
 public sealed class PageMembershipService(
-    PagesRepository repository,
-    FookbaseUnitOfWork unitOfWork,
+    PagesRepository pagesRepository,
+    FookbaseUnitOfWork fookbaseUnitOfWork,
     PagePostAccessService pagePostAccessService,
-    NotificationService notificationService,
-    TimeProvider timeProvider)
+    NotificationService notificationService)
 {
-    public async Task<ApplicationResult<PageCursorPageResponse<PageMemberResponse>>> GetMembersAsync(Guid actorUserId, Guid pageId,
+    public async Task<PageCursorPageResponse<PageMemberResponse>> GetMembersAsync(Guid actorUserId, Guid pageId,
         string? cursor, int limit, CancellationToken cancellationToken = default)
     {
-        if (!TryPagination(limit, out var error) || !TryDecodeTimelineCursor(cursor, out var joinedAtUtc, out var id))
-        {
-            return ApplicationResult<PageCursorPageResponse<PageMemberResponse>>.Failure(error ?? InvalidCursor());
-        }
+        ValidateLimit(limit);
+        var (joinedAtUtc, id) = DecodeTimelineCursor(cursor);
 
         if (!await pagePostAccessService.IsMemberAsync(pageId, actorUserId, cancellationToken))
         {
-            return Forbidden<PageCursorPageResponse<PageMemberResponse>>();
+            throw new BusinessException(ErrorCode.PAGE_FORBIDDEN);
         }
 
-        var query = repository.QueryPageMembers(pageId);
+        var query = pagesRepository.QueryPageMembers(pageId);
         if (joinedAtUtc is not null)
         {
             query = query.Where(member => member.JoinedAtUtc < joinedAtUtc ||
@@ -41,7 +37,7 @@ public sealed class PageMembershipService(
         }
 
         var rows = await (from member in query
-                          join profile in repository.QueryUserProfiles() on member.UserId equals profile.UserId
+                          join profile in pagesRepository.QueryUserProfiles() on member.UserId equals profile.UserId
                           orderby member.JoinedAtUtc descending, member.UserId descending
                           select new PageMemberResponse(
                               member.UserId, string.Empty, profile.DisplayName,
@@ -50,67 +46,65 @@ public sealed class PageMembershipService(
             .ToListAsync(cancellationToken);
         var items = rows.Take(limit).ToList();
         var next = rows.Count > limit ? EncodeTimelineCursor(items[^1].JoinedAtUtc, items[^1].UserId) : null;
-        return ApplicationResult<PageCursorPageResponse<PageMemberResponse>>.Success(new(items, next));
+        return new PageCursorPageResponse<PageMemberResponse>(items, next);
     }
 
-    public async Task<ApplicationResult<PageRoleInvitationResponse>> InviteAsync(Guid actorUserId, Guid pageId,
+    public async Task<PageRoleInvitationResponse> InviteAsync(Guid actorUserId, Guid pageId,
         CreatePageRoleInvitationRequest request, CancellationToken cancellationToken = default)
     {
         if (!TryParseAssignableRole(request.Role, out var requestedRole))
         {
-            return Validation<PageRoleInvitationResponse>("invalid_page_role", "Role must be admin, editor, or moderator.");
+            throw new BusinessException(ErrorCode.INVALID_PAGE_ROLE);
         }
 
         var actorRole = await pagePostAccessService.GetRoleAsync(pageId, actorUserId, cancellationToken);
         if (!CanManageRole(actorRole, requestedRole))
         {
-            return Forbidden<PageRoleInvitationResponse>();
+            throw new BusinessException(ErrorCode.PAGE_FORBIDDEN);
         }
 
-        var activePage = await repository.ActivePageExistsAsync(pageId, cancellationToken);
+        var activePage = await pagesRepository.ActivePageExistsAsync(pageId, cancellationToken);
         if (!activePage)
         {
-            return NotFound<PageRoleInvitationResponse>();
+            throw new BusinessException(ErrorCode.PAGE_NOT_FOUND);
         }
 
-        if (!await repository.UserExistsAsync(request.UserId, cancellationToken))
+        if (!await pagesRepository.UserExistsAsync(request.UserId, cancellationToken))
         {
-            return Validation<PageRoleInvitationResponse>("invitee_not_found", "The invited user was not found.");
+            throw new BusinessException(ErrorCode.PAGE_INVITEE_NOT_FOUND);
         }
 
         if (await pagePostAccessService.IsMemberAsync(pageId, request.UserId, cancellationToken))
         {
-            return Conflict<PageRoleInvitationResponse>("already_page_member", "This user already manages the Page.");
+            throw new BusinessException(ErrorCode.ALREADY_PAGE_MEMBER);
         }
 
-        if (await repository.HasPendingInvitationAsync(pageId, request.UserId, cancellationToken))
+        if (await pagesRepository.HasPendingInvitationAsync(pageId, request.UserId, cancellationToken))
         {
-            return Conflict<PageRoleInvitationResponse>("page_invitation_pending", "A Page role invitation is already pending for this user.");
+            throw new BusinessException(ErrorCode.PAGE_INVITATION_PENDING);
         }
 
-        var now = timeProvider.GetUtcNow();
+        var now = DateTimeOffset.UtcNow;
         var invitation = new PageRoleInvitation(Guid.NewGuid(), pageId, actorUserId, request.UserId, requestedRole, now);
-        repository.AddPageRoleInvitation(invitation);
+        pagesRepository.AddPageRoleInvitation(invitation);
         var notification = await notificationService.QueueAsync(request.UserId, actorUserId, NotificationType.PAGE_ROLE_INVITE,
             NotificationEntityType.PAGE_ROLE_INVITATION, invitation.Id, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
         if (notification is not null)
         {
             await notificationService.PublishAsync(notification, cancellationToken);
         }
 
-        return ApplicationResult<PageRoleInvitationResponse>.Success(PagesMapper.ToInvitationResponse(invitation));
+        return PagesMapper.ToInvitationResponse(invitation);
     }
 
-    public async Task<ApplicationResult<PageCursorPageResponse<PageRoleInvitationResponse>>> GetMyInvitationsAsync(Guid actorUserId,
+    public async Task<PageCursorPageResponse<PageRoleInvitationResponse>> GetMyInvitationsAsync(Guid actorUserId,
         string? cursor, int limit, CancellationToken cancellationToken = default)
     {
-        if (!TryPagination(limit, out var error) || !TryDecodeTimelineCursor(cursor, out var createdAtUtc, out var id))
-        {
-            return ApplicationResult<PageCursorPageResponse<PageRoleInvitationResponse>>.Failure(error ?? InvalidCursor());
-        }
+        ValidateLimit(limit);
+        var (createdAtUtc, id) = DecodeTimelineCursor(cursor);
 
-        var query = repository.QueryReceivedInvitations(actorUserId);
+        var query = pagesRepository.QueryReceivedInvitations(actorUserId);
         if (createdAtUtc is not null)
         {
             query = query.Where(invitation => invitation.CreatedAtUtc < createdAtUtc ||
@@ -121,122 +115,120 @@ public sealed class PageMembershipService(
             .Take(limit + 1).ToListAsync(cancellationToken);
         var items = invitations.Take(limit).Select(PagesMapper.ToInvitationResponse).ToList();
         var next = invitations.Count > limit ? EncodeTimelineCursor(items[^1].CreatedAtUtc, items[^1].Id) : null;
-        return ApplicationResult<PageCursorPageResponse<PageRoleInvitationResponse>>.Success(new(items, next));
+        return new PageCursorPageResponse<PageRoleInvitationResponse>(items, next);
     }
 
-    public async Task<ApplicationResult<PageRoleInvitationResponse>> AcceptInvitationAsync(Guid actorUserId, Guid invitationId,
+    public async Task<PageRoleInvitationResponse> AcceptInvitationAsync(Guid actorUserId, Guid invitationId,
         CancellationToken cancellationToken = default) =>
         await RespondInvitationAsync(actorUserId, invitationId, true, cancellationToken);
 
-    public async Task<ApplicationResult<PageRoleInvitationResponse>> DeclineInvitationAsync(Guid actorUserId, Guid invitationId,
+    public async Task<PageRoleInvitationResponse> DeclineInvitationAsync(Guid actorUserId, Guid invitationId,
         CancellationToken cancellationToken = default) =>
         await RespondInvitationAsync(actorUserId, invitationId, false, cancellationToken);
 
-    public async Task<ApplicationResult<PageMemberResponse>> ChangeMemberRoleAsync(Guid actorUserId, Guid pageId, Guid userId,
+    public async Task<PageMemberResponse> ChangeMemberRoleAsync(Guid actorUserId, Guid pageId, Guid userId,
         ChangePageMemberRoleRequest request, CancellationToken cancellationToken = default)
     {
         if (!TryParseAssignableRole(request.Role, out var requestedRole))
         {
-            return Validation<PageMemberResponse>("invalid_page_role", "Role must be admin, editor, or moderator.");
+            throw new BusinessException(ErrorCode.INVALID_PAGE_ROLE);
         }
 
         var actorRole = await pagePostAccessService.GetRoleAsync(pageId, actorUserId, cancellationToken);
         if (!CanManageRole(actorRole, requestedRole))
         {
-            return Forbidden<PageMemberResponse>();
+            throw new BusinessException(ErrorCode.PAGE_FORBIDDEN);
         }
 
-        var member = await repository.FindMemberForUpdateAsync(pageId, userId, cancellationToken);
+        var member = await pagesRepository.FindMemberForUpdateAsync(pageId, userId, cancellationToken);
         if (member is null)
         {
-            return NotFound<PageMemberResponse>();
+            throw new BusinessException(ErrorCode.PAGE_NOT_FOUND);
         }
 
         if (member.Role == PageRole.OWNER || actorRole == PageRole.ADMIN && member.Role == PageRole.ADMIN)
         {
-            return Forbidden<PageMemberResponse>();
+            throw new BusinessException(ErrorCode.PAGE_FORBIDDEN);
         }
 
-        member.ChangeRole(requestedRole, timeProvider.GetUtcNow());
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        var displayName = await repository.QueryProfile(userId)
+        member.ChangeRole(requestedRole, DateTimeOffset.UtcNow);
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
+        var displayName = await pagesRepository.QueryProfile(userId)
             .Select(profile => profile.DisplayName)
             .SingleAsync(cancellationToken);
-        return ApplicationResult<PageMemberResponse>.Success(PagesMapper.ToMemberResponse(member, string.Empty, displayName));
+        return PagesMapper.ToMemberResponse(member, string.Empty, displayName);
     }
 
-    public async Task<ApplicationResult> RemoveMemberAsync(Guid actorUserId, Guid pageId, Guid userId,
+    public async Task RemoveMemberAsync(Guid actorUserId, Guid pageId, Guid userId,
         CancellationToken cancellationToken = default)
     {
         var actorRole = await pagePostAccessService.GetRoleAsync(pageId, actorUserId, cancellationToken);
-        var member = await repository.FindMemberForUpdateAsync(pageId, userId, cancellationToken);
+        var member = await pagesRepository.FindMemberForUpdateAsync(pageId, userId, cancellationToken);
         if (member is null)
         {
-            return NotFound();
+            throw new BusinessException(ErrorCode.PAGE_NOT_FOUND);
         }
 
         if (member.Role == PageRole.OWNER || !CanRemoveMember(actorRole, member.Role))
         {
-            return Forbidden();
+            throw new BusinessException(ErrorCode.PAGE_FORBIDDEN);
         }
 
-        repository.RemovePageMember(member);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ApplicationResult.Success();
+        pagesRepository.RemovePageMember(member);
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task<ApplicationResult> TransferOwnershipAsync(Guid actorUserId, Guid pageId,
+    public async Task TransferOwnershipAsync(Guid actorUserId, Guid pageId,
         TransferPageOwnershipRequest request, CancellationToken cancellationToken = default)
     {
-        var actor = await repository.FindMemberForUpdateAsync(pageId, actorUserId, cancellationToken);
+        var actor = await pagesRepository.FindMemberForUpdateAsync(pageId, actorUserId, cancellationToken);
         if (actor?.Role != PageRole.OWNER)
         {
-            return Forbidden();
+            throw new BusinessException(ErrorCode.PAGE_FORBIDDEN);
         }
 
-        var target = await repository.FindMemberForUpdateAsync(pageId, request.UserId, cancellationToken);
+        var target = await pagesRepository.FindMemberForUpdateAsync(pageId, request.UserId, cancellationToken);
         if (target is null)
         {
-            return Validation("new_owner_must_be_member", "The new owner must already manage this Page.");
+            throw new BusinessException(ErrorCode.NEW_PAGE_OWNER_MUST_BE_MEMBER);
         }
 
         if (target.UserId == actorUserId)
         {
-            return ApplicationResult.Success();
+            return;
         }
 
-        var now = timeProvider.GetUtcNow();
+        var now = DateTimeOffset.UtcNow;
         actor.ChangeRole(PageRole.ADMIN, now);
         target.ChangeRole(PageRole.OWNER, now);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ApplicationResult.Success();
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
     }
 
-    private async Task<ApplicationResult<PageRoleInvitationResponse>> RespondInvitationAsync(Guid actorUserId, Guid invitationId,
+    private async Task<PageRoleInvitationResponse> RespondInvitationAsync(Guid actorUserId, Guid invitationId,
         bool accept, CancellationToken cancellationToken)
     {
-        var invitation = await repository.FindInvitationForUpdateAsync(invitationId, actorUserId, cancellationToken);
+        var invitation = await pagesRepository.FindInvitationForUpdateAsync(invitationId, actorUserId, cancellationToken);
         if (invitation is null)
         {
-            return NotFound<PageRoleInvitationResponse>();
+            throw new BusinessException(ErrorCode.PAGE_NOT_FOUND);
         }
 
-        if (!await repository.ActivePageExistsAsync(invitation.PageId, cancellationToken))
+        if (!await pagesRepository.ActivePageExistsAsync(invitation.PageId, cancellationToken))
         {
-            return NotFound<PageRoleInvitationResponse>();
+            throw new BusinessException(ErrorCode.PAGE_NOT_FOUND);
         }
 
         try
         {
-            var now = timeProvider.GetUtcNow();
+            var now = DateTimeOffset.UtcNow;
             if (accept)
             {
                 if (await pagePostAccessService.IsMemberAsync(invitation.PageId, actorUserId, cancellationToken))
                 {
-                    return Conflict<PageRoleInvitationResponse>("already_page_member", "You already manage this Page.");
+                    throw new BusinessException(ErrorCode.ALREADY_PAGE_MEMBER);
                 }
 
-                repository.AddPageMember(new PageMember(invitation.PageId, actorUserId, invitation.Role, now));
+                pagesRepository.AddPageMember(new PageMember(invitation.PageId, actorUserId, invitation.Role, now));
                 invitation.Accept(now);
             }
             else
@@ -244,12 +236,12 @@ public sealed class PageMembershipService(
                 invitation.Decline(now);
             }
 
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-            return ApplicationResult<PageRoleInvitationResponse>.Success(PagesMapper.ToInvitationResponse(invitation));
+            await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
+            return PagesMapper.ToInvitationResponse(invitation);
         }
         catch (DbUpdateException)
         {
-            return Conflict<PageRoleInvitationResponse>("already_page_member", "You already manage this Page.");
+            throw new BusinessException(ErrorCode.ALREADY_PAGE_MEMBER);
         }
     }
 

@@ -24,7 +24,7 @@ internal static class RedisOutputCachePolicies
         options.AddPolicy(AdminDashboard, new ReadPolicy(versions, CacheRegion.AdminDashboard, Audience.Admin));
         options.AddPolicy(AdminAdSettings, new ReadPolicy(versions, CacheRegion.AdSettings, Audience.Admin));
         options.AddPolicy(PublicGroups, new ReadPolicy(versions, CacheRegion.Groups, Audience.Guest));
-        options.AddPolicy(GroupDiscovery, new ReadPolicy(versions, CacheRegion.Groups, Audience.Shared));
+        options.AddPolicy(GroupDiscovery, new ReadPolicy(versions, CacheRegion.Groups, Audience.Guest));
         options.AddPolicy(PublicPages, new ReadPolicy(versions, CacheRegion.Pages, Audience.Guest));
         options.AddPolicy(PublicProfiles, new ReadPolicy(versions, CacheRegion.Profiles, Audience.Guest));
         options.AddPolicy(CurrentProfile, new ReadPolicy(versions, CacheRegion.Profiles, Audience.PerUser));

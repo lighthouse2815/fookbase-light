@@ -53,10 +53,10 @@ export const reelsApi = {
     if (cursor) query.set('cursor', cursor)
     return apiRequest<ReelPage>('/api/reels?' + query.toString())
   },
-  getVideoAccess: (reelId: string) =>
-    apiRequest<MediaReadUrl>(`/api/reels/${reelId}/video/access`),
-  getPosterAccess: (reelId: string) =>
-    apiRequest<MediaReadUrl>(`/api/reels/${reelId}/poster/access`),
+  getVideoAccess: (reelId: string, signal?: AbortSignal) =>
+    apiRequest<MediaReadUrl>(`/api/reels/${reelId}/video/access`, { signal }),
+  getPosterAccess: (reelId: string, signal?: AbortSignal) =>
+    apiRequest<MediaReadUrl>(`/api/reels/${reelId}/poster/access`, { signal }),
   recordView: (reelId: string, watchDurationMs: number, completed: boolean, replayed: boolean) =>
     apiRequest<void>(`/api/reels/${reelId}/views`, {
       method: 'POST',

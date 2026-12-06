@@ -1,4 +1,5 @@
 import { apiRequest } from './client'
+import type { MediaReadUrl } from './media'
 import type { Post } from './posts'
 
 export interface CursorPage<T> {
@@ -50,6 +51,11 @@ export interface PageDetails {
   bio?: string | null
 }
 
+interface CreatePageDetails extends PageDetails {
+  avatarMediaId?: string
+  coverMediaId?: string
+}
+
 const jsonBody = (value: unknown) => ({ body: JSON.stringify(value) })
 const cursorQuery = (cursor?: string, limit = 20) => {
   const params = new URLSearchParams({ limit: String(limit) })
@@ -58,8 +64,11 @@ const cursorQuery = (cursor?: string, limit = 20) => {
 }
 
 export const pagesApi = {
-  create: (details: PageDetails) => apiRequest<Page>('/api/pages', { method: 'POST', ...jsonBody(details) }),
+  create: (details: CreatePageDetails, signal?: AbortSignal) =>
+    apiRequest<Page>('/api/pages', { method: 'POST', ...jsonBody(details), signal }),
   get: (idOrUsername: string) => apiRequest<Page>(`/api/pages/${encodeURIComponent(idOrUsername)}`),
+  getImageAccess: (pageId: string, slot: 'avatar' | 'cover', signal: AbortSignal) =>
+    apiRequest<MediaReadUrl>(`/api/pages/${pageId}/${slot}?redirect=false`, { signal }),
   update: (pageId: string, details: PageDetails) =>
     apiRequest<Page>(`/api/pages/${pageId}`, { method: 'PATCH', ...jsonBody(details) }),
   setMedia: (pageId: string, details: { avatarMediaId?: string | null; coverMediaId?: string | null; removeAvatar?: boolean; removeCover?: boolean }) =>

@@ -224,41 +224,58 @@ public sealed class EventsService(
 
     public async Task<EventPageResponse<EventResponse>> GetMineAsync(
         Guid actorUserId,
-        int offset,
-        int limit,
+        EventListRequest request,
         CancellationToken cancellationToken = default) =>
         await ListAsync(
             await eventsRepository.QueryManagedEventsAsync(actorUserId),
             actorUserId,
-            offset,
-            limit,
+            request,
             cancellationToken);
 
     public async Task<EventPageResponse<EventResponse>> UpcomingAsync(
         Guid actorUserId,
-        int offset,
-        int limit,
+        EventListRequest request,
         CancellationToken cancellationToken = default) =>
         await ListAsync(
             await eventsRepository.QueryUpcomingEventsAsync(
                 actorUserId,
                 DateTimeOffset.UtcNow),
             actorUserId,
-            offset,
-            limit,
+            request,
             cancellationToken);
+
+    public async Task<EventPageResponse<EventResponse>> GetFriendsAndFollowingAsync(
+        Guid actorUserId,
+        EventListRequest request,
+        CancellationToken cancellationToken = default) =>
+        await ListAsync(
+            await eventsRepository.QueryFriendsAndFollowingEventsAsync(
+                actorUserId,
+                DateTimeOffset.UtcNow),
+            actorUserId,
+            request,
+            cancellationToken);
+
+    public async Task<EventPageResponse<EventResponse>> GetHistoryAsync(
+        Guid actorUserId,
+        EventListRequest request,
+        CancellationToken cancellationToken = default) =>
+        await ListAsync(
+            await eventsRepository.QueryHistoryAsync(actorUserId, DateTimeOffset.UtcNow),
+            actorUserId,
+            request,
+            cancellationToken,
+            orderByLatestEnd: true);
 
     public async Task<EventPageResponse<EventResponse>> DiscoverAsync(
         Guid actorUserId,
         string? searchText,
-        int offset,
-        int limit,
+        EventListRequest request,
         CancellationToken cancellationToken = default) =>
         await ListAsync(
             await eventsRepository.QueryDiscoverEventsAsync(searchText, DateTimeOffset.UtcNow),
             actorUserId,
-            offset,
-            limit,
+            request,
             cancellationToken);
 
     internal async Task<EventResponse> LoadResponseAsync(
@@ -303,6 +320,7 @@ public sealed class EventsService(
                 summary.GoingCount,
                 summary.InterestedCount,
                 summary.ViewerStatus?.ToString().ToLowerInvariant(),
+                summary.ViewerRespondedAtUtc,
                 data.CanManage,
                 canPost));
         }
@@ -358,11 +376,11 @@ public sealed class EventsService(
     private async Task<EventPageResponse<EventResponse>> ListAsync(
         IQueryable<Event> eventsQuery,
         Guid actorUserId,
-        int offset,
-        int limit,
-        CancellationToken cancellationToken)
+        EventListRequest request,
+        CancellationToken cancellationToken,
+        bool orderByLatestEnd = false)
     {
-        var page = await eventsRepository.LoadPageAsync(eventsQuery, offset, limit, cancellationToken);
+        var page = await eventsRepository.LoadPageAsync(eventsQuery, actorUserId, request, orderByLatestEnd, cancellationToken);
 
         return new EventPageResponse<EventResponse>(
             await LoadResponsesAsync(page.Items, actorUserId, cancellationToken),

@@ -102,7 +102,7 @@ export const groupsApi = {
     return apiRequest<CursorPage<Group>>('/api/groups/discover?' + query.toString())
   },
   join: (groupId: string) =>
-    apiRequest<GroupJoinRequest | null>(`/api/groups/${groupId}/join`, { method: 'POST' }),
+    apiRequest<GroupJoinRequest | undefined>(`/api/groups/${groupId}/join`, { method: 'POST' }),
   leave: (groupId: string) =>
     apiRequest<void>(`/api/groups/${groupId}/leave`, { method: 'POST' }),
   getMembers: (groupId: string, cursor?: string) =>
@@ -130,6 +130,11 @@ export const groupsApi = {
   createRule: (groupId: string, title: string, description: string, sortOrder: number) =>
     apiRequest<GroupRule>(`/api/groups/${groupId}/rules`, {
       method: 'POST',
+      ...jsonBody({ title, description, sortOrder }),
+    }),
+  updateRule: (groupId: string, ruleId: string, title: string, description: string, sortOrder: number) =>
+    apiRequest<GroupRule>(`/api/groups/${groupId}/rules/${ruleId}`, {
+      method: 'PATCH',
       ...jsonBody({ title, description, sortOrder }),
     }),
   deleteRule: (groupId: string, ruleId: string) =>

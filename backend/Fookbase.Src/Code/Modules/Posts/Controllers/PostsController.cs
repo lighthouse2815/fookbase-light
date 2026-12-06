@@ -1,7 +1,6 @@
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Posts.DTOs.Requests;
 using Fookbase.Api.Modules.Posts.Services;
-using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Shared.Caching;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -23,9 +22,7 @@ public sealed class PostsController(PostsUseCase useCase) : ControllerBase
 
         var result = await useCase.CreatePostAsync(
             actorUserId, request.Content, request.Privacy, request.MediaIds ?? [], request.TextBackground, cancellationToken);
-        return result.Succeeded
-            ? Results.Created($"/api/posts/{result.Value!.Id}", result.Value)
-            : result.Error!.ToHttpResult();
+        return Results.Created($"/api/posts/{result.Id}", result);
     }
 
     [HttpPut("{postId:guid}")]
@@ -39,7 +36,7 @@ public sealed class PostsController(PostsUseCase useCase) : ControllerBase
 
         var result = await useCase.UpdatePostAsync(
             actorUserId, postId, request.Content, request.Privacy, request.MediaIds ?? [], cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(result);
     }
 
     [HttpDelete("{postId:guid}")]
@@ -48,8 +45,8 @@ public sealed class PostsController(PostsUseCase useCase) : ControllerBase
         Guid postId,
         CancellationToken cancellationToken)
     {
-        var result = await useCase.DeletePostAsync(User.GetUserId(), postId, cancellationToken);
-        return result.Succeeded ? Results.NoContent() : result.Error!.ToHttpResult();
+        await useCase.DeletePostAsync(User.GetUserId(), postId, cancellationToken);
+        return Results.NoContent();
     }
 
     [HttpPut("{postId:guid}/pin")]
@@ -59,7 +56,7 @@ public sealed class PostsController(PostsUseCase useCase) : ControllerBase
         CancellationToken cancellationToken)
     {
         var result = await useCase.SetPostPinnedAsync(User.GetUserId(), postId, true, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(result);
     }
 
     [HttpDelete("{postId:guid}/pin")]
@@ -69,7 +66,7 @@ public sealed class PostsController(PostsUseCase useCase) : ControllerBase
         CancellationToken cancellationToken)
     {
         var result = await useCase.SetPostPinnedAsync(User.GetUserId(), postId, false, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(result);
     }
 
     [HttpGet("{postId:guid}")]
@@ -82,7 +79,7 @@ public sealed class PostsController(PostsUseCase useCase) : ControllerBase
         var viewerUserId = User.Identity?.IsAuthenticated == true ? User.GetUserId() : (Guid?)null;
 
         var result = await useCase.GetPostAsync(viewerUserId, postId, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(result);
     }
 
     [HttpGet("feed")]
@@ -95,7 +92,7 @@ public sealed class PostsController(PostsUseCase useCase) : ControllerBase
         var actorUserId = User.GetUserId();
 
         var result = await useCase.GetFeedAsync(actorUserId, offset, limit, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(result);
     }
 
     [HttpGet("search")]
@@ -109,7 +106,7 @@ public sealed class PostsController(PostsUseCase useCase) : ControllerBase
         var actorUserId = User.GetUserId();
 
         var result = await useCase.SearchPostsAsync(actorUserId, query, offset, limit, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(result);
     }
 
     [HttpGet("users/{authorUserId:guid}")]
@@ -125,7 +122,7 @@ public sealed class PostsController(PostsUseCase useCase) : ControllerBase
 
         var result = await useCase.GetUserPostsAsync(
             viewerUserId, authorUserId, offset, limit, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(result);
     }
 
     [HttpGet("{postId:guid}/media/{mediaId:guid}/access")]
@@ -137,6 +134,6 @@ public sealed class PostsController(PostsUseCase useCase) : ControllerBase
     {
         var actorUserId = User.GetUserId();
         var result = await useCase.GetMediaAccessAsync(actorUserId, postId, mediaId, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(result);
     }
 }

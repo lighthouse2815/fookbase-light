@@ -32,6 +32,7 @@ const savedPostsPage = lazy(() => import('../pages/saved/SavedPostsPage'))
 const hashtagPage = lazy(() => import('../pages/hashtags/HashtagPage'))
 const eventsPage = lazy(() => import('../pages/events/EventsPage'))
 const eventCreatePage = lazy(() => import('../pages/events/EventCreatePage'))
+const eventEditPage = lazy(() => import('../pages/events/EventEditPage'))
 const eventDetailPage = lazy(() => import('../pages/events/EventDetailPage'))
 const photosPage = lazy(() => import('../pages/photos/PhotosPage'))
 const albumDetailPage = lazy(() => import('../pages/photos/AlbumDetailPage'))
@@ -120,6 +121,7 @@ export const router = createBrowserRouter([{ element: <RouteMetadata />, childre
       },
       { path: 'events', element: page(eventsPage) },
       { path: 'events/create', element: page(eventCreatePage) },
+      { path: 'events/:eventId/edit', element: page(eventEditPage) },
       { path: 'events/:eventId', element: page(eventDetailPage) },
       { path: 'photos', element: page(photosPage) },
       { path: 'albums/:albumId', element: page(albumDetailPage) },

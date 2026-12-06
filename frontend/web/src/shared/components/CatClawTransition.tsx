@@ -3,10 +3,16 @@ import type { Rive } from '@rive-app/canvas-lite'
 import wasmUrl from '@rive-app/canvas-lite/rive.wasm?url'
 import fallbackWasmUrl from '@rive-app/canvas-lite/rive_fallback.wasm?url'
 import animationUrl from './page-transition.riv?url'
+import { usePreferences } from '../../preferences'
 
 const animationName = 'page-transition'
 
 export default function CatClawTransition() {
+  const { catClawEnabled } = usePreferences()
+  return catClawEnabled ? <CatClawAnimation /> : null
+}
+
+function CatClawAnimation() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [visit, setVisit] = useState(0)
   const [finishedVisit, setFinishedVisit] = useState<number | undefined>(() =>

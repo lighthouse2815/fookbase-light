@@ -9,10 +9,10 @@ using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Pages.Repositories;
 
-public sealed class PagesRepository(FookbaseDbContextProvider dbContextProvider)
-    : EfCoreRepository<FookbaseDbContext, Page>(dbContextProvider)
+public sealed class PagesRepository(FookbaseDbContextProvider fookbaseDbContextProvider)
+    : EfCoreRepository<FookbaseDbContext, Page>(fookbaseDbContextProvider)
 {
-    private readonly FookbaseDbContext dbContext = dbContextProvider.Context;
+    private readonly FookbaseDbContext dbContext = fookbaseDbContextProvider.Context;
 
     internal Task<bool> IsPageMemberAsync(Guid pageId, Guid userId, CancellationToken cancellationToken) =>
         dbContext.PageMembers.AsNoTracking().AnyAsync(

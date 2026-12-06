@@ -7,6 +7,7 @@ using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Posts.Repositories;
 using Fookbase.Api.Modules.Profile.Repositories;
 using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories;
 
@@ -25,36 +26,33 @@ public sealed class PostReactionsService(
     PostCommentsService commentsService,
     TimeProvider timeProvider)
 {
-    public async Task<ApplicationResult<PostResponse>> SetReactionAsync(
+    public Task<PostResponse> SetReactionAsync(
         PostViewerContext actor,
         Guid postId,
         string reactionType,
-        CancellationToken cancellationToken = default)
-    {
-        if (!Enum.TryParse<ReactionType>(reactionType, true, out var parsedReaction) ||
-            !Enum.IsDefined(parsedReaction))
-        {
-            return ApplicationResult<PostResponse>.Failure(new ApplicationError(
-                "invalid_reaction_type",
-                "Reaction type must be one of: like, love, haha, wow, sad, angry.",
-                ApplicationErrorType.VALIDATION));
-        }
+        CancellationToken cancellationToken = default) =>
+        ChangeReactionAsync(actor.UserId, postId, ParseReactionType(reactionType), actor, cancellationToken);
 
-        return (await ChangeReactionAsync(
-            actor.UserId,
-            postId,
-            parsedReaction,
-            actor,
-            cancellationToken)).ToApplicationResult();
-    }
-
-    public async Task<ApplicationResult<PostResponse>> RemoveReactionAsync(
+    public Task<PostResponse> RemoveReactionAsync(
         PostViewerContext actor,
         Guid postId,
         CancellationToken cancellationToken = default) =>
-        (await ChangeReactionAsync(actor.UserId, postId, null, actor, cancellationToken)).ToApplicationResult();
+        ChangeReactionAsync(actor.UserId, postId, null, actor, cancellationToken);
 
-    public async Task<ApplicationResult<PagedResponse<PostReactionResponse>>> GetReactionsAsync(
+    public Task<CommentResponse> SetCommentReactionAsync(
+        PostViewerContext actor,
+        Guid commentId,
+        string reactionType,
+        CancellationToken cancellationToken = default) =>
+        ChangeCommentReactionAsync(actor.UserId, commentId, ParseReactionType(reactionType), actor, cancellationToken);
+
+    public Task<CommentResponse> RemoveCommentReactionAsync(
+        PostViewerContext actor,
+        Guid commentId,
+        CancellationToken cancellationToken = default) =>
+        ChangeCommentReactionAsync(actor.UserId, commentId, null, actor, cancellationToken);
+
+    public async Task<PagedResponse<PostReactionResponse>> GetReactionsAsync(
         PostViewerContext viewer,
         Guid postId,
         string? reactionType,
@@ -62,98 +60,18 @@ public sealed class PostReactionsService(
         int limit,
         CancellationToken cancellationToken = default)
     {
-        var paginationError = PostsService.ValidatePagination(offset, limit);
-        if (paginationError is not null)
-        {
-            return ApplicationResult<PagedResponse<PostReactionResponse>>.Failure(paginationError);
-        }
-
-        ReactionType? parsedReaction = null;
-        if (!string.IsNullOrWhiteSpace(reactionType) &&
-            (!Enum.TryParse<ReactionType>(reactionType, true, out var parsed) || !Enum.IsDefined(parsed)))
-        {
-            return ApplicationResult<PagedResponse<PostReactionResponse>>.Failure(new ApplicationError(
-                "invalid_reaction_type",
-                "Reaction type must be one of: like, love, haha, wow, sad, angry.",
-                ApplicationErrorType.VALIDATION));
-        }
-        else if (!string.IsNullOrWhiteSpace(reactionType))
-        {
-            parsedReaction = Enum.Parse<ReactionType>(reactionType, true);
-        }
-
-        return (await GetReactionsCoreAsync(
-            viewer, postId, parsedReaction, offset, limit, cancellationToken)).ToApplicationResult();
-    }
-
-    public async Task<ApplicationResult<CommentResponse>> SetCommentReactionAsync(
-        PostViewerContext actor,
-        Guid commentId,
-        string reactionType,
-        CancellationToken cancellationToken = default)
-    {
-        if (!Enum.TryParse<ReactionType>(reactionType, true, out var parsedReaction) ||
-            !Enum.IsDefined(parsedReaction))
-        {
-            return ApplicationResult<CommentResponse>.Failure(new ApplicationError(
-                "invalid_reaction_type",
-                "Reaction type must be one of: like, love, haha, wow, sad, angry.",
-                ApplicationErrorType.VALIDATION));
-        }
-
-        var error = await ChangeCommentReactionAsync(
-            actor.UserId,
-            commentId,
-            parsedReaction,
-            actor,
-            cancellationToken);
-        if (error != PostsServiceError.NONE)
-        {
-            return ApplicationResult<CommentResponse>.Failure(error.ToApplicationError());
-        }
-
-        return ApplicationResult<CommentResponse>.Success(
-            (await commentsService.GetCommentResponseAsync(commentId, actor.UserId, cancellationToken))!);
-    }
-
-    public async Task<ApplicationResult<CommentResponse>> RemoveCommentReactionAsync(
-        PostViewerContext actor,
-        Guid commentId,
-        CancellationToken cancellationToken = default)
-    {
-        var error = await ChangeCommentReactionAsync(
-            actor.UserId,
-            commentId,
-            null,
-            actor,
-            cancellationToken);
-        if (error != PostsServiceError.NONE)
-        {
-            return ApplicationResult<CommentResponse>.Failure(error.ToApplicationError());
-        }
-
-        return ApplicationResult<CommentResponse>.Success(
-            (await commentsService.GetCommentResponseAsync(commentId, actor.UserId, cancellationToken))!);
-    }
-
-    private async Task<PostsServiceResult<PagedResponse<PostReactionResponse>>> GetReactionsCoreAsync(
-        PostViewerContext viewer,
-        Guid postId,
-        ReactionType? reactionType,
-        int offset,
-        int limit,
-        CancellationToken cancellationToken = default)
-    {
+        PostsService.ValidatePagination(offset, limit);
+        ReactionType? parsedReaction = string.IsNullOrWhiteSpace(reactionType) ? null : ParseReactionType(reactionType);
         var post = await postsRepository.FindActivePostAsync(postId, cancellationToken);
         if (post is null || !await postAccess.CanViewPostAsync(post, viewer, cancellationToken))
         {
-            return PostsServiceResult<PagedResponse<PostReactionResponse>>.Failure(PostsServiceError.POST_NOT_FOUND);
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
 
         var query = repository.QueryVisiblePostReactions(postId, viewer);
-        if (reactionType is not null)
+        if (parsedReaction is not null)
         {
-            query = query.Where(reaction => reaction.Type == reactionType.Value);
+            query = query.Where(reaction => reaction.Type == parsedReaction.Value);
         }
 
         var total = await query.CountAsync(cancellationToken);
@@ -191,11 +109,10 @@ public sealed class PostReactionsService(
                 relationship.Item2);
         }).ToList();
 
-        return PostsServiceResult<PagedResponse<PostReactionResponse>>.Success(
-            new PagedResponse<PostReactionResponse>(items, offset, limit, total));
+        return new PagedResponse<PostReactionResponse>(items, offset, limit, total);
     }
 
-    private async Task<PostsServiceResult<PostResponse>> ChangeReactionAsync(
+    private async Task<PostResponse> ChangeReactionAsync(
         Guid actorUserId,
         Guid postId,
         ReactionType? reactionType,
@@ -205,14 +122,10 @@ public sealed class PostReactionsService(
         var post = await postsRepository.FindActivePostAsync(postId, cancellationToken);
         if (post is null)
         {
-            return PostsServiceResult<PostResponse>.Failure(PostsServiceError.POST_NOT_FOUND);
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
 
-        var accessError = await postAccess.GetInteractionAccessErrorAsync(actor, post, cancellationToken);
-        if (accessError != PostsServiceError.NONE)
-        {
-            return PostsServiceResult<PostResponse>.Failure(accessError);
-        }
+        await postAccess.EnsureInteractionAccessAsync(actor, post, cancellationToken);
 
         var now = timeProvider.GetUtcNow();
         var reaction = await repository.FindPostReactionForUpdateAsync(postId, actorUserId, cancellationToken);
@@ -247,11 +160,10 @@ public sealed class PostReactionsService(
         {
             await notificationService.PublishAsync(notification, cancellationToken);
         }
-        return PostsServiceResult<PostResponse>.Success(
-            (await postResponses.LoadResponsesAsync([post], actorUserId, cancellationToken))[0]);
+        return (await postResponses.LoadResponsesAsync([post], actorUserId, cancellationToken))[0];
     }
 
-    private async Task<PostsServiceError> ChangeCommentReactionAsync(
+    private async Task<CommentResponse> ChangeCommentReactionAsync(
         Guid actorUserId,
         Guid commentId,
         ReactionType? reactionType,
@@ -261,20 +173,16 @@ public sealed class PostReactionsService(
         var comment = await commentsRepository.FindActiveCommentAsync(commentId, cancellationToken);
         if (comment is null)
         {
-            return PostsServiceError.COMMENT_NOT_FOUND;
+            throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
         }
 
         var post = await postsRepository.FindActivePostAsync(comment.PostId, cancellationToken);
         if (post is null)
         {
-            return PostsServiceError.POST_NOT_FOUND;
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
 
-        var accessError = await postAccess.GetInteractionAccessErrorAsync(actor, post, cancellationToken);
-        if (accessError != PostsServiceError.NONE)
-        {
-            return accessError;
-        }
+        await postAccess.EnsureInteractionAccessAsync(actor, post, cancellationToken);
 
         var now = timeProvider.GetUtcNow();
         var reaction = await commentReactionRepository.FindAsync(
@@ -313,9 +221,18 @@ public sealed class PostReactionsService(
             await notificationService.PublishAsync(notification, cancellationToken);
         }
 
-        return PostsServiceError.NONE;
+        return (await commentsService.GetCommentResponseAsync(commentId, actorUserId, cancellationToken))!;
+    }
+
+    private static ReactionType ParseReactionType(string reactionType)
+    {
+        if (!Enum.TryParse<ReactionType>(reactionType, true, out var parsed) || !Enum.IsDefined(parsed))
+        {
+            throw new BusinessException(ErrorCode.INVALID_REACTION_TYPE);
+        }
+
+        return parsed;
     }
 
     internal sealed record ReactionListRow(Guid UserId, ReactionType Type);
-
 }

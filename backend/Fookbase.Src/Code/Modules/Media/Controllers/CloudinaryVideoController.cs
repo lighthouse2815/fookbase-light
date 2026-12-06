@@ -7,6 +7,7 @@ using CloudinaryDotNet;
 using Fookbase.Api.Modules.Media.Config;
 using Fookbase.Api.Modules.Media.DTOs.Responses;
 using Fookbase.Api.Modules.Media.Services;
+using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -16,54 +17,47 @@ namespace Fookbase.Api.Modules.Media.Controllers;
 [Route("api/media/cloudinary/video")]
 [AllowAnonymous]
 public sealed class CloudinaryVideoController(
-    CloudinaryOptions options, Cloudinary cloudinary, MediaService service, TimeProvider timeProvider)
+    CloudinaryOptions cloudinaryOptions, Cloudinary cloudinary, MediaService mediaService)
     : ControllerBase
 {
     [HttpPost]
     [RequestSizeLimit(64 * 1024)]
-    public async Task<IActionResult> NotifyAsync(CancellationToken cancellationToken)
+    public async Task<IResult> NotifyAsync(CancellationToken cancellationToken)
     {
         var signature = Request.Headers["X-Cld-Signature"].ToString();
         var timestamp = Request.Headers["X-Cld-Timestamp"].ToString();
-        var now = timeProvider.GetUtcNow().ToUnixTimeSeconds();
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         if (!long.TryParse(timestamp, NumberStyles.None, CultureInfo.InvariantCulture, out var sentAt) ||
             sentAt < now - 3600 || sentAt > now + 60 || signature.Length is not (40 or 64))
         {
-            return Unauthorized();
+            throw new BusinessException(ErrorCode.INVALID_ACCESS_TOKEN);
         }
 
         using var reader = new StreamReader(Request.Body, Encoding.UTF8);
         var body = await reader.ReadToEndAsync(cancellationToken);
-        var secret = string.IsNullOrWhiteSpace(options.VideoWebhookSecret) ? options.ApiSecret : options.VideoWebhookSecret;
+        var secret = string.IsNullOrWhiteSpace(cloudinaryOptions.VideoWebhookSecret)
+            ? cloudinaryOptions.ApiSecret
+            : cloudinaryOptions.VideoWebhookSecret;
         var payload = Encoding.UTF8.GetBytes(body + timestamp + secret);
         var expected = signature.Length == 40 ? SHA1.HashData(payload) : SHA256.HashData(payload);
         if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(signature), Encoding.ASCII.GetBytes(Convert.ToHexStringLower(expected))))
         {
-            return Unauthorized();
+            throw new BusinessException(ErrorCode.INVALID_ACCESS_TOKEN);
         }
 
-        VideoNotification? notification;
-        try
-        {
-            notification = JsonSerializer.Deserialize<VideoNotification>(body);
-        }
-        catch (JsonException)
-        {
-            return BadRequest();
-        }
+        var notification = JsonSerializer.Deserialize<VideoNotification>(body);
 
         if (notification is not { NotificationType: "eager", PublicId: { } objectKey } ||
             !Guid.TryParseExact(Path.GetFileNameWithoutExtension(objectKey), "N", out var mediaId))
         {
-            return Ok();
+            return Results.Ok();
         }
 
         var failed = notification.Status == "failed" || notification.State == "failed" ||
             notification.Eager?.Any(item => item?.Status == "failed" || item?.State == "failed") == true;
         var video = failed ? null : ReadVideoRenditions(notification, objectKey);
-        return await service.AcceptCloudVideoNotificationAsync(mediaId, objectKey, video, failed, cancellationToken)
-            ? Ok()
-            : StatusCode(StatusCodes.Status503ServiceUnavailable);
+        await mediaService.AcceptCloudVideoNotificationAsync(mediaId, objectKey, video, failed, cancellationToken);
+        return Results.Ok();
     }
 
     private CloudVideoRenditions? ReadVideoRenditions(VideoNotification notification, string objectKey)
@@ -97,7 +91,7 @@ public sealed class CloudinaryVideoController(
         var assetSuffix = $"/{objectKey}.{format}";
         if (!Uri.TryCreate(secureUrl, UriKind.Absolute, out var uri) ||
             uri.Scheme != Uri.UriSchemeHttps || uri.Host != "res.cloudinary.com" ||
-            !uri.AbsolutePath.StartsWith($"/{options.CloudName}/video/authenticated/", StringComparison.Ordinal) ||
+            !uri.AbsolutePath.StartsWith($"/{cloudinaryOptions.CloudName}/video/authenticated/", StringComparison.Ordinal) ||
             !uri.AbsolutePath.EndsWith(assetSuffix, StringComparison.Ordinal))
         {
             return null;

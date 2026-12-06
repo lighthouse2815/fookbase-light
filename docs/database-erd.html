@@ -3863,7 +3863,7 @@
       "label": "Ảnh trong album",
       "purpose": "Liên kết album với media, kèm chú thích, thứ tự và ngày thêm.",
       "module": "photos",
-      "note": "PK ghép (AlbumId, MediaId). AlbumId → PhotoAlbums CASCADE; MediaId → MediaAssets RESTRICT. Một ảnh có thể xuất hiện trong nhiều album theo schema; quy tắc một album custom đang hoạt động cho mỗi ảnh được kiểm tra trong PhotosService, không phải UNIQUE MediaId. SortOrder là bigint, được cấp MAX+1 khi thêm; chưa có API sắp xếp lại. Caption nullable, tối đa 1000 ký tự."
+      "note": "PK ghép (AlbumId, MediaId). AlbumId → PhotoAlbums CASCADE; MediaId → MediaAssets RESTRICT. Một ảnh có thể xuất hiện trong nhiều album theo schema; quy tắc một album custom đang hoạt động cho mỗi ảnh được kiểm tra trong AlbumMediaService, không phải UNIQUE MediaId. SortOrder là bigint, được cấp MAX+1 khi thêm; chưa có API sắp xếp lại. Caption nullable, tối đa 1000 ký tự."
     },
     "Stories": {
       "name": "Stories",
@@ -6835,7 +6835,7 @@
       "postconditions": "Đã cấp phiên hoặc challenge 2FA; ticket đã được sử dụng. Tài khoản mới được tạo trong nhánh email chưa tồn tại.",
       "endpoints": ["GET /api/auth/providers", "GET /api/auth/google/start", "GET /api/auth/google/callback", "POST /api/auth/google/exchange", "GET /api/auth/google/mobile/start", "GET /api/auth/google/mobile/callback", "POST /api/auth/google/mobile/exchange"],
       "tables": ["AspNetUsers", "AspNetUserLogins", "ExternalLoginTickets", "TwoFactorLoginChallenges", "AuthSessions", "RefreshTokens", "UserProfiles", "UserPrivacySettings"],
-      "sources": ["Controllers/GoogleController.cs", "Controllers/GoogleMobileController.cs", "Services/GoogleAuthenticationService.cs", "Services/GoogleMobileFlow.cs"]
+      "sources": ["Controllers/GoogleController.cs", "../Mobile/Controllers/GoogleMobileController.cs", "Services/GoogleAuthenticationService.cs", "../Mobile/Services/GoogleMobileFlow.cs"]
     },
     {
       "id": "UC-ID-06", "name": "Liên kết Google", "group": "authentication", "support": ["google"],
@@ -6846,7 +6846,7 @@
       "postconditions": "Google đã liên kết và phiên được cấp; hoặc đang chờ 2FA, liên kết chỉ hoàn tất sau khi xác minh thành công.",
       "endpoints": ["POST /api/auth/google/link", "POST /api/auth/google/mobile/link"],
       "tables": ["AspNetUsers", "AspNetUserLogins", "ExternalLoginTickets", "TwoFactorLoginChallenges", "AuthSessions", "RefreshTokens"],
-      "sources": ["Controllers/GoogleController.cs", "Controllers/GoogleMobileController.cs", "Services/GoogleAuthenticationService.cs", "Services/AuthenticationService.cs"]
+      "sources": ["Controllers/GoogleController.cs", "../Mobile/Controllers/GoogleMobileController.cs", "Services/GoogleAuthenticationService.cs", "Services/AuthenticationService.cs"]
     },
     {
       "id": "UC-ID-07", "name": "Hoàn tất đăng nhập 2FA", "group": "authentication", "support": ["authenticator"],
@@ -7004,7 +7004,7 @@
                                               "PhotoAlbums",
                                               "AlbumMedia"
                                             ],
-      "sources": ["Controllers/UserProfileController.cs", "DTOs/Requests/UpdateUserProfileRequest.cs", "Services/UserProfileService.cs", "../Media/Services/MediaService.cs", "../Photos/Services/PhotosService.cs"]
+      "sources": ["Controllers/UserProfileController.cs", "DTOs/Requests/UpdateUserProfileRequest.cs", "Services/UserProfileService.cs", "../Media/Services/MediaService.cs", "../Photos/Services/AlbumMediaService.cs"]
     },
     {
       "id": "UC-US-04", "name": "Xem avatar và ảnh bìa", "group": "profiles",
@@ -7098,7 +7098,7 @@
     {"text": "Cặp người dùng được chuẩn hóa theo thứ tự ID. Mỗi cặp chỉ có một lời mời PENDING và một Friendship; thay đổi quan hệ dùng giao dịch cùng khóa theo cặp để tránh xử lý đồng thời bị trùng.", "source": "Services/FriendRequestService.cs"},
     {"text": "Gửi lời mời bị từ chối khi đã là bạn, đã có lời mời PENDING ở bất kỳ chiều nào, bị chặn hai chiều hoặc không thỏa chính sách FRIENDS_OF_FRIENDS của người nhận.", "source": "Services/FriendRequestService.cs"},
     {"text": "Chỉ người nhận được chấp nhận hoặc từ chối; chỉ người gửi được hủy. Các thao tác này yêu cầu trạng thái PENDING và lưu RespondedAtUtc.", "source": "Domain/Entities/FriendRequest.cs"},
-    {"text": "Chấp nhận lời mời tạo Friendship và bảo đảm có theo dõi ở cả hai chiều. Hủy kết bạn chỉ xóa Friendship, không tự xóa theo dõi.", "source": "Services/FriendRequestService.cs"},
+    {"text": "Chấp nhận lời mời tạo Friendship, bảo đảm có theo dõi ở cả hai chiều và tạo cuộc trò chuyện trực tiếp nếu chưa có. Hủy kết bạn chỉ xóa Friendship, không tự xóa theo dõi.", "source": "Services/FriendRequestService.cs"},
     {"text": "Chặn là quan hệ có hướng, nhưng hạn chế tương tác xét cả hai chiều. Chặn xóa Friendship, xóa theo dõi hai chiều và hủy lời mời PENDING. Bỏ chặn không khôi phục các quan hệ đã xóa.", "source": "Services/UserBlockService.cs"},
     {"text": "Gửi và chấp nhận lời mời lưu một Notification chung cùng giao dịch. Chuông và API bạn bè dùng cùng ID và trạng thái đã đọc; sau commit mới phát realtime. Migration giữ khả năng xử lý ID thông báo cũ.", "source": "Services/FriendRequestService.cs"},
     {"text": "Danh sách dùng offset/limit, mặc định 20 và tối đa 100. Gợi ý dùng cursor gắn với người xem, limit tối đa theo cấu hình và không vượt 50; loại bản thân, bạn hiện tại, cặp đang chờ và người bị chặn.", "source": "Services/FriendSuggestionService.cs"}
@@ -7116,10 +7116,10 @@
     {
       "id": "UC-FR-02", "name": "Chấp nhận lời mời", "group": "requests",
       "goal": "Chuyển lời mời thành quan hệ bạn bè.", "actor": "Người nhận đã đăng nhập", "preconditions": "Lời mời tồn tại, đang PENDING và gửi đến người gọi; hai người chưa là bạn và không bị chặn.",
-      "steps": ["Gửi friends/requests/{requestId}/accept.", "Hệ thống khóa cặp và kiểm tra lại người nhận, trạng thái, chặn và Friendship.", "Chuyển lời mời sang ACCEPTED, lưu thời điểm trả lời, tạo Friendship và theo dõi hai chiều nếu thiếu.", "Lưu thông báo chấp nhận cho người gửi; commit rồi phát thông báo."],
+      "steps": ["Gửi friends/requests/{requestId}/accept.", "Hệ thống kiểm tra người nhận, trạng thái, chặn và Friendship.", "Chuyển lời mời sang ACCEPTED, tạo Friendship và thêm theo dõi hai chiều nếu thiếu.", "Lưu thông báo chấp nhận cùng các thay đổi và cuộc trò chuyện trực tiếp mới nếu cần. Sau khi lưu, phát thông báo và cập nhật danh sách trò chuyện của hai người."],
       "alternatives": ["Không phải người nhận, lời mời đã xử lý, bị chặn hoặc đã là bạn: từ chối.", "Lời mời không tồn tại: trả không tìm thấy. Chấp nhận đồng thời không tạo trùng Friendship."],
-      "postconditions": "Hai người là bạn và theo dõi nhau; lời mời đã ACCEPTED; người gửi có thông báo chấp nhận.",
-      "endpoints": ["POST /api/friends/requests/{requestId:guid}/accept"], "tables": ["FriendRequests", "Friendships", "UserFollows", "BlockedUsers", "Notifications"],
+      "postconditions": "Hai người là bạn, theo dõi nhau và có một cuộc trò chuyện trực tiếp. Lời mời chuyển sang ACCEPTED và người gửi nhận thông báo chấp nhận.",
+      "endpoints": ["POST /api/friends/requests/{requestId:guid}/accept"], "tables": ["FriendRequests", "Friendships", "UserFollows", "BlockedUsers", "Notifications", "Conversations", "ConversationParticipants"],
       "sources": ["Controllers/FriendRequestController.cs", "Services/FriendRequestService.cs", "Domain/Entities/FriendRequest.cs"]
     },
     {
@@ -7394,7 +7394,7 @@
         "Services/SocialInteractionsService.cs",
         "DTOs/Requests/CreatePostRequest.cs",
         "../Media/Services/MediaService.cs",
-        "../Photos/Services/PhotosService.cs",
+        "../Photos/Services/AlbumMediaService.cs",
         "../Users/Services/UserPrivacySettingsService.cs"
       ]
     },
@@ -8897,7 +8897,7 @@
 {
   "title": "Album ảnh, quyền xem và lịch sử ảnh hệ thống",
   "purpose": "Photos quản lý album tự tạo, ảnh trong album và lịch sử ảnh đại diện, ảnh bìa, ảnh bài viết trên trang cá nhân. Quyền xem được kiểm tra theo chủ sở hữu, quyền riêng tư, quan hệ bạn bè và chặn tài khoản.",
-  "scope": "Đối chiếu 2 entity Photos, 11 endpoint của PhotoAlbumsController, PhotosService, PhotoAccessService và các luồng tích hợp Users, Posts, Media. ERD giữ đầy đủ cột của PhotoAlbums, AlbumMedia, AspNetUsers và MediaAssets. Friendships, BlockedUsers và UserProfiles được tra cứu khi kiểm tra quyền hoặc ảnh hồ sơ; các bảng đó được nêu trong đặc tả. Album giữ tham chiếu tới media đã upload; Photos không upload hoặc xóa tệp vật lý.",
+  "scope": "Đối chiếu 2 entity Photos, 11 endpoint của PhotoAlbumsController, PhotoAlbumService, AlbumMediaService, PhotoAccessService và các luồng tích hợp Users, Posts, Media. ERD giữ đầy đủ cột của PhotoAlbums, AlbumMedia, AspNetUsers và MediaAssets. Friendships, BlockedUsers và UserProfiles được tra cứu khi kiểm tra quyền hoặc ảnh hồ sơ; các bảng đó được nêu trong đặc tả. Album giữ tham chiếu tới media đã upload; Photos không upload hoặc xóa tệp vật lý.",
   "usecasesTitle": "Quản lý album và lịch sử ảnh",
   "groups": [
     {
@@ -8946,7 +8946,7 @@
     {
       "id": "system",
       "name": "Hệ thống",
-      "role": "PhotosService tự tạo album hệ thống khi cần và lưu liên kết ảnh hợp lệ từ các luồng tích hợp."
+      "role": "PhotoAlbumService tạo album hệ thống khi cần. AlbumMediaService lưu liên kết ảnh hợp lệ từ các luồng tích hợp."
     },
     {
       "id": "media",
@@ -8983,7 +8983,7 @@
     },
     {
       "text": "Tạo qua API luôn là CUSTOM. Chỉ chủ album custom còn hoạt động được đổi tên, mô tả, privacy hoặc xóa album. CanManage chỉ đúng với chủ album CUSTOM; album hệ thống không cho sửa thông tin, xóa album hoặc thêm ảnh trực tiếp qua API.",
-      "source": "Services/PhotosService.cs"
+      "source": "Services/PhotoAlbumService.cs"
     },
     {
       "text": "DELETE album là xóa mềm: ghi DeletedAtUtc và UpdatedAtUtc, giữ AlbumMedia cùng MediaAsset. FK AlbumMedia.AlbumId CASCADE chỉ có tác dụng khi xóa vật lý bản ghi PhotoAlbums.",
@@ -8995,7 +8995,7 @@
     },
     {
       "text": "Thêm vào album custom chỉ nhận IMAGE, READY, chưa bị xóa và thuộc người gọi. Không được thêm lại cùng cặp (AlbumId, MediaId); một ảnh chỉ được thuộc một album custom đang hoạt động theo kiểm tra service. Database không có UNIQUE MediaId toàn cục và vẫn cho một media thuộc các album hệ thống khác.",
-      "source": "Services/PhotosService.cs"
+      "source": "Services/AlbumMediaService.cs"
     },
     {
       "text": "AlbumMedia có PK ghép (AlbumId, MediaId). AlbumId CASCADE về PhotoAlbums, MediaId RESTRICT về MediaAssets; PhotoAlbums.OwnerUserId RESTRICT về AspNetUsers. SortOrder là bigint, được cấp MAX + 1 khi thêm; chưa có API sắp xếp lại ảnh.",
@@ -9007,15 +9007,15 @@
     },
     {
       "text": "Gỡ ảnh chỉ xóa AlbumMedia, giữ tệp và metadata media. Nếu media đang là avatar hoặc cover của UserProfiles, trả 409 active_profile_media; phải thay ảnh hồ sơ đang dùng trước khi gỡ khỏi lịch sử.",
-      "source": "Services/PhotosService.cs"
+      "source": "Services/AlbumMediaService.cs"
     },
     {
       "text": "Phân trang mặc định 20, limit từ 1 đến 100. Album sắp theo CreatedAtUtc rồi Id giảm dần; ảnh theo SortOrder rồi MediaId tăng dần. Cursor không giải mã được bị bỏ qua, không sinh lỗi invalid_cursor.",
-      "source": "Services/PhotosService.cs"
+      "source": "Common/PhotoPagination.cs"
     },
     {
       "text": "Danh sách album yêu cầu UserProfiles của chủ sở hữu tồn tại và lọc quyền xem. PhotoCount đếm tất cả AlbumMedia, PreviewUrl lấy hàng đầu theo SortOrder/MediaId; danh sách ảnh chỉ trả IMAGE, READY, chưa bị xóa, nên số ảnh hiển thị có thể khác PhotoCount.",
-      "source": "Services/PhotosService.cs"
+      "source": "Services/PhotoAlbumService.cs"
     },
     {
       "text": "Chi tiết ảnh và /access kiểm tra quyền album, liên kết AlbumMedia rồi gọi Media.CreateReadUrlAsync. /access trả 302 tới URL tệp; Media không cấp URL nếu asset thiếu, không READY, đã xóa hoặc thiếu object key.",
@@ -9023,7 +9023,7 @@
     },
     {
       "text": "Album hệ thống được tạo khi phát sinh ảnh hợp lệ, mặc định PUBLIC. Users thêm lịch sử avatar/cover; Posts thêm ảnh của bài STANDARD trên PROFILE khi addToTimelinePhotos bật. Privacy của album hệ thống không lấy từ privacy bài viết.",
-      "source": "Services/PhotosService.cs"
+      "source": "Services/PhotoAlbumService.cs"
     },
     {
       "text": "Mọi AlbumMedia còn tồn tại đều chặn DELETE media với media_is_referenced, kể cả liên kết trong album đã xóa mềm. Xóa mềm album không giải phóng tham chiếu tới tệp.",
@@ -9061,7 +9061,7 @@
       "sources": [
         "Controllers/PhotoAlbumsController.cs",
         "DTOs/Requests/CreatePhotoAlbumRequest.cs",
-        "Services/PhotosService.cs",
+        "Services/PhotoAlbumService.cs",
         "Domain/Entities/PhotoAlbum.cs"
       ]
     },
@@ -9094,7 +9094,7 @@
       "sources": [
         "Controllers/PhotoAlbumsController.cs",
         "DTOs/Requests/UpdatePhotoAlbumRequest.cs",
-        "Services/PhotosService.cs",
+        "Services/PhotoAlbumService.cs",
         "Domain/Entities/PhotoAlbum.cs"
       ]
     },
@@ -9127,7 +9127,7 @@
       ],
       "sources": [
         "Controllers/PhotoAlbumsController.cs",
-        "Services/PhotosService.cs",
+        "Services/PhotoAlbumService.cs",
         "Domain/Entities/PhotoAlbum.cs",
         "../Media/Services/MediaService.cs"
       ]
@@ -9165,7 +9165,7 @@
       ],
       "sources": [
         "Controllers/PhotoAlbumsController.cs",
-        "Services/PhotosService.cs",
+        "Services/PhotoAlbumService.cs",
         "Services/PhotoAccessService.cs",
         "DTOs/Responses/PhotoAlbumSummaryResponse.cs"
       ]
@@ -9200,7 +9200,7 @@
       ],
       "sources": [
         "Controllers/PhotoAlbumsController.cs",
-        "Services/PhotosService.cs",
+        "Services/PhotoAlbumService.cs",
         "Services/PhotoAccessService.cs",
         "DTOs/Responses/PhotoAlbumResponse.cs"
       ]
@@ -9237,7 +9237,7 @@
       "sources": [
         "Controllers/PhotoAlbumsController.cs",
         "DTOs/Requests/AddAlbumMediaRequest.cs",
-        "Services/PhotosService.cs",
+        "Services/AlbumMediaService.cs",
         "Domain/Entities/AlbumMedia.cs"
       ]
     },
@@ -9270,7 +9270,7 @@
       "sources": [
         "Controllers/PhotoAlbumsController.cs",
         "DTOs/Requests/UpdateAlbumMediaRequest.cs",
-        "Services/PhotosService.cs",
+        "Services/AlbumMediaService.cs",
         "Domain/Entities/AlbumMedia.cs"
       ]
     },
@@ -9304,7 +9304,7 @@
       ],
       "sources": [
         "Controllers/PhotoAlbumsController.cs",
-        "Services/PhotosService.cs",
+        "Services/AlbumMediaService.cs",
         "../Media/Services/MediaService.cs"
       ]
     },
@@ -9340,7 +9340,7 @@
       ],
       "sources": [
         "Controllers/PhotoAlbumsController.cs",
-        "Services/PhotosService.cs",
+        "Services/AlbumMediaService.cs",
         "Services/PhotoAccessService.cs",
         "DTOs/Responses/AlbumMediaResponse.cs"
       ]
@@ -9379,7 +9379,7 @@
       ],
       "sources": [
         "Controllers/PhotoAlbumsController.cs",
-        "Services/PhotosService.cs",
+        "Services/AlbumMediaService.cs",
         "Services/PhotoAccessService.cs",
         "../Media/Services/MediaService.cs",
         "DTOs/Responses/PhotoDetailResponse.cs"
@@ -9418,7 +9418,7 @@
       ],
       "sources": [
         "Controllers/PhotoAlbumsController.cs",
-        "Services/PhotosService.cs",
+        "Services/AlbumMediaService.cs",
         "../Media/Services/MediaService.cs"
       ]
     },
@@ -9456,7 +9456,7 @@
         "AspNetUsers"
       ],
       "sources": [
-        "Services/PhotosService.cs",
+        "Services/AlbumMediaService.cs", "Services/PhotoAlbumService.cs",
         "Domain/Entities/PhotoAlbum.cs",
         "../Users/Services/UserProfileService.cs"
       ]
@@ -9494,7 +9494,7 @@
         "AspNetUsers"
       ],
       "sources": [
-        "Services/PhotosService.cs",
+        "Services/AlbumMediaService.cs", "Services/PhotoAlbumService.cs",
         "Domain/Entities/PhotoAlbum.cs",
         "../Users/Services/UserProfileService.cs"
       ]
@@ -9534,7 +9534,7 @@
         "AspNetUsers"
       ],
       "sources": [
-        "Services/PhotosService.cs",
+        "Services/AlbumMediaService.cs", "Services/PhotoAlbumService.cs",
         "Domain/Entities/PhotoAlbum.cs",
         "../Posts/Services/PostsService.cs"
       ]
@@ -10152,11 +10152,11 @@
       ],
       "goal": "Gửi lời trả lời tin vào hội thoại trực tiếp với tác giả.",
       "actor": "Người xem",
-      "preconditions": "Đã đăng nhập; tin của người khác còn hạn, đủ quyền; có quan hệ bạn bè đáp ứng chính sách DIRECT; Content hợp lệ.",
+      "preconditions": "Người xem đã đăng nhập, có quyền xem tin còn hạn của người khác và nhập nội dung hợp lệ.",
       "steps": [
         "Gửi Content không trống, tối đa 5000 ký tự sau trim.",
         "Stories kiểm tra quyền truy cập và từ chối trả lời tin của mình.",
-        "Gọi Messages.SendStoryReplyAsync; tìm hoặc tạo hội thoại DIRECT theo chính sách bạn bè/chặn.",
+        "Gọi Messages.SendStoryReplyAsync để tìm hoặc tạo cuộc trò chuyện trực tiếp sau khi kiểm tra chặn hai chiều.",
         "Messages lưu tin nhắn TEXT với StoryId, cập nhật hội thoại, thông báo tin nhắn và phát tới người nhận.",
         "Trả 201 MessageResponse với Location tới tin nhắn trong hội thoại."
       ],
@@ -10164,7 +10164,6 @@
         "Content thiếu, trắng hoặc quá dài: 400 validation_failed.",
         "Tin của mình: 403 cannot_reply_to_own_story.",
         "Tin thiếu, hết hạn, đã xóa hoặc mất quyền: 404 story_not_found.",
-        "Xem được tin PUBLIC nhưng chưa là bạn bè: 403 messaging_requires_friendship; lỗi hội thoại/nhắn tin được chuyển từ Messages.",
         "Khi tin hết hạn, bị xóa hoặc người đọc mất quyền, Messages hiển thị tham chiếu story không khả dụng."
       ],
       "postconditions": "Tin nhắn được lưu trong Messages với StoryId; không tạo entity StoryReply hoặc FK mới trong module Stories.",
@@ -13988,7 +13987,7 @@
 {
   "title": "Hội thoại, tin nhắn và realtime",
   "purpose": "Chat trực tiếp/nhóm, thành viên, lịch sử, reply, reaction, media, trạng thái đọc và presence.",
-  "scope": "Đối chiếu 7 entity Messages, toàn bộ MessagesController, MessagesHub, MessagesService và MessagesPresenceService. API/hub yêu cầu đăng nhập; truy cập bằng membership active. Chat trực tiếp còn yêu cầu quan hệ bạn bè và không chặn hai chiều. Presence chỉ lưu trong bộ nhớ của một API instance.",
+  "scope": "Đối chiếu 7 entity Messages, toàn bộ MessagesController, MessagesHub, MessagesService và MessagesPresenceService. API và hub yêu cầu đăng nhập. Người dùng chỉ truy cập được các cuộc trò chuyện mình đang tham gia. Với cuộc trò chuyện trực tiếp, hệ thống kiểm tra chặn hai chiều. Presence chỉ lưu trong bộ nhớ của một API instance.",
   "usecasesTitle": "Hội thoại, tin nhắn và realtime",
   "groups": [
     {
@@ -14032,7 +14031,7 @@
     {
       "id": "user",
       "name": "Người dùng",
-      "role": "Đối chiếu 7 entity Messages, toàn bộ MessagesController, MessagesHub, MessagesService và MessagesPresenceService. API/hub yêu cầu đăng nhập; truy cập bằng membership active. Chat trực tiếp còn yêu cầu quan hệ bạn bè và không chặn hai chiều. Presence chỉ lưu trong bộ nhớ của một API instance."
+      "role": "Người dùng đã đăng nhập có thể mở cuộc trò chuyện trực tiếp với người chưa kết bạn. Hệ thống kiểm tra chặn theo cả hai chiều."
     }
   ],
   "rules": [
@@ -14045,8 +14044,8 @@
       "source": "Domain/Entities/Conversation.cs"
     },
     {
-      "text": "Direct chỉ bạn bè không chặn hai chiều: 403 messaging_requires_friendship/messaging_blocked. Tạo lại dùng conversation có sẵn; DbUpdateException tải lại conversation, chưa tìm được trả 409 conversation_creation_conflict.",
-      "source": "Services/MessagesService.cs"
+      "text": "Hai tài khoản có thể trò chuyện trực tiếp dù chưa kết bạn. Khi một người chặn người kia, API trả 403 messaging_blocked. Mỗi cặp dùng chung một cuộc trò chuyện. Nếu hai yêu cầu tạo đồng thời, API dùng lại cuộc trò chuyện đã lưu.",
+      "source": "Services/ConversationsService.cs"
     },
     {
       "text": "Tạo group: tên bắt buộc 1..120, danh sách 1..49 người khác khác rỗng/không trùng, không chứa actor; người nhận tồn tại. Tạo owner và member trong transaction. Giới hạn tổng group active 50; group không yêu cầu tất cả thành viên là bạn bè.",
@@ -14123,8 +14122,8 @@
       "name": "Mở chat trực tiếp",
       "group": "messages-conversations",
       "actor": "Người dùng đã đăng nhập",
-      "goal": "Lấy hoặc tạo chat với bạn bè.",
-      "preconditions": "Hai tài khoản khác nhau, là bạn bè và không chặn.",
+      "goal": "Lấy hoặc tạo cuộc trò chuyện trực tiếp với người dùng khác.",
+      "preconditions": "Hai tài khoản tồn tại, khác nhau và không chặn nhau.",
       "steps": [
         "Gửi UserId qua API direct hoặc route legacy.",
         "Tìm cặp chuẩn hóa; nếu chưa có tạo conversation và hai participant MEMBER giữ trạng thái đọc.",
@@ -14132,7 +14131,7 @@
         "Trả 200 ConversationResponse."
       ],
       "alternatives": [
-        "Tự chat: 400 cannot_message_self; không là bạn/bị chặn: 403.",
+        "API trả 400 cannot_message_self khi chọn chính mình, 403 messaging_blocked khi có chặn và 404 user_not_found khi người nhận không tồn tại.",
         "Tạo xung đột không tải lại được: 409 conversation_creation_conflict."
       ],
       "postconditions": "Giữ ID conversation direct có sẵn.",
@@ -14186,35 +14185,37 @@
     },
     {
       "id": "UC-MS-03",
-      "name": "Xem danh sách hội thoại",
+      "name": "Xem và tìm kiếm cuộc trò chuyện",
       "group": "messages-conversations",
       "actor": "Người dùng đã đăng nhập",
-      "goal": "Lấy sidebar conversation active.",
-      "preconditions": "ConversationPageRequest hợp lệ.",
+      "goal": "Lấy danh sách cuộc trò chuyện và tìm theo tên.",
+      "preconditions": "ConversationPageRequest hợp lệ. Tham số q là tùy chọn và tối đa 120 ký tự sau khi bỏ khoảng trắng ở hai đầu.",
       "steps": [
-        "Lọc membership active, archive theo IncludeArchived; direct cần friend không chặn.",
+        "Lấy các cuộc trò chuyện người dùng đang tham gia, xét IncludeArchived và lọc cuộc trò chuyện trực tiếp khi có chặn hai chiều.",
+        "Nếu có từ khóa q, lọc theo một phần tên nhóm hoặc tên hiển thị của người kia trong chat riêng, không phân biệt hoa thường.",
         "Sắp LastMessageAtUtc/Id giảm dần, lấy limit+1.",
         "Nạp participant active, last message và unread count.",
         "Trả 200 PagedResponse/NextCursor."
       ],
       "alternatives": [
-        "Cursor/limit sai: 400 validation_failed.",
+        "Cursor, limit hoặc độ dài q không hợp lệ trả 400 validation_failed.",
         "Không có conversation được phép: Items rỗng."
       ],
       "postconditions": "Không thay đổi dữ liệu.",
       "endpoints": [
-        "GET /api/messages/conversations"
+        "GET /api/messages/conversations?q={từ khóa}"
       ],
       "tables": [
         "Conversations",
         "ConversationParticipants",
         "Messages",
-        "Friendships",
+        "UserProfiles",
         "BlockedUsers"
       ],
       "sources": [
         "Controllers/MessagesController.cs",
-        "Services/MessagesService.cs",
+        "Services/ConversationsService.cs",
+        "Repositories/MessagesRepository.cs",
         "DTOs/Requests/ConversationPageRequest.cs"
       ]
     },
@@ -14224,7 +14225,7 @@
       "group": "messages-conversations",
       "actor": "Thành viên active",
       "goal": "Đọc chi tiết và unread count.",
-      "preconditions": "Active membership; direct còn friend không chặn.",
+      "preconditions": "Người gọi đang tham gia cuộc trò chuyện. Với cuộc trò chuyện trực tiếp, hai người không chặn nhau.",
       "steps": [
         "Kiểm tra conversation/membership và quan hệ direct.",
         "Nạp participants, last message và unread count.",
@@ -14232,7 +14233,7 @@
       ],
       "alternatives": [
         "Conversation thiếu: 404 conversation_not_found; không đủ quyền: 403 conversation_access_denied.",
-        "Quan hệ direct không hợp lệ: 403 messaging_blocked/messaging_requires_friendship."
+        "API trả 403 messaging_blocked nếu một người đã chặn người kia."
       ],
       "postconditions": "Không thay đổi cursor.",
       "endpoints": [
@@ -14740,7 +14741,7 @@
       "preconditions": "MessageNotificationPageRequest hợp lệ.",
       "steps": [
         "Lọc recipient, unread, membership active, tin chưa xóa và tác giả không bị chặn.",
-        "Direct phải có peer là bạn không chặn.",
+        "Với cuộc trò chuyện trực tiếp, người còn lại phải đang tham gia và hai người không chặn nhau.",
         "Nạp conversation/message response, đếm total và trả 200."
       ],
       "alternatives": [
@@ -14931,27 +14932,27 @@
     },
     {
       "text": "Push token bắt buộc, tối đa 255, đúng ExponentPushToken[...] hoặc ExpoPushToken[...] theo regex. PushDevices.ExpoPushToken UNIQUE toàn hệ thống. Register tìm theo token, chuyển UserId sang người đăng ký mới và bật lại DisabledAtUtc=null.",
-      "source": "DTOs/Requests/PushTokenRequest.cs"
+      "source": "../Mobile/DTOs/Requests/PushTokenRequest.cs"
     },
     {
       "text": "Unregister chỉ đúng cặp actor/token, đặt DisabledAtUtc thay vì xóa; không tìm thấy vẫn thành công. PushDevice.UserId RESTRICT; receipt.PushDeviceId CASCADE; ExpoReceiptId UNIQUE, tối đa 64 ký tự.",
-      "source": "Domain/Entities/PushDevice.cs"
+      "source": "../Mobile/Domain/Entities/PushDevice.cs"
     },
     {
       "text": "SendMessageAsync chỉ khi PushNotifications.Enabled và có recipients/devices active. Payload Zola với nội dung chung \"Bạn có một tin nhắn mới.\" và conversationId; không đưa nội dung tin riêng tư vào payload này.",
-      "source": "Services/PushNotificationService.cs"
+      "source": "../Mobile/Services/PushNotificationService.cs"
     },
     {
       "text": "Expo trả ticket ok/id thì lưu PushDeliveryReceipt với AvailableAtUtc=now+15 phút. DeviceNotRegistered vô hiệu hóa token. HTTP/JSON/timeout/DbUpdateException chỉ log và giữ tin nhắn; chưa có outbox retry bền vững cho push request thất bại.",
-      "source": "Services/PushNotificationService.cs"
+      "source": "../Mobile/Services/PushNotificationService.cs"
     },
     {
       "text": "Receipt worker chạy ngay rồi theo ReceiptCheckIntervalMinutes (mặc định 15, hợp lệ 1..60), chỉ khi Enabled. Mỗi lần lấy tối đa 1000 receipt chưa check đã tới hạn, gửi danh sách ID tới Expo.",
-      "source": "Services/PushReceiptWorker.cs"
+      "source": "../Mobile/Services/PushReceiptWorker.cs"
     },
     {
       "text": "Receipt có kết quả thì MarkChecked; DeviceNotRegistered vô hiệu thiết bị. ID chưa có kết quả RetryAt sau 5 phút và tăng CheckAttempts; khi CheckAttempts>=12 đánh dấu đã check. HTTP lỗi giữ receipt chưa check để lần sau thử lại.",
-      "source": "Services/PushNotificationService.cs"
+      "source": "../Mobile/Services/PushNotificationService.cs"
     },
     {
       "text": "NotificationsHub chỉ Authorize, không có phương thức client tự tạo thông báo. /hubs/notifications là kênh nhận NotificationReceived; danh sách đã lưu qua REST là nguồn dữ liệu khi reconnect.",
@@ -15100,15 +15101,16 @@
       ],
       "postconditions": "Token active cho tài khoản hiện tại.",
       "endpoints": [
-        "POST /api/notifications/push-tokens/zola"
+        "POST /api/notifications/push-tokens/zola",
+        "POST /api/notifications/push-tokens/mobile"
       ],
       "tables": [
         "PushDevices"
       ],
       "sources": [
-        "Controllers/NotificationsController.cs",
-        "Services/PushNotificationService.cs",
-        "DTOs/Requests/PushTokenRequest.cs"
+        "../Mobile/Controllers/PushTokensController.cs",
+        "../Mobile/Services/PushNotificationService.cs",
+        "../Mobile/DTOs/Requests/PushTokenRequest.cs"
       ]
     },
     {
@@ -15129,14 +15131,15 @@
       ],
       "postconditions": "Giữ device/receipts, bỏ khỏi tập thiết bị gửi push.",
       "endpoints": [
-        "DELETE /api/notifications/push-tokens/zola"
+        "DELETE /api/notifications/push-tokens/zola",
+        "DELETE /api/notifications/push-tokens/mobile"
       ],
       "tables": [
         "PushDevices"
       ],
       "sources": [
-        "Controllers/NotificationsController.cs",
-        "Services/PushNotificationService.cs"
+        "../Mobile/Controllers/PushTokensController.cs",
+        "../Mobile/Services/PushNotificationService.cs"
       ]
     },
     {
@@ -15224,8 +15227,8 @@
         "PushDeliveryReceipts"
       ],
       "sources": [
-        "Services/PushNotificationService.cs",
-        "Config/PushNotificationOptions.cs",
+        "../Mobile/Services/PushNotificationService.cs",
+        "../Mobile/Config/PushNotificationOptions.cs",
         "../Messages/Services/MessagesService.cs"
       ]
     },
@@ -15255,9 +15258,9 @@
         "PushDevices"
       ],
       "sources": [
-        "Services/PushNotificationService.cs",
-        "Services/PushReceiptWorker.cs",
-        "Domain/Entities/PushDeliveryReceipt.cs"
+        "../Mobile/Services/PushNotificationService.cs",
+        "../Mobile/Services/PushReceiptWorker.cs",
+        "../Mobile/Domain/Entities/PushDeliveryReceipt.cs"
       ]
     }
   ]
@@ -16629,16 +16632,16 @@
       "source": "Controllers/MemoriesController.cs"
     },
     {
-      "text": "Today lấy TimeProvider.GetLocalNow(), không nhận timezone từ client. Điều kiện ngày/tháng đối chiếu trực tiếp CreatedAtUtc.Month/Day; không có chuyển lịch theo múi giờ người dùng trong request.",
+      "text": "API lấy ngày hiện tại theo múi giờ máy chủ qua DateTime.Today và đối chiếu trực tiếp với CreatedAtUtc.Month/Day.",
       "source": "Services/MemoriesService.cs"
     },
     {
       "text": "Chỉ Posts của owner, ContainerType PROFILE, PostType STANDARD, chưa xóa, CreatedAtUtc.Year < năm hôm nay và cùng Month/Day. Không lấy REEL, PostShares hay container GROUP/PAGE/EVENT.",
-      "source": "Services/MemoriesService.cs"
+      "source": "../Posts/Repositories/PostsRepository.cs"
     },
     {
-      "text": "Sắp CreatedAtUtc giảm và lấy tối đa 100 trước khi nhóm; không có cursor/offset hoặc lịch sử lưu kỷ niệm riêng. Nếu quá 100, các bài cũ hơn bị bỏ khỏi response lần này.",
-      "source": "Services/MemoriesService.cs"
+      "text": "Lấy toàn bộ bài viết phù hợp và sắp xếp theo CreatedAtUtc giảm dần trước khi nhóm.",
+      "source": "../Posts/Repositories/PostsRepository.cs"
     },
     {
       "text": "LoadResponsesAsync với ownerUserId nạp PostResponse hiện tại gồm media và tương tác. Years sắp năm giảm; mỗi nhóm có Year, YearsAgo=today.Year-Year và Items. Date trả MM-DD.",
@@ -16658,9 +16661,9 @@
       "goal": "Đọc bài của mình cùng ngày/tháng trong năm trước.",
       "preconditions": "Claim sub GUID hợp lệ; dữ liệu bài profile cũ nếu có.",
       "steps": [
-        "Lấy owner từ token và ngày hiện tại qua TimeProvider.GetLocalNow.",
+        "Lấy owner từ token và ngày hiện tại theo múi giờ máy chủ.",
         "Lọc bài PROFILE STANDARD của owner, chưa xóa, cùng tháng/ngày và năm trước.",
-        "Lấy tối đa 100 theo CreatedAtUtc giảm, nạp PostResponse.",
+        "Lấy toàn bộ bài viết phù hợp theo CreatedAtUtc giảm dần, rồi nạp PostResponse.",
         "Nhóm theo năm giảm, tính YearsAgo và trả 200 MemoryTodayResponse."
       ],
       "alternatives": [
@@ -16684,6 +16687,7 @@
         "Services/MemoriesService.cs",
         "DTOs/Responses/MemoryTodayResponse.cs",
         "DTOs/Responses/MemoryYearResponse.cs",
+        "../Posts/Repositories/PostsRepository.cs",
         "../Posts/Services/PostsService.cs"
       ]
     }

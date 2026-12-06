@@ -13,25 +13,29 @@ namespace Fookbase.Api.Modules.Photos.Entities;
 [IndexFilter("\"DeletedAtUtc\" IS NULL", nameof(OwnerUserId), nameof(CreatedAtUtc), nameof(Id))]
 public sealed class PhotoAlbum : Entity
 {
-    public const int MaximumNameLength = 160;
-    public const int MaximumDescriptionLength = 2_000;
-
     [Key]
     public Guid Id { get; private set; }
+
     public Guid OwnerUserId { get; private set; }
 
     [DeleteBehavior(DeleteBehavior.Restrict)]
     public User OwnerUser { get; private set; } = null!;
 
     [Required]
-    [MaxLength(MaximumNameLength)]
+    [MaxLength(160)]
     public string Name { get; private set; } = string.Empty;
-    [MaxLength(MaximumDescriptionLength)]
+
+    [MaxLength(2_000)]
     public string? Description { get; private set; }
+
     public PhotoAlbumPrivacy Privacy { get; private set; }
+
     public PhotoAlbumType AlbumType { get; private set; }
+
     public DateTimeOffset CreatedAtUtc { get; private set; }
+
     public DateTimeOffset UpdatedAtUtc { get; private set; }
+    
     public DateTimeOffset? DeletedAtUtc { get; private set; }
 
     public ICollection<AlbumMedia> MediaItems { get; private set; } = new List<AlbumMedia>();
@@ -47,7 +51,7 @@ public sealed class PhotoAlbum : Entity
         string? description,
         PhotoAlbumPrivacy privacy,
         PhotoAlbumType albumType,
-        DateTimeOffset now)
+        DateTimeOffset currentTimeUtc)
     {
         Id = id;
         OwnerUserId = ownerUserId;
@@ -55,8 +59,8 @@ public sealed class PhotoAlbum : Entity
         Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
         Privacy = privacy;
         AlbumType = albumType;
-        CreatedAtUtc = now;
-        UpdatedAtUtc = now;
+        CreatedAtUtc = currentTimeUtc;
+        UpdatedAtUtc = currentTimeUtc;
     }
 
     public PhotoAlbum(
@@ -65,8 +69,8 @@ public sealed class PhotoAlbum : Entity
         string name,
         string? description,
         PhotoAlbumPrivacy privacy,
-        DateTimeOffset now)
-        : this(id, ownerUserId, name, description, privacy, PhotoAlbumType.CUSTOM, now)
+        DateTimeOffset currentTimeUtc)
+        : this(id, ownerUserId, name, description, privacy, PhotoAlbumType.CUSTOM, currentTimeUtc)
     {
     }
 
@@ -74,27 +78,27 @@ public sealed class PhotoAlbum : Entity
         Guid id,
         Guid ownerUserId,
         PhotoAlbumType albumType,
-        DateTimeOffset now)
-        : this(id, ownerUserId, SystemName(albumType), null, PhotoAlbumPrivacy.PUBLIC, albumType, now)
+        DateTimeOffset currentTimeUtc)
+        : this(id, ownerUserId, SystemName(albumType), null, PhotoAlbumPrivacy.PUBLIC, albumType, currentTimeUtc)
     {
     }
 
     public override object[] GetKeys() => [Id];
 
-    public void UpdateCustom(string name, string? description, PhotoAlbumPrivacy privacy, DateTimeOffset now)
+    public void UpdateCustom(string name, string? description, PhotoAlbumPrivacy privacy, DateTimeOffset updatedAtUtc)
     {
         EnsureActiveCustom();
         Name = name.Trim();
         Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
         Privacy = privacy;
-        UpdatedAtUtc = now;
+        UpdatedAtUtc = updatedAtUtc;
     }
 
-    public void DeleteCustom(DateTimeOffset now)
+    public void DeleteCustom(DateTimeOffset deletedAtUtc)
     {
         EnsureActiveCustom();
-        DeletedAtUtc = now;
-        UpdatedAtUtc = now;
+        DeletedAtUtc = deletedAtUtc;
+        UpdatedAtUtc = deletedAtUtc;
     }
 
     private void EnsureActiveCustom()

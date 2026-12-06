@@ -7,6 +7,7 @@ import { clearAuthSession } from '../../auth/session'
 import { useAuth } from '../../auth/useAuth'
 import { PreferenceControls, usePreferences } from '../../preferences'
 import { adProposalsPath } from '../../routes/paths'
+import BrandIcon from '../../shared/components/BrandIcon'
 import { Mascot } from 'page-mascot'
 import LoginCatEarRibbon from './LoginCatEarRibbon'
 import LoginFightArtwork from './LoginFightArtwork'
@@ -335,7 +336,7 @@ export default function LoginPage() {
     <main className="fookbase-login">
       <header className="login-toolbar">
         <Link to="/" className="login-brand">
-          <span className="login-brand__mark" aria-hidden="true">f</span>
+          <BrandIcon className="login-brand__mark" />
           <span>Fookbase</span>
         </Link>
         <PreferenceControls className="login-toolbar__preferences" />
@@ -443,10 +444,10 @@ export default function LoginPage() {
                   </>}
 
                   <label className="flex flex-col gap-2 text-sm font-semibold text-text">
-                    {isRegistering || !isResetting ? t('mobileOrEmail') : t('emailAddress')}
+                    {isResetting ? t('emailAddress') : isRegistering || isRequestingReset || isGoogleLinking ? t('mobileOrEmail') : t('loginIdentifier')}
                     <span className="relative block">
                       <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-text-light">@</span>
-                      <input required readOnly={(isResetting && Boolean(linkedEmail)) || isGoogleLinking || isPhoneResetting} autoComplete={isRegistering ? 'email' : 'username'} type={isResetting ? 'email' : 'text'} value={email} onChange={(event) => setEmail(event.target.value)} placeholder={t('mobileOrEmailPlaceholder')} className={fieldClassName} />
+                      <input required readOnly={(isResetting && Boolean(linkedEmail)) || isGoogleLinking || isPhoneResetting} autoComplete={isRegistering ? 'email' : 'username'} type={isResetting ? 'email' : 'text'} value={email} onChange={(event) => setEmail(event.target.value)} placeholder={isRegistering || isAccountFlow || isGoogleLinking ? t('mobileOrEmailPlaceholder') : t('loginIdentifier')} className={fieldClassName} />
                     </span>
                   </label>
 

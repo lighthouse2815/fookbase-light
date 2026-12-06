@@ -18,22 +18,21 @@ using Microsoft.EntityFrameworkCore;
 namespace Fookbase.Api.Modules.Admin.Services;
 
 public sealed class ReportsService(
-    ReportsRepository repository,
-    FookbaseUnitOfWork unitOfWork,
+    ReportsRepository reportsRepository,
+    FookbaseUnitOfWork fookbaseUnitOfWork,
     UserBlockService userBlockService,
     GroupPostAccessService groupPostAccessService,
-    PagePostAccessService pagePostAccessService,
-    TimeProvider timeProvider)
+    PagePostAccessService pagePostAccessService)
 {
-    public async Task<ApplicationResult<ContentReportResponse>> ReportUserAsync(
+    public async Task<ContentReportResponse> ReportUserAsync(
         Guid reporterUserId,
         Guid reportedUserId,
         CreateReportRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (!await repository.UserExistsAsync(reportedUserId, cancellationToken))
+        if (!await reportsRepository.UserExistsAsync(reportedUserId, cancellationToken))
         {
-            return ApplicationResult<ContentReportResponse>.Failure(NotFound("The user was not found."));
+            throw new BusinessException(ErrorCode.REPORT_TARGET_NOT_FOUND with { Message = "Không tìm thấy người dùng." });
         }
 
         return await CreateAsync(
@@ -44,16 +43,16 @@ public sealed class ReportsService(
             cancellationToken);
     }
 
-    public async Task<ApplicationResult<ContentReportResponse>> ReportPostAsync(
+    public async Task<ContentReportResponse> ReportPostAsync(
         Guid reporterUserId,
         Guid postId,
         CreateReportRequest request,
         CancellationToken cancellationToken = default)
     {
-        var post = await repository.FindPostAsync(postId, cancellationToken);
+        var post = await reportsRepository.FindPostAsync(postId, cancellationToken);
         if (post is null)
         {
-            return ApplicationResult<ContentReportResponse>.Failure(NotFound("The post was not found."));
+            throw new BusinessException(ErrorCode.REPORT_POST_NOT_FOUND);
         }
 
         if (post.ContainerType == PostContainerType.GROUP)
@@ -67,44 +66,43 @@ public sealed class ReportsService(
                 relationships.BlockedUserIds);
             if (!await groupPostAccessService.CanAccessPostAsync(post, reporter, cancellationToken))
             {
-                return ApplicationResult<ContentReportResponse>.Failure(NotFound("The post was not found."));
+                throw new BusinessException(ErrorCode.REPORT_POST_NOT_FOUND);
             }
         }
 
         if (post.ContainerType == PostContainerType.PAGE &&
             !await pagePostAccessService.CanViewPageAsync(post.ContainerId, reporterUserId, cancellationToken))
         {
-            return ApplicationResult<ContentReportResponse>.Failure(NotFound("The post was not found."));
+            throw new BusinessException(ErrorCode.REPORT_POST_NOT_FOUND);
         }
 
         if (post.AuthorUserId == reporterUserId)
         {
-            return ApplicationResult<ContentReportResponse>.Failure(Validation(
-                "You cannot report your own account or content."));
+            throw new BusinessException(ErrorCode.CANNOT_REPORT_OWN_CONTENT);
         }
 
         return await CreateAsync(reporterUserId, ReportTargetType.POST, postId, request, cancellationToken);
     }
 
-    public async Task<ApplicationResult<ContentReportResponse>> ReportPageAsync(
+    public async Task<ContentReportResponse> ReportPageAsync(
         Guid reporterUserId, Guid pageId, CreateReportRequest request, CancellationToken cancellationToken)
     {
         if (!await pagePostAccessService.CanViewPageAsync(pageId, reporterUserId, cancellationToken))
-            return ApplicationResult<ContentReportResponse>.Failure(NotFound("The page was not found."));
+            throw new BusinessException(ErrorCode.REPORT_TARGET_NOT_FOUND with { Message = "Không tìm thấy trang." });
         if (await pagePostAccessService.GetRoleAsync(pageId, reporterUserId, cancellationToken) == PageRole.OWNER)
-            return ApplicationResult<ContentReportResponse>.Failure(Validation("You cannot report your own page."));
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED with { Message = "Bạn không thể báo cáo trang do mình sở hữu." });
 
         return await CreateAsync(reporterUserId, ReportTargetType.PAGE, pageId, request, cancellationToken);
     }
 
-    public async Task<ApplicationResult<ContentReportResponse>> ReportGroupAsync(
+    public async Task<ContentReportResponse> ReportGroupAsync(
         Guid reporterUserId, Guid groupId, CreateReportRequest request, CancellationToken cancellationToken)
     {
-        var group = await repository.FindGroupAsync(groupId, cancellationToken);
+        var group = await reportsRepository.FindGroupAsync(groupId, cancellationToken);
         if (group is null || !await groupPostAccessService.CanViewGroupAsync(group, reporterUserId, cancellationToken))
-            return ApplicationResult<ContentReportResponse>.Failure(NotFound("The group was not found."));
+            throw new BusinessException(ErrorCode.REPORT_TARGET_NOT_FOUND with { Message = "Không tìm thấy nhóm." });
         if (group.OwnerUserId == reporterUserId)
-            return ApplicationResult<ContentReportResponse>.Failure(Validation("You cannot report your own group."));
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED with { Message = "Bạn không thể báo cáo nhóm do mình sở hữu." });
 
         return await CreateAsync(reporterUserId, ReportTargetType.GROUP, groupId, request, cancellationToken);
     }
@@ -112,10 +110,10 @@ public sealed class ReportsService(
     public async Task<ModerationSummaryResponse> GetModerationSummaryAsync(
         CancellationToken cancellationToken = default) =>
         new(
-            await repository.CountPublishedPostsAsync(cancellationToken),
-            await repository.CountPendingReportsAsync(cancellationToken));
+            await reportsRepository.CountPublishedPostsAsync(cancellationToken),
+            await reportsRepository.CountPendingReportsAsync(cancellationToken));
 
-    public async Task<ApplicationResult<PagedResponse<ModerationReportResponse>>> GetReportsAsync(
+    public async Task<PagedResponse<ModerationReportResponse>> GetReportsAsync(
         string? status,
         int offset,
         int limit,
@@ -124,7 +122,7 @@ public sealed class ReportsService(
         ContentReportStatus? parsedStatus = string.IsNullOrWhiteSpace(status)
             ? null : Enum.Parse<ContentReportStatus>(status, true);
 
-        var reports = repository.QueryContentReports();
+        var reports = reportsRepository.QueryContentReports();
         if (parsedStatus is not null)
         {
             reports = reports.Where(report => report.Status == parsedStatus.Value);
@@ -139,29 +137,28 @@ public sealed class ReportsService(
             .Select(report => AdminMapper.ToModerationReportResponse(report))
             .ToListAsync(cancellationToken);
 
-        return ApplicationResult<PagedResponse<ModerationReportResponse>>.Success(
-            new PagedResponse<ModerationReportResponse>(items, offset, limit, total));
+        return new PagedResponse<ModerationReportResponse>(items, offset, limit, total);
     }
 
-    public async Task<ApplicationResult<ModerationReportResponse>> UpdateReportStatusAsync(
+    public async Task<ModerationReportResponse> UpdateReportStatusAsync(
         Guid reportId,
         string? status,
         CancellationToken cancellationToken = default)
     {
         var parsedStatus = Enum.Parse<ContentReportStatus>(status!, true);
 
-        var report = await repository.FindReportForUpdateAsync(reportId, cancellationToken);
+        var report = await reportsRepository.FindReportForUpdateAsync(reportId, cancellationToken);
         if (report is null)
         {
-            return ApplicationResult<ModerationReportResponse>.Failure(NotFound("The report was not found."));
+            throw new BusinessException(ErrorCode.REPORT_TARGET_NOT_FOUND with { Message = "Không tìm thấy báo cáo." });
         }
 
-        report.UpdateStatus(parsedStatus, timeProvider.GetUtcNow());
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ApplicationResult<ModerationReportResponse>.Success(AdminMapper.ToModerationReportResponse(report));
+        report.UpdateStatus(parsedStatus, DateTimeOffset.UtcNow);
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
+        return AdminMapper.ToModerationReportResponse(report);
     }
 
-    private async Task<ApplicationResult<ContentReportResponse>> CreateAsync(
+    private async Task<ContentReportResponse> CreateAsync(
         Guid reporterUserId,
         ReportTargetType targetType,
         Guid targetId,
@@ -170,30 +167,24 @@ public sealed class ReportsService(
     {
         if (reporterUserId == targetId)
         {
-            return ApplicationResult<ContentReportResponse>.Failure(Validation(
-                "You cannot report your own account or content."));
+            throw new BusinessException(ErrorCode.CANNOT_REPORT_OWN_CONTENT);
         }
 
         if (!TryParseReason(request.Reason, out var reason))
         {
-            return ApplicationResult<ContentReportResponse>.Failure(Validation(
-                "A valid report reason is required."));
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED with { Message = "Hãy chọn lý do báo cáo hợp lệ." });
         }
 
         var details = request.Details?.Trim();
         if (details?.Length > 500)
         {
-            return ApplicationResult<ContentReportResponse>.Failure(Validation(
-                "Report details cannot exceed 500 characters."));
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED with { Message = "Chi tiết báo cáo không được vượt quá 500 ký tự." });
         }
 
-        var alreadyReported = await repository.HasAlreadyReportedAsync(reporterUserId, targetType, targetId, cancellationToken);
+        var alreadyReported = await reportsRepository.HasAlreadyReportedAsync(reporterUserId, targetType, targetId, cancellationToken);
         if (alreadyReported)
         {
-            return ApplicationResult<ContentReportResponse>.Failure(new ApplicationError(
-                "already_reported",
-                "You have already reported this content.",
-                ApplicationErrorType.CONFLICT));
+            throw new BusinessException(ErrorCode.ALREADY_REPORTED);
         }
 
         var report = new ContentReport(
@@ -202,19 +193,13 @@ public sealed class ReportsService(
             targetId,
             reason,
             string.IsNullOrWhiteSpace(details) ? null : details,
-            timeProvider.GetUtcNow());
-        await repository.InsertAsync(report, cancellationToken: cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+            DateTimeOffset.UtcNow);
+        await reportsRepository.InsertAsync(report, cancellationToken: cancellationToken);
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
 
-        return ApplicationResult<ContentReportResponse>.Success(AdminMapper.ToReportResponse(report));
+        return AdminMapper.ToReportResponse(report);
     }
 
     private static bool TryParseReason(string? value, out ReportReason reason) =>
         EnumText.TryParse(value, true, out reason) && Enum.IsDefined(reason);
-
-    private static ApplicationError Validation(string message) =>
-        new(ErrorCode.VALIDATION_FAILED, message, ApplicationErrorType.VALIDATION);
-
-    private static ApplicationError NotFound(string message) =>
-        new("report_target_not_found", message, ApplicationErrorType.NOT_FOUND);
 }

@@ -1,5 +1,7 @@
 import { HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr'
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { attachBrandIconHover } from '../../shared/brandIconHover.mts'
+import LoginPage from './LoginPage'
 import { conversationTime, messageClock, messageDay, messageFullTime, sameMessageDay } from './messageTime'
 import {
   ApiError,
@@ -9,7 +11,6 @@ import {
   getSession,
   messengerApi,
   resolveApiUrl,
-  saveSession,
   searchApi,
   type AuthSession,
   type Conversation,
@@ -49,112 +50,6 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
   }, [onClose])
 
   return <div className="modal-backdrop" role="presentation" onMouseDown={onClose}><section className="modal" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(event) => event.stopPropagation()}><header><h2>{title}</h2><button type="button" aria-label={`Đóng ${title}`} onClick={onClose}>×</button></header>{children}</section></div>
-}
-
-function Login({ onSession }: { onSession: (session: AuthSession) => void }) {
-  const googleQuery = new URLSearchParams(window.location.search)
-  const googleCompletionCode = googleQuery.get('provider') === 'google' ? googleQuery.get('code') : null
-  const googleMode = googleQuery.get('mode')
-  const googleLinkMode = googleMode === 'link'
-  const [identifier, setIdentifier] = useState(() => googleLinkMode ? googleQuery.get('email') ?? '' : '')
-  const [password, setPassword] = useState('')
-  const [dateOfBirth, setDateOfBirth] = useState('')
-  const [gender, setGender] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [challenge, setChallenge] = useState<string | null>(null)
-  const [code, setCode] = useState('')
-  const [googleEnabled, setGoogleEnabled] = useState(false)
-  const [googleLink] = useState(() =>
-    googleLinkMode && googleCompletionCode ? { code: googleCompletionCode, email: googleQuery.get('email') ?? '' } : null)
-  const [googleRegistrationCode, setGoogleRegistrationCode] = useState(() =>
-    googleMode === 'register' ? googleCompletionCode : null)
-  const completedGoogleCodes = useRef(new Set<string>())
-  const isEmbeddedBrowser = /\b(Zalo|FBAN|FBAV|Messenger)\b/i.test(navigator.userAgent)
-
-  useEffect(() => {
-    let active = true
-    void authApi.providers().then((providers) => {
-      if (active) setGoogleEnabled(providers.google)
-    }).catch(() => {
-      if (active) setGoogleEnabled(false)
-    })
-    return () => { active = false }
-  }, [])
-
-  useEffect(() => {
-    if (!googleCompletionCode || completedGoogleCodes.current.has(googleCompletionCode)) return
-    completedGoogleCodes.current.add(googleCompletionCode)
-    window.history.replaceState({}, document.title, window.location.pathname)
-    if (googleMode === 'link' || googleMode === 'register') return
-
-    let active = true
-    void authApi.completeGoogle(googleCompletionCode).then((result) => {
-      if (!active) return
-      if ('twoFactorRequired' in result) setChallenge(result.challenge)
-      else { saveSession(result); onSession(result) }
-    }).catch((reason) => {
-      if (active) setError(reason instanceof ApiError ? reason.message : 'Không thể hoàn tất đăng nhập Google.')
-    })
-    return () => { active = false }
-  }, [googleCompletionCode, googleMode, onSession])
-
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault()
-    setBusy(true)
-    setError(null)
-    try {
-      const session = googleRegistrationCode
-        ? await authApi.completeGoogle(googleRegistrationCode, { dateOfBirth, gender })
-        : googleLink
-          ? await authApi.linkGoogle(googleLink.code, password)
-          : await authApi.login(identifier, password)
-      if (googleRegistrationCode) setGoogleRegistrationCode(null)
-      if ('twoFactorRequired' in session) setChallenge(session.challenge)
-      else { saveSession(session); onSession(session) }
-    } catch (reason) {
-      setError(reason instanceof ApiError ? reason.message : 'Không thể đăng nhập.')
-    } finally {
-      setBusy(false)
-    }
-  }
-  return <main className="login-shell"><form className="login-card" onSubmit={submit}>
-    <div className="brand-mark">z</div><h1>Zola Light</h1>
-    <p>{googleRegistrationCode ? 'Tạo tài khoản bằng Google' : googleLink ? `Xác nhận mật khẩu Fookbase cho ${googleLink.email}.` : 'Đăng nhập bằng tài khoản Fookbase của bạn.'}</p>
-    {error && <p className="alert">{error}</p>}
-    {challenge ? <>
-      <label>Mã xác thực<input autoFocus autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value)} required /></label>
-      <button type="button" className="primary" disabled={busy || !code} onClick={() => { setBusy(true); void authApi.verifyTwoFactor(challenge, code).then((next) => { saveSession(next); onSession(next) }).catch((reason) => setError(reason instanceof ApiError ? reason.message : 'Mã không hợp lệ.')).finally(() => setBusy(false)) }}>Xác minh</button>
-    </> : googleRegistrationCode ? <>
-      <label>Ngày sinh<input type="date" autoComplete="bday" value={dateOfBirth} onChange={(event) => setDateOfBirth(event.target.value)} required /></label>
-      <label>
-        Giới tính
-        <select value={gender} onChange={(event) => setGender(event.target.value)} required>
-          <option value="" disabled>Chọn giới tính</option>
-          <option value="female">Nữ</option>
-          <option value="male">Nam</option>
-          <option value="other">Khác</option>
-          <option value="preferNotToSay">Không muốn tiết lộ</option>
-        </select>
-      </label>
-      <button className="primary" disabled={busy}>{busy ? 'Đang xử lý…' : 'Tạo tài khoản'}</button>
-      <button type="button" className="google-login" disabled={busy} onClick={() => {
-        setGoogleRegistrationCode(null)
-        setDateOfBirth('')
-        setGender('')
-        setError(null)
-      }}>Quay lại đăng nhập</button>
-    </> : <>
-      <label>Email hoặc số điện thoại<input autoComplete="username" value={identifier} onChange={(event) => setIdentifier(event.target.value)} readOnly={Boolean(googleLink)} required /></label>
-      <label>Mật khẩu<input autoComplete="current-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
-      <button className="primary" disabled={busy}>{busy ? 'Đang đăng nhập…' : googleLink ? 'Tiếp tục với Google' : 'Đăng nhập'}</button>
-      {!googleLink && googleEnabled && <>
-        <div className="login-separator"><span />HOẶC<span /></div>
-        {isEmbeddedBrowser ? <p className="google-webview-notice">Hãy mở trang này bằng Chrome hoặc Safari để đăng nhập Google.</p> : <button type="button" className="google-login" onClick={() => window.location.assign(`${apiBaseUrl}/api/auth/google/start?client=zola-light`)}><span>G</span>Tiếp tục với Google</button>}
-      </>}
-    </>}
-    <a href={import.meta.env.VITE_WEB_URL ?? 'http://localhost:5173'}>Quay lại Fookbase</a>
-  </form></main>
 }
 
 interface ConversationDraft { content: string; files: File[] }
@@ -209,12 +104,19 @@ function Composer({ conversationId, draft, sending, onDraftChange, replyTo, onCa
   </div>
 }
 
-function MessageBubble({ message, mine, avatar, deliveryStatus, onReply, onEdit, onDelete, onReact }: {
-  message: Message; mine: boolean; avatar?: React.ReactNode; deliveryStatus?: 'sending' | 'sent' | 'seen'; onReply: () => void; onEdit: () => void; onDelete: () => void; onReact: (type: string) => void
+function MessageBubble({ message, mine, ownReaction, avatar, deliveryStatus, onReply, onEdit, onDelete, onReact }: {
+  message: Message; mine: boolean; ownReaction?: string; avatar?: React.ReactNode; deliveryStatus?: 'sending' | 'sent' | 'seen'; onReply: () => void; onEdit: () => void; onDelete: () => void; onReact: (type: string | null) => Promise<void>
 }) {
   const [showActions, setShowActions] = useState(false)
+  const [isUpdatingReaction, setIsUpdatingReaction] = useState(false)
   const actionsId = useId()
   const actionButtonRef = useRef<HTMLButtonElement>(null)
+  const changeReaction = async (type: string | null) => {
+    if (isUpdatingReaction) return
+    setIsUpdatingReaction(true)
+    try { await onReact(type) }
+    finally { setIsUpdatingReaction(false) }
+  }
   return <article className={`message-row ${mine ? 'mine' : ''}`} data-message-id={message.id} title={messageFullTime(message.createdAtUtc)} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setShowActions(false) }} onKeyDown={(event) => { if (event.key === 'Escape' && showActions) { event.stopPropagation(); setShowActions(false); actionButtonRef.current?.focus() } }}>
     {!mine && <span className="message-avatar">{avatar}</span>}
     <div className="message-stack">
@@ -234,7 +136,10 @@ function MessageBubble({ message, mine, avatar, deliveryStatus, onReply, onEdit,
     </div>
     {!message.deletedAtUtc && <div className="message-options"><button ref={actionButtonRef} type="button" className="message-options-toggle" aria-label="Tùy chọn tin nhắn" aria-expanded={showActions} aria-controls={actionsId} onClick={() => setShowActions((current) => !current)}>⋯</button>{showActions && <div id={actionsId} className="message-actions">
       <button type="button" title="Trả lời" aria-label="Trả lời tin nhắn" onClick={() => { onReply(); setShowActions(false) }}>↪</button>
-      <select aria-label="Phản ứng" defaultValue="" onChange={(event) => { if (event.target.value) onReact(event.target.value); event.currentTarget.value = '' }}><option value="">☺</option>{reactions.map((reaction) => <option key={reaction} value={reaction}>{reaction}</option>)}</select>
+      <select aria-label="Cảm xúc" value={ownReaction ?? ''} disabled={isUpdatingReaction} onChange={(event) => void changeReaction(event.target.value || null)}>
+        <option value="">{ownReaction ? 'Bỏ cảm xúc' : 'Chọn cảm xúc'}</option>
+        {reactions.map((reaction) => <option key={reaction} value={reaction}>{reaction}</option>)}
+      </select>
       {mine && <><button type="button" title="Sửa" aria-label="Sửa tin nhắn" onClick={onEdit}>✎</button><button type="button" title="Gỡ" aria-label="Gỡ tin nhắn" onClick={onDelete}>×</button></>}
     </div>}</div>}
   </article>
@@ -373,6 +278,14 @@ function ConversationAvatar({ conversation, profiles }: { conversation: Conversa
   return <Avatar name={displayConversation(conversation, profiles)} url={url ?? directProfile?.avatarUrl} />
 }
 
+interface ConversationSearchResult {
+  term: string
+  items: Conversation[]
+  nextCursor: string | null
+  pending: boolean
+  error: string | null
+}
+
 function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () => Promise<void> }) {
   // Refresh calendar labels when the tab stays open across midnight.
   const [, refreshTimeLabels] = useState(0)
@@ -383,7 +296,12 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [archivedConversations, setArchivedConversations] = useState<Conversation[]>([])
   const [nextConversationCursor, setNextConversationCursor] = useState<string | null>(null)
+  const [conversationQuery, setConversationQuery] = useState('')
+  const [searchResult, setSearchResult] = useState<ConversationSearchResult | null>(null)
+  const [searchRevision, setSearchRevision] = useState(0)
+  const searchRequestRef = useRef<AbortController | null>(null)
   const [activeId, setActiveId] = useState<string | null>(null)
+  const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [drafts, setDrafts] = useState<ReadonlyMap<string, ConversationDraft>>(new Map())
   const [sendingConversationIds, setSendingConversationIds] = useState<ReadonlySet<string>>(new Set())
@@ -423,7 +341,15 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
   const pendingReadRef = useRef(new Set<string>())
   const readThroughRef = useRef(new Map<string, { id: string; createdAtUtc: string }>())
   useLayoutEffect(() => { activeIdRef.current = activeId; messagesRef.current = messages }, [activeId, messages])
-  const allConversations = useMemo(() => [...conversations, ...archivedConversations], [archivedConversations, conversations])
+  const searchTerm = conversationQuery.trim()
+  const currentSearch = searchTerm && searchResult?.term === searchTerm ? searchResult : null
+  const searching = searchTerm !== ''
+  const searchPending = searching && (!currentSearch || currentSearch.pending)
+  const matchingConversations = currentSearch?.items
+  const visibleConversations = searching ? matchingConversations?.filter((item) => !item.isArchived) ?? [] : conversations
+  const visibleArchivedConversations = searching ? matchingConversations?.filter((item) => item.isArchived) ?? [] : archivedConversations
+  const visibleNextCursor = searching ? currentSearch?.nextCursor : nextConversationCursor
+  const allConversations = useMemo(() => [...conversations, ...archivedConversations, ...(matchingConversations ?? []), ...(selectedConversation ? [selectedConversation] : [])], [archivedConversations, conversations, matchingConversations, selectedConversation])
   const active = allConversations.find((conversation) => conversation.id === activeId) ?? null
   const currentUserProfile = profiles.get(session.user.id)
 
@@ -436,7 +362,7 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
   }, [])
 
   const loadConversations = useCallback(async (before?: string) => {
-    const page = await messengerApi.conversations(before)
+    const page = await messengerApi.conversations({ before })
     setConversations((current) => before ? [...current, ...page.items.filter((item) => !current.some((existing) => existing.id === item.id))] : page.items)
     setNextConversationCursor(page.nextCursor)
     if (!before && !conversationListLoadedRef.current) {
@@ -445,9 +371,40 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
     }
   }, [])
   const loadArchivedConversations = useCallback(async () => {
-    const page = await messengerApi.conversations(undefined, true)
+    const page = await messengerApi.conversations({ includeArchived: true })
     setArchivedConversations(page.items.filter((item) => item.isArchived))
   }, [])
+  const loadConversationSearch = useCallback(async (term: string, before?: string) => {
+    searchRequestRef.current?.abort()
+    const request = new AbortController()
+    searchRequestRef.current = request
+    setSearchResult((current) => current?.term === term
+      ? { ...current, pending: true, error: null }
+      : { term, items: [], nextCursor: null, pending: true, error: null })
+
+    try {
+      const page = await messengerApi.conversations({ before, includeArchived: true, search: term, signal: request.signal })
+      if (request.signal.aborted) return
+      setSearchResult((current) => {
+        if (current?.term !== term) return current
+        const items = before ? [...current.items, ...page.items.filter((item) => !current.items.some((existing) => existing.id === item.id))] : page.items
+        return { term, items, nextCursor: page.nextCursor, pending: false, error: null }
+      })
+    } catch (reason) {
+      if (request.signal.aborted) return
+      const error = reason instanceof ApiError ? reason.message : 'Không thể tìm cuộc trò chuyện.'
+      setSearchResult((current) => current?.term === term ? { ...current, pending: false, error } : current)
+    }
+  }, [])
+  const refreshConversationSearch = useCallback(() => setSearchRevision((current) => current + 1), [])
+  useEffect(() => {
+    if (!searchTerm) return
+    const timer = window.setTimeout(() => void loadConversationSearch(searchTerm), 250)
+    return () => {
+      window.clearTimeout(timer)
+      searchRequestRef.current?.abort()
+    }
+  }, [searchTerm, searchRevision, loadConversationSearch])
   const loadMessages = useCallback(async (conversationId: string, before?: string) => {
     if (activeIdRef.current !== conversationId || messagesPendingRef.current) return
     const generation = messageSessionRef.current
@@ -478,6 +435,14 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
   const refreshConversationLists = useCallback(async () => {
     await Promise.all([loadConversations(), loadArchivedConversations()])
   }, [loadArchivedConversations, loadConversations])
+  const removeConversation = useCallback((conversationId: string) => {
+    const remove = (items: Conversation[]) => items.filter((item) => item.id !== conversationId)
+    setConversations(remove)
+    setArchivedConversations(remove)
+    setSearchResult((current) => current && { ...current, items: remove(current.items) })
+    setSelectedConversation((current) => current?.id === conversationId ? null : current)
+    setActiveId((current) => current === conversationId ? null : current)
+  }, [])
   useEffect(() => { void refreshConversationLists().catch((reason) => setError(reason instanceof ApiError ? reason.message : 'Không thể tải cuộc trò chuyện.')) }, [refreshConversationLists])
   useEffect(() => {
     const unknownIds = [...new Set(allConversations.flatMap((conversation) => conversation.type === 'direct' && conversation.participantUserId ? [conversation.participantUserId] : conversation.participants.map((participant) => participant.userId)).filter((userId) => !profiles.has(userId)))]
@@ -574,9 +539,16 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
       })
     })
     connection.on('MessageReactionChanged', () => { if (activeIdRef.current) void loadMessages(activeIdRef.current) })
-    connection.on('ConversationCreated', () => void refreshConversationLists().catch(() => undefined))
-    connection.on('ConversationUpdated', () => { void refreshConversationLists().catch(() => undefined) })
-    connection.on('ParticipantRemoved', (event: { conversationId: string; userId: string }) => { if (event.userId === session.user.id) { setConversations((current) => current.filter((conversation) => conversation.id !== event.conversationId)); setActiveId((current) => current === event.conversationId ? null : current) } else void loadConversations().catch(() => undefined) })
+    const refreshConversations = () => {
+      refreshConversationSearch()
+      void refreshConversationLists().catch(() => undefined)
+    }
+    connection.on('ConversationCreated', refreshConversations)
+    connection.on('ConversationUpdated', refreshConversations)
+    connection.on('ParticipantRemoved', (event: { conversationId: string; userId: string }) => {
+      if (event.userId === session.user.id) removeConversation(event.conversationId)
+      refreshConversations()
+    })
     connection.on('TypingChanged', (event: { conversationId: string; senderUserId: string; isTyping: boolean }) => { if (event.conversationId === activeIdRef.current && event.senderUserId !== session.user.id) { setTyping(event.isTyping); window.setTimeout(() => { if (isCurrent && event.conversationId === activeIdRef.current) setTyping(false) }, 3000) } })
     connection.on('PresenceSnapshot', (snapshot: { userIds: string[] }) => setOnlineIds(new Set(snapshot.userIds)))
     connection.on('PresenceChanged', (event: { userId: string; isOnline: boolean }) => setOnlineIds((current) => {
@@ -587,10 +559,10 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
     }))
     connection.onreconnecting(() => { if (isCurrent) { setConnectionStatus('reconnecting'); setOnlineIds(new Set()) } })
     connection.onclose(() => { if (isCurrent) { setConnectionStatus('disconnected'); setOnlineIds(new Set()) } })
-    connection.onreconnected(() => { if (!isCurrent) return; setConnectionStatus('connected'); void refreshConversationLists().catch(() => undefined); if (activeIdRef.current) void loadMessages(activeIdRef.current) })
+    connection.onreconnected(() => { if (!isCurrent) return; setConnectionStatus('connected'); refreshConversations(); if (activeIdRef.current) void loadMessages(activeIdRef.current) })
     void connection.start().then(() => { if (isCurrent) setConnectionStatus('connected') }).catch(() => { if (isCurrent) setConnectionStatus('disconnected') })
     return () => { isCurrent = false; void connection.stop().catch(() => undefined); if (connectionRef.current === connection) connectionRef.current = null }
-  }, [loadMessages, refreshConversationLists, session.user.id])
+  }, [loadMessages, refreshConversationLists, refreshConversationSearch, removeConversation, session.user.id])
 
   const reconnect = async () => {
     const connection = connectionRef.current
@@ -641,34 +613,72 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
     }
   }
   const sendTyping = () => { const connection = connectionRef.current; if (connection?.state === HubConnectionState.Connected && activeId) void connection.invoke('Typing', activeId).catch(() => undefined); if (typingTimeout.current) window.clearTimeout(typingTimeout.current); typingTimeout.current = window.setTimeout(() => { typingTimeout.current = null }, 800) }
-  const createDirect = async (userId: string) => { const conversation = await messengerApi.direct(userId); await refreshConversationLists(); setActiveId(conversation.id) }
-  const createGroup = async (title: string, userIds: string[]) => { const conversation = await messengerApi.group(title, userIds); await refreshConversationLists(); setActiveId(conversation.id) }
+  const openConversation = (conversation: Conversation) => {
+    setSelectedConversation(conversation)
+    setActiveId(conversation.id)
+  }
+  const showCreatedConversation = async (conversation: Conversation) => {
+    refreshConversationSearch()
+    await refreshConversationLists()
+    openConversation(conversation)
+  }
+  const createDirect = async (userId: string) => showCreatedConversation(await messengerApi.direct(userId))
+  const createGroup = async (title: string, userIds: string[]) => showCreatedConversation(await messengerApi.group(title, userIds))
+  const applyConversationUpdate = (updated: Conversation) => {
+    const update = (items: Conversation[]) => items.map((item) => item.id === updated.id ? updated : item)
+    setConversations(update)
+    setArchivedConversations(update)
+    setSearchResult((current) => current && { ...current, items: update(current.items) })
+    setSelectedConversation((current) => current?.id === updated.id ? updated : current)
+  }
   const setConversationArchived = async (conversation: Conversation, archived: boolean) => {
-    await messengerApi.updateConversation(conversation.id, { archived })
+    applyConversationUpdate(await messengerApi.updateConversation(conversation.id, { archived }))
+    refreshConversationSearch()
     await refreshConversationLists()
   }
   const muteConversation = async (conversation: Conversation) => {
-    await messengerApi.updateConversation(conversation.id, { mutedUntilUtc: new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString() })
+    applyConversationUpdate(await messengerApi.updateConversation(conversation.id, { mutedUntilUtc: new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString() }))
     await refreshConversationLists()
   }
-  const updateGroupTitle = async (title: string) => { if (!active || active.type !== 'group') return; const updated = await messengerApi.updateConversation(active.id, { title }); setConversations((current) => current.map((item) => item.id === updated.id ? updated : item)) }
+  const updateGroupTitle = async (title: string) => {
+    if (!active || active.type !== 'group') return
+    applyConversationUpdate(await messengerApi.updateConversation(active.id, { title }))
+    refreshConversationSearch()
+  }
   const updateGroupPhoto = async (file: File) => {
     if (!active || active.type !== 'group') return
     const photoMediaId = await messengerApi.upload(file)
-    const updated = await messengerApi.updateConversation(active.id, { photoMediaId })
-    setConversations((current) => current.map((item) => item.id === updated.id ? updated : item))
+    applyConversationUpdate(await messengerApi.updateConversation(active.id, { photoMediaId }))
   }
-  const leave = async () => { if (!active) return; await messengerApi.leave(active.id); setConversations((current) => current.filter((item) => item.id !== active.id)); setActiveId(null) }
-  const addParticipants = async (userIds: string[]) => { if (!active || userIds.length === 0) return; await messengerApi.addParticipants(active.id, userIds); const updated = await messengerApi.conversation(active.id); setConversations((current) => current.map((item) => item.id === active.id ? updated : item)) }
+  const leave = async () => {
+    if (!active) return
+    await messengerApi.leave(active.id)
+    removeConversation(active.id)
+    refreshConversationSearch()
+  }
+  const addParticipants = async (userIds: string[]) => { if (!active || userIds.length === 0) return; applyConversationUpdate(await messengerApi.addParticipants(active.id, userIds)) }
   const editMessage = async (message: Message, content: string) => { const updated = await messengerApi.edit(message.id, content); setMessages((current) => upsertMessage(current, updated)) }
   const deleteMessage = async (message: Message) => { await messengerApi.unsend(message.id); setMessages((current) => current.map((item) => item.id === message.id ? { ...item, content: null, attachments: [], reactions: [], deletedAtUtc: new Date().toISOString() } : item)) }
+  const updateMessageReaction = async (message: Message, type: string | null) => {
+    try {
+      setError(null)
+      const reaction = type ? await messengerApi.react(message.id, type) : await messengerApi.removeReaction(message.id)
+      setMessages((current) => current.map((item) => {
+        if (item.id !== message.id || item.deletedAtUtc) return item
+        const remaining = (item.reactions ?? []).filter((existing) => existing.userId !== session.user.id)
+        return { ...item, reactions: reaction ? [...remaining, reaction] : remaining }
+      }))
+    } catch (reason) {
+      setError(reason instanceof ApiError ? reason.message : 'Không thể cập nhật cảm xúc.')
+    }
+  }
   const manageParticipant = async (participant: Participant, action: 'remove' | 'admin' | 'member' | 'owner') => {
     if (!active) return
     if (action === 'remove') await messengerApi.removeParticipant(active.id, participant.userId)
     if (action === 'admin' || action === 'member') await messengerApi.changeRole(active.id, participant.userId, action)
     if (action === 'owner') await messengerApi.transferOwnership(active.id, participant.userId)
     const updated = await messengerApi.conversation(active.id)
-    setConversations((current) => current.map((item) => item.id === updated.id ? updated : item))
+    applyConversationUpdate(updated)
   }
   const myParticipant = active?.participants.find((participant) => participant.userId === session.user.id)
   const activeProfileUrl = active?.participantUserId ? `${import.meta.env.VITE_WEB_URL ?? 'http://localhost:5173'}/profile/${active.participantUserId}` : null
@@ -676,17 +686,30 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
   const deliveryStatus = (message: Message) => message.id !== latestOwnMessageId ? undefined : sendingMessageIds.has(message.id) ? 'sending' : message.readAtUtc ? 'seen' : 'sent'
 
   return <main className="zola-light-shell">
-    <aside className="conversation-pane"><header className="pane-header"><div className="current-user"><Avatar name={currentUserProfile?.displayName ?? 'Tài khoản của bạn'} url={currentUserProfile?.avatarUrl} /><div><strong>{currentUserProfile?.displayName ?? 'Tài khoản của bạn'}</strong></div></div><button className="icon-button" title="Tin nhắn mới" onClick={() => setShowCreate(true)}>✎</button></header>
-      <input className="conversation-filter" placeholder="Tìm cuộc trò chuyện" onChange={(event) => { const value = event.target.value.toLowerCase(); document.querySelectorAll<HTMLElement>('[data-conversation]').forEach((node) => { node.hidden = !node.dataset.conversation?.includes(value) }) }} />
-      <div className="conversation-list">{conversations.map((conversation) => <button key={conversation.id} data-conversation={displayConversation(conversation, profiles).toLowerCase()} hidden={false} className={`conversation-item ${conversation.id === activeId ? 'selected' : ''}`} onClick={() => setActiveId(conversation.id)}>
+    <aside className="conversation-pane">
+      <header className="pane-header">
+        <a className="pane-brand" href={import.meta.env.VITE_WEB_URL ?? 'http://localhost:5173'} title="Về Fookbase">
+          <img ref={attachBrandIconHover} className="zola-brand-mark" draggable={false} src={`${import.meta.env.BASE_URL}logo-head.svg`} alt="Về Fookbase" />
+        </a>
+        <div className="current-user"><Avatar name={currentUserProfile?.displayName ?? 'Tài khoản của bạn'} url={currentUserProfile?.avatarUrl} /><div><strong>{currentUserProfile?.displayName ?? 'Tài khoản của bạn'}</strong></div></div>
+        <button className="icon-button" title="Tin nhắn mới" onClick={() => setShowCreate(true)}>✎</button>
+      </header>
+      <input type="search" className="conversation-filter" aria-label="Tìm cuộc trò chuyện" placeholder="Tìm cuộc trò chuyện" maxLength={120} value={conversationQuery} onChange={(event) => setConversationQuery(event.target.value)} />
+      <div className="conversation-list" aria-busy={searchPending}>{visibleConversations.map((conversation) => <button key={conversation.id} className={`conversation-item ${conversation.id === activeId ? 'selected' : ''}`} onClick={() => openConversation(conversation)}>
         <ConversationAvatar conversation={conversation} profiles={profiles} /><span><b>{displayConversation(conversation, profiles)}</b><small>{messageSummary(conversation.lastMessage)}</small>{conversation.lastMessage && <time className="conversation-time" dateTime={conversation.lastMessage.createdAtUtc} title={messageFullTime(conversation.lastMessage.createdAtUtc)} aria-label={messageFullTime(conversation.lastMessage.createdAtUtc)}>{conversationTime(conversation.lastMessage.createdAtUtc)}</time>}</span>{conversation.unreadCount > 0 && <em>{conversation.unreadCount > 99 ? '99+' : conversation.unreadCount}</em>}</button>)}
-        {archivedConversations.length > 0 && <section className="archived-conversations"><h2>Cuộc trò chuyện đã lưu trữ <span>{archivedConversations.length}</span></h2>{archivedConversations.map((conversation) => <div key={conversation.id} data-conversation={displayConversation(conversation, profiles).toLowerCase()} className={`archived-conversation ${conversation.id === activeId ? 'selected' : ''}`}>
-          <button className="conversation-item" onClick={() => setActiveId(conversation.id)}><ConversationAvatar conversation={conversation} profiles={profiles} /><span><b>{displayConversation(conversation, profiles)}</b><small>{messageSummary(conversation.lastMessage)}</small>{conversation.lastMessage && <time className="conversation-time" dateTime={conversation.lastMessage.createdAtUtc} title={messageFullTime(conversation.lastMessage.createdAtUtc)} aria-label={messageFullTime(conversation.lastMessage.createdAtUtc)}>{conversationTime(conversation.lastMessage.createdAtUtc)}</time>}</span></button>
+        {visibleArchivedConversations.length > 0 && <section className="archived-conversations"><h2>Cuộc trò chuyện đã lưu trữ <span>{visibleArchivedConversations.length}</span></h2>{visibleArchivedConversations.map((conversation) => <div key={conversation.id} className={`archived-conversation ${conversation.id === activeId ? 'selected' : ''}`}>
+          <button className="conversation-item" onClick={() => openConversation(conversation)}><ConversationAvatar conversation={conversation} profiles={profiles} /><span><b>{displayConversation(conversation, profiles)}</b><small>{messageSummary(conversation.lastMessage)}</small>{conversation.lastMessage && <time className="conversation-time" dateTime={conversation.lastMessage.createdAtUtc} title={messageFullTime(conversation.lastMessage.createdAtUtc)} aria-label={messageFullTime(conversation.lastMessage.createdAtUtc)}>{conversationTime(conversation.lastMessage.createdAtUtc)}</time>}</span></button>
           <button className="unarchive-button" type="button" onClick={() => void setConversationArchived(conversation, false).catch((reason) => setError(reason instanceof ApiError ? reason.message : 'Không thể bỏ lưu trữ cuộc trò chuyện.'))}>Bỏ lưu trữ</button>
         </div>)}</section>}
+        {searchPending && !matchingConversations?.length && <p className="empty-history" role="status">Đang tìm cuộc trò chuyện…</p>}
+        {currentSearch?.error && <p role="alert" className="alert">{currentSearch.error} <button type="button" onClick={() => void loadConversationSearch(searchTerm)}>Thử lại</button></p>}
+        {!searchPending && currentSearch && !currentSearch.error && !currentSearch.items.length && <p className="empty-history" role="status">Không tìm thấy cuộc trò chuyện.</p>}
       </div>
-      {nextConversationCursor && <button className="load-more" onClick={() => void loadConversations(nextConversationCursor)}>Tải thêm</button>}
-      <footer><button onClick={() => void onSignOut()}>Đăng xuất</button><a href={import.meta.env.VITE_WEB_URL ?? 'http://localhost:5173'}>Fookbase</a></footer>
+      {visibleNextCursor && <button type="button" className="load-more" disabled={searchPending} onClick={() => {
+        if (searching) void loadConversationSearch(searchTerm, visibleNextCursor)
+        else void loadConversations(visibleNextCursor).catch((reason) => setError(reason instanceof ApiError ? reason.message : 'Không thể tải cuộc trò chuyện.'))
+      }}>{searchPending ? 'Đang tải…' : 'Tải thêm'}</button>}
+      <footer><button onClick={() => void onSignOut()}>Đăng xuất</button></footer>
     </aside>
     <section className="chat-pane">{connectionStatus !== 'connected' && <div className="connection-notice" role="status"><span>{connectionStatus === 'disconnected' ? 'Chưa kết nối được tin nhắn trực tiếp.' : 'Đang kết nối lại tin nhắn…'}</span>{connectionStatus === 'disconnected' && <button type="button" onClick={() => void reconnect()}>Thử lại</button>}</div>}{error && <p className="alert">{error}</p>}{active ? <>
       <header className="chat-header"><button className="mobile-back" aria-label="Quay lại danh sách" onClick={() => setActiveId(null)}>‹</button><ConversationAvatar conversation={active} profiles={profiles} /><div><strong>{displayConversation(active, profiles)}</strong><small>{typing ? 'đang nhập…' : active.type === 'group' ? `${active.participants.length} thành viên` : onlineIds.has(active.participantUserId ?? '') ? 'Đang hoạt động' : 'Ngoại tuyến'}</small></div><div className="chat-actions"><button type="button" title="Thông tin cuộc trò chuyện" aria-label="Thông tin cuộc trò chuyện" onClick={() => document.body.classList.toggle('details-open')}>ⓘ</button></div><button className="mobile-details" onClick={() => document.body.classList.toggle('details-open')}>ⓘ</button></header>
@@ -703,7 +726,7 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
         {!isLoadingMessages && !messagesError && messages.length === 0 && <p className="empty-history">Chưa có tin nhắn. Hãy gửi lời chào.</p>}
         {messages.map((message, index) => <Fragment key={message.id}>
           {(index === 0 || !sameMessageDay(messages[index - 1].createdAtUtc, message.createdAtUtc)) && <div className="message-day"><time dateTime={message.createdAtUtc} title={messageFullTime(message.createdAtUtc)}>{messageDay(message.createdAtUtc)}</time></div>}
-          <MessageBubble message={message} mine={message.senderUserId === session.user.id} avatar={<ConversationAvatar conversation={active} profiles={profiles} />} deliveryStatus={deliveryStatus(message)} onReply={() => setReplyTo(message)} onReact={(type) => void messengerApi.react(message.id, type).catch((reason) => setError(reason.message))} onEdit={() => setEditingMessage(message)} onDelete={() => setConfirmation({ title: 'Gỡ tin nhắn?', description: 'Tin nhắn sẽ bị gỡ khỏi cuộc trò chuyện.', confirmLabel: 'Gỡ tin nhắn', onConfirm: () => deleteMessage(message) })} />
+          <MessageBubble message={message} mine={message.senderUserId === session.user.id} ownReaction={message.reactions?.find((reaction) => reaction.userId === session.user.id)?.type} avatar={<ConversationAvatar conversation={active} profiles={profiles} />} deliveryStatus={deliveryStatus(message)} onReply={() => setReplyTo(message)} onReact={(type) => updateMessageReaction(message, type)} onEdit={() => setEditingMessage(message)} onDelete={() => setConfirmation({ title: 'Gỡ tin nhắn?', description: 'Tin nhắn sẽ bị gỡ khỏi cuộc trò chuyện.', confirmLabel: 'Gỡ tin nhắn', onConfirm: () => deleteMessage(message) })} />
         </Fragment>)}
       </div>
       {hasNewMessages && <button type="button" className="new-messages" onClick={() => { autoScrollRef.current = true; if (messageListRef.current) messageListRef.current.scrollTop = messageListRef.current.scrollHeight; setHasNewMessages(false); readVisibleMessages() }}>Có tin nhắn mới ↓</button>}
@@ -740,5 +763,5 @@ function ParticipantRow({ participant, profile, currentUserId, isOnline, canMana
 export function App() {
   const [session, setSession] = useState<AuthSession | null>(() => getSession())
   const signOut = async () => { try { if (session) await authApi.logout(session.refreshToken) } finally { clearSession(); setSession(null) } }
-  return session ? <AppShell key={session.user.id} session={session} onSignOut={signOut} /> : <Login onSession={setSession} />
+  return session ? <AppShell key={session.user.id} session={session} onSignOut={signOut} /> : <LoginPage onSession={setSession} />
 }

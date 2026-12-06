@@ -1,5 +1,3 @@
-using Fookbase.Api.Modules.Groups.Domain.Enums;
-using Fookbase.Api.Modules.Pages.Domain.Enums;
 using Fookbase.Api.Modules.Posts.Domain.Enums;
 using Fookbase.Api.Modules.Posts.DTOs.Responses;
 using Fookbase.Api.Modules.Posts.Entities;
@@ -21,28 +19,16 @@ public sealed class HashtagsRepository(FookbaseDbContextProvider dbContextProvid
             (post.PostType == PostType.STANDARD || post.PostType == PostType.REEL));
     }
 
-    internal async Task<List<HashtagCountResponse>> LoadTopHashtagsAsync(
-        IQueryable<Post> partialDayPosts, DateOnly firstFullDay, DateOnly endOfFullDays, CancellationToken cancellationToken)
+    internal Task<List<HashtagCountResponse>> LoadTopHashtagsAsync(
+        IQueryable<Post> publicPosts, CancellationToken cancellationToken)
     {
-        var fullDays = dbContext.HashtagDailyStats.AsNoTracking()
-            .Where(stats => stats.Day >= firstFullDay && stats.Day < endOfFullDays &&
-                (stats.ContainerType == PostContainerType.PROFILE ||
-                 (stats.ContainerType == PostContainerType.GROUP && dbContext.Groups.Any(group =>
-                     group.Id == stats.ContainerId && group.DeletedAtUtc == null && group.Privacy == GroupPrivacy.PUBLIC)) ||
-                 (stats.ContainerType == PostContainerType.PAGE && dbContext.Pages.Any(page =>
-                     page.Id == stats.ContainerId && page.DeletedAtUtc == null && page.Status == PageStatus.PUBLISHED))))
-            .Select(stats => new { stats.HashtagId, stats.PostCount });
+        var totals = from postHashtag in dbContext.PostHashtags.AsNoTracking()
+                     join post in publicPosts on postHashtag.PostId equals post.Id
+                     join hashtag in dbContext.Hashtags.AsNoTracking() on postHashtag.HashtagId equals hashtag.Id
+                     group postHashtag by new { hashtag.NormalizedName, hashtag.DisplayName } into tags
+                     select new { tags.Key.NormalizedName, tags.Key.DisplayName, PostCount = tags.Count() };
 
-        var partialDays = from postHashtag in dbContext.PostHashtags.AsNoTracking()
-                          join post in partialDayPosts on postHashtag.PostId equals post.Id
-                          select new { postHashtag.HashtagId, PostCount = 1 };
-
-        var totals = from count in fullDays.Concat(partialDays)
-                     join hashtag in dbContext.Hashtags.AsNoTracking() on count.HashtagId equals hashtag.Id
-                     group count.PostCount by new { hashtag.NormalizedName, hashtag.DisplayName } into tags
-                     select new { tags.Key.NormalizedName, tags.Key.DisplayName, PostCount = tags.Sum() };
-
-        return await totals.OrderByDescending(tag => tag.PostCount).ThenBy(tag => tag.NormalizedName)
+        return totals.OrderByDescending(tag => tag.PostCount).ThenBy(tag => tag.NormalizedName)
             .Take(10)
             .Select(tag => new HashtagCountResponse(tag.NormalizedName, tag.DisplayName, tag.PostCount))
             .ToListAsync(cancellationToken);

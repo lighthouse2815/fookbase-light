@@ -1,7 +1,6 @@
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Admin.DTOs.Requests;
 using Fookbase.Api.Modules.Admin.Services;
-using Fookbase.Api.Shared.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -19,10 +18,8 @@ public sealed class ReportsController(ReportsService reportsService) : Controlle
         CancellationToken cancellationToken)
     {
         var actorUserId = User.GetUserId();
-        var result = await reportsService.ReportUserAsync(actorUserId, userId, request, cancellationToken);
-        return result.Succeeded
-            ? Results.Created($"/api/reports/{result.Value!.Id}", result.Value)
-            : result.Error!.ToHttpResult();
+        var response = await reportsService.ReportUserAsync(actorUserId, userId, request, cancellationToken);
+        return Results.Created($"/api/reports/{response.Id}", response);
     }
 
     [HttpPost("posts/{postId:guid}")]
@@ -32,29 +29,23 @@ public sealed class ReportsController(ReportsService reportsService) : Controlle
         CancellationToken cancellationToken)
     {
         var actorUserId = User.GetUserId();
-        var result = await reportsService.ReportPostAsync(actorUserId, postId, request, cancellationToken);
-        return result.Succeeded
-            ? Results.Created($"/api/reports/{result.Value!.Id}", result.Value)
-            : result.Error!.ToHttpResult();
+        var response = await reportsService.ReportPostAsync(actorUserId, postId, request, cancellationToken);
+        return Results.Created($"/api/reports/{response.Id}", response);
     }
 
     [HttpPost("pages/{pageId:guid}")]
     public async Task<IResult> ReportPageAsync(
         Guid pageId, CreateReportRequest request, CancellationToken cancellationToken)
     {
-        var result = await reportsService.ReportPageAsync(User.GetUserId(), pageId, request, cancellationToken);
-        return result.Succeeded
-            ? Results.Created($"/api/reports/{result.Value!.Id}", result.Value)
-            : result.Error!.ToHttpResult();
+        var response = await reportsService.ReportPageAsync(User.GetUserId(), pageId, request, cancellationToken);
+        return Results.Created($"/api/reports/{response.Id}", response);
     }
 
     [HttpPost("groups/{groupId:guid}")]
     public async Task<IResult> ReportGroupAsync(
         Guid groupId, CreateReportRequest request, CancellationToken cancellationToken)
     {
-        var result = await reportsService.ReportGroupAsync(User.GetUserId(), groupId, request, cancellationToken);
-        return result.Succeeded
-            ? Results.Created($"/api/reports/{result.Value!.Id}", result.Value)
-            : result.Error!.ToHttpResult();
+        var response = await reportsService.ReportGroupAsync(User.GetUserId(), groupId, request, cancellationToken);
+        return Results.Created($"/api/reports/{response.Id}", response);
     }
 }

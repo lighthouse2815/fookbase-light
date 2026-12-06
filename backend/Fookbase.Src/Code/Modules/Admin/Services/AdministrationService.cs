@@ -1,7 +1,7 @@
 using Fookbase.Api.Modules.Admin.Mappers;
 using Fookbase.Api.Modules.Admin.Repositories;
 using Fookbase.Api.Modules.Admin.DTOs.Responses;
-using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Shared.ErrorHandling;
 using Fookbase.Api.Modules.Identity.DTOs.Responses;
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Identity.Entities;
@@ -13,24 +13,24 @@ using Microsoft.EntityFrameworkCore;
 namespace Fookbase.Api.Modules.Admin.Services;
 
 public sealed class AdministrationService(
-    AdminRepository repository,
-    UserProfileRepository userProfiles,
+    AdminRepository adminRepository,
+    UserProfileRepository userProfileRepository,
     UserManager<User> userManager)
 {
     public Task<int> CountUsersAsync(CancellationToken cancellationToken = default) =>
-        repository.CountUsersAsync(cancellationToken);
+        adminRepository.CountUsersAsync(cancellationToken);
 
     public Task<int> CountActiveUsersAsync(CancellationToken cancellationToken = default) =>
-        repository.CountActiveUsersAsync(cancellationToken);
+        adminRepository.CountActiveUsersAsync(cancellationToken);
 
-    public async Task<ApplicationResult<PagedResponse<AdminUserResponse>>> SearchUsersAsync(
+    public async Task<PagedResponse<AdminUserResponse>> SearchUsersAsync(
         string? query,
         int offset,
         int limit,
         CancellationToken cancellationToken = default)
     {
         var normalizedQuery = query?.Trim().ToLowerInvariant();
-        var users = repository.QueryUsers();
+        var users = adminRepository.QueryUsers();
         if (!string.IsNullOrWhiteSpace(normalizedQuery))
         {
             users = users.Where(user =>
@@ -48,12 +48,12 @@ public sealed class AdministrationService(
         var userIds = items.Select(user => user.Id).ToArray();
         var moderationStates = userIds.Length == 0
             ? new Dictionary<Guid, Fookbase.Api.Modules.Admin.Entities.UserModerationState>()
-            : await repository.LoadModerationStatesAsync(userIds, cancellationToken);
+            : await adminRepository.LoadModerationStatesAsync(userIds, cancellationToken);
         var rolesByUserId = userIds.Length == 0
             ? new Dictionary<Guid, string[]>()
             : (await (
-                from userRole in repository.QueryUserRoles()
-                join role in repository.QueryRoles() on userRole.RoleId equals role.Id
+                from userRole in adminRepository.QueryUserRoles()
+                join role in adminRepository.QueryRoles() on userRole.RoleId equals role.Id
                 where userIds.Contains(userRole.UserId)
                 orderby role.Name
                 select new { userRole.UserId, RoleName = role.Name! })
@@ -65,7 +65,7 @@ public sealed class AdministrationService(
                         .Select(item => item.RoleName)
                         .Order(StringComparer.OrdinalIgnoreCase)
                         .ToArray());
-        var profiles = await userProfiles.LoadAuthorIdentitiesAsync(userIds, cancellationToken);
+        var profiles = await userProfileRepository.LoadAuthorIdentitiesAsync(userIds, cancellationToken);
         var responses = items
             .Select(user => AdminMapper.ToUserResponse(
                 user,
@@ -74,11 +74,10 @@ public sealed class AdministrationService(
                 moderationStates.GetValueOrDefault(user.Id)))
             .ToArray();
 
-        return ApplicationResult<PagedResponse<AdminUserResponse>>.Success(
-            new PagedResponse<AdminUserResponse>(responses, offset, limit, total));
+        return new PagedResponse<AdminUserResponse>(responses, offset, limit, total);
     }
 
-    public async Task<ApplicationResult<AdminUserResponse>> UpdateUserStatusAsync(
+    public async Task<AdminUserResponse> UpdateUserStatusAsync(
         Guid actorUserId,
         Guid userId,
         bool isActive,
@@ -86,20 +85,18 @@ public sealed class AdministrationService(
     {
         if (actorUserId == userId)
         {
-            return ApplicationResult<AdminUserResponse>.Failure(Forbidden(
-                "Administrators cannot change their own account status."));
+            throw new BusinessException(ErrorCode.ADMIN_ACTION_FORBIDDEN with { Message = "Quản trị viên không thể thay đổi trạng thái tài khoản của chính mình." });
         }
 
         var user = await userManager.FindByIdAsync(userId.ToString());
         if (user is null)
         {
-            return ApplicationResult<AdminUserResponse>.Failure(NotFound("The user was not found."));
+            throw new BusinessException(ErrorCode.USER_NOT_FOUND with { Message = "Không tìm thấy tài khoản." });
         }
 
         if (await userManager.IsInRoleAsync(user, IdentityModuleConstants.Roles.Admin))
         {
-            return ApplicationResult<AdminUserResponse>.Failure(Forbidden(
-                "Administrator accounts cannot be disabled through this endpoint."));
+            throw new BusinessException(ErrorCode.ADMIN_ACTION_FORBIDDEN with { Message = "Không thể vô hiệu hóa tài khoản quản trị viên bằng thao tác này." });
         }
 
         if (user.IsActive != isActive)
@@ -116,24 +113,15 @@ public sealed class AdministrationService(
             var update = await userManager.UpdateAsync(user);
             if (!update.Succeeded)
             {
-                return ApplicationResult<AdminUserResponse>.Failure(new ApplicationError(
-                    "user_update_failed",
-                    "The account status could not be updated.",
-                    ApplicationErrorType.CONFLICT));
+                throw new BusinessException(ErrorCode.USER_UPDATE_FAILED);
             }
         }
 
-        var profiles = await userProfiles.LoadAuthorIdentitiesAsync([user.Id], cancellationToken);
+        var profiles = await userProfileRepository.LoadAuthorIdentitiesAsync([user.Id], cancellationToken);
         var response = AdminMapper.ToUserResponse(
             user,
             (await userManager.GetRolesAsync(user)).Order(StringComparer.OrdinalIgnoreCase).ToArray(),
             profiles.GetValueOrDefault(user.Id)?.AvatarUrl ?? ProfileImageUrls.DefaultAvatar());
-        return ApplicationResult<AdminUserResponse>.Success(response);
+        return response;
     }
-
-    private static ApplicationError Forbidden(string message) =>
-        new("admin_action_forbidden", message, ApplicationErrorType.FORBIDDEN);
-
-    private static ApplicationError NotFound(string message) =>
-        new("user_not_found", message, ApplicationErrorType.NOT_FOUND);
 }

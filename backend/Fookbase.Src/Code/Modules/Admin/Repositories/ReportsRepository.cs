@@ -7,10 +7,10 @@ using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Admin.Repositories;
 
-public sealed class ReportsRepository(FookbaseDbContextProvider dbContextProvider)
-    : EfCoreRepository<FookbaseDbContext, ContentReport>(dbContextProvider)
+public sealed class ReportsRepository(FookbaseDbContextProvider fookbaseDbContextProvider)
+    : EfCoreRepository<FookbaseDbContext, ContentReport>(fookbaseDbContextProvider)
 {
-    private readonly FookbaseDbContext dbContext = dbContextProvider.Context;
+    private readonly FookbaseDbContext dbContext = fookbaseDbContextProvider.Context;
 
     internal Task<bool> UserExistsAsync(Guid reportedUserId, CancellationToken cancellationToken) =>
         dbContext.Users.AsNoTracking().AnyAsync(

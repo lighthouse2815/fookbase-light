@@ -7,6 +7,7 @@ using Fookbase.Api.Modules.Groups.Entities;
 using Fookbase.Api.Modules.Identity.Entities;
 using Fookbase.Api.Modules.Media.Entities;
 using Fookbase.Api.Modules.Messages.Entities;
+using Fookbase.Api.Modules.Mobile.Entities;
 using Fookbase.Api.Modules.Notifications.Domain.Enums;
 using Fookbase.Api.Modules.Notifications.Entities;
 using Fookbase.Api.Modules.Pages.Entities;
@@ -133,7 +134,6 @@ public sealed class FookbaseDbContext(DbContextOptions<FookbaseDbContext> option
     public DbSet<Hashtag> Hashtags => Set<Hashtag>();
 
     public DbSet<PostHashtag> PostHashtags => Set<PostHashtag>();
-    internal DbSet<HashtagDailyStats> HashtagDailyStats => Set<HashtagDailyStats>();
 
     public DbSet<ReelView> ReelViews => Set<ReelView>();
 
@@ -197,11 +197,6 @@ public sealed class FookbaseDbContext(DbContextOptions<FookbaseDbContext> option
         {
             entity.HasOne<Post>().WithOne().HasForeignKey<PostStats>(stats => stats.PostId);
             entity.Property(stats => stats.ReactionsByType).HasDefaultValueSql("ARRAY[0, 0, 0, 0, 0, 0]");
-        });
-
-        builder.Entity<HashtagDailyStats>(entity =>
-        {
-            entity.HasOne<Hashtag>().WithMany().HasForeignKey(stats => stats.HashtagId);
         });
 
         builder.Entity<Group>().HasQueryFilter(CommunityModerationFilter, group => group.ModerationRestrictedAtUtc == null);

@@ -1,8 +1,9 @@
 using Fookbase.Api.Modules.Admin.Repositories;
 using Fookbase.Api.Modules.Admin.DTOs.Responses;
 using Fookbase.Api.Modules.Admin.Domain.Enums;
-using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Modules.Posts.DTOs.Responses;
 using Fookbase.Api.Modules.Posts.Services;
+using Fookbase.Api.Shared.ErrorHandling;
 
 namespace Fookbase.Api.Modules.Admin.Services;
 
@@ -10,7 +11,8 @@ public sealed class AdministrationUseCase(
     AdministrationService administrationService,
     ReportsService reportsService,
     PostsService postsService,
-    AdminRepository repository)
+    HashtagsService hashtagsService,
+    AdminRepository adminRepository)
 {
     public async Task<AdminDashboardResponse> GetDashboardAsync(
         CancellationToken cancellationToken = default)
@@ -20,8 +22,8 @@ public sealed class AdministrationUseCase(
         var moderation = await reportsService.GetModerationSummaryAsync(cancellationToken);
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var start = today.AddDays(-29);
-        var activity = await repository.LoadDailyStatsAsync(start, today.AddDays(1), cancellationToken);
-        var reportsByStatus = await repository.LoadReportsByStatusAsync(cancellationToken);
+        var activity = await adminRepository.LoadDailyStatsAsync(start, today.AddDays(1), cancellationToken);
+        var reportsByStatus = await adminRepository.LoadReportsByStatusAsync(cancellationToken);
 
         return new AdminDashboardResponse(
             totalUsers,
@@ -41,8 +43,22 @@ public sealed class AdministrationUseCase(
         };
     }
 
-    public Task<ApplicationResult> DeletePostAsync(
+    public Task<IReadOnlyList<HashtagCountResponse>> GetTopHashtagsAsync(int days, CancellationToken cancellationToken)
+    {
+        if (days is not (7 or 30))
+        {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED,
+                new Dictionary<string, string[]> { ["days"] = ["Chọn khoảng thời gian 7 hoặc 30 ngày."] });
+        }
+
+        return hashtagsService.GetTopPublicHashtagsAsync(days, cancellationToken);
+    }
+
+    public async Task DeletePostAsync(
         Guid postId,
-        CancellationToken cancellationToken = default) =>
-        postsService.DeletePostForModerationAsync(postId, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        var result = await postsService.DeletePostForModerationAsync(postId, cancellationToken);
+        if (!result.Succeeded) throw new BusinessException(result.Error!);
+    }
 }

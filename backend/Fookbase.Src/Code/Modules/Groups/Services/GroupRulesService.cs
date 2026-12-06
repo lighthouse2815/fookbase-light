@@ -1,37 +1,36 @@
-using Fookbase.Api.Modules.Groups.Common;
 using Fookbase.Api.Modules.Groups.Domain.Enums;
 using Fookbase.Api.Modules.Groups.DTOs.Requests;
 using Fookbase.Api.Modules.Groups.DTOs.Responses;
 using Fookbase.Api.Modules.Groups.Entities;
 using Fookbase.Api.Modules.Groups.Mappers;
 using Fookbase.Api.Modules.Groups.Repositories;
-using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Groups.Services;
 
 public sealed class GroupRulesService(
-    GroupsRepository repository,
-    FookbaseUnitOfWork unitOfWork,
+    GroupsRepository groupsRepository,
+    FookbaseUnitOfWork fookbaseUnitOfWork,
     GroupPostAccessService groupPostAccessService)
 {
-    public async Task<ApplicationResult<IReadOnlyList<GroupRuleResponse>>> GetRulesAsync(
+    public async Task<IReadOnlyList<GroupRuleResponse>> GetRulesAsync(
         Guid groupId,
         Guid? viewerUserId,
         CancellationToken cancellationToken = default)
     {
         if (!await groupPostAccessService.CanViewGroupAsync(groupId, viewerUserId, cancellationToken))
         {
-            return ApplicationResult<IReadOnlyList<GroupRuleResponse>>.Failure(GroupErrors.NotFound);
+            throw new BusinessException(ErrorCode.GROUP_NOT_FOUND);
         }
 
-        var rules = await repository.QueryRules(groupId)
+        var rules = await groupsRepository.QueryRules(groupId)
             .Select(rule => GroupsMapper.ToRuleResponse(rule))
             .ToListAsync(cancellationToken);
-        return ApplicationResult<IReadOnlyList<GroupRuleResponse>>.Success(rules);
+        return rules;
     }
 
-    public async Task<ApplicationResult<GroupRuleResponse>> CreateRuleAsync(
+    public async Task<GroupRuleResponse> CreateRuleAsync(
         Guid actorUserId,
         Guid groupId,
         CreateGroupRuleRequest request,
@@ -39,7 +38,7 @@ public sealed class GroupRulesService(
     {
         if (!await CanManageRulesAsync(actorUserId, groupId, cancellationToken))
         {
-            return ApplicationResult<GroupRuleResponse>.Failure(GroupErrors.Forbidden);
+            throw new BusinessException(ErrorCode.GROUP_FORBIDDEN);
         }
 
         var rule = new GroupRule(
@@ -48,12 +47,12 @@ public sealed class GroupRulesService(
             request.Title,
             request.Description,
             request.SortOrder);
-        repository.AddGroupRule(rule);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ApplicationResult<GroupRuleResponse>.Success(GroupsMapper.ToRuleResponse(rule));
+        groupsRepository.AddGroupRule(rule);
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
+        return GroupsMapper.ToRuleResponse(rule);
     }
 
-    public async Task<ApplicationResult<GroupRuleResponse>> UpdateRuleAsync(
+    public async Task<GroupRuleResponse> UpdateRuleAsync(
         Guid actorUserId,
         Guid groupId,
         Guid ruleId,
@@ -62,21 +61,21 @@ public sealed class GroupRulesService(
     {
         if (!await CanManageRulesAsync(actorUserId, groupId, cancellationToken))
         {
-            return ApplicationResult<GroupRuleResponse>.Failure(GroupErrors.Forbidden);
+            throw new BusinessException(ErrorCode.GROUP_FORBIDDEN);
         }
 
-        var rule = await repository.FindRuleAsync(ruleId, groupId, cancellationToken);
+        var rule = await groupsRepository.FindRuleAsync(ruleId, groupId, cancellationToken);
         if (rule is null)
         {
-            return ApplicationResult<GroupRuleResponse>.Failure(GroupErrors.NotFound);
+            throw new BusinessException(ErrorCode.GROUP_NOT_FOUND);
         }
 
         rule.Update(request.Title, request.Description, request.SortOrder);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ApplicationResult<GroupRuleResponse>.Success(GroupsMapper.ToRuleResponse(rule));
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
+        return GroupsMapper.ToRuleResponse(rule);
     }
 
-    public async Task<ApplicationResult> DeleteRuleAsync(
+    public async Task DeleteRuleAsync(
         Guid actorUserId,
         Guid groupId,
         Guid ruleId,
@@ -84,18 +83,17 @@ public sealed class GroupRulesService(
     {
         if (!await CanManageRulesAsync(actorUserId, groupId, cancellationToken))
         {
-            return ApplicationResult.Failure(GroupErrors.Forbidden);
+            throw new BusinessException(ErrorCode.GROUP_FORBIDDEN);
         }
 
-        var rule = await repository.FindRuleAsync(ruleId, groupId, cancellationToken);
+        var rule = await groupsRepository.FindRuleAsync(ruleId, groupId, cancellationToken);
         if (rule is null)
         {
-            return ApplicationResult.Failure(GroupErrors.NotFound);
+            throw new BusinessException(ErrorCode.GROUP_NOT_FOUND);
         }
 
-        repository.RemoveGroupRule(rule);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ApplicationResult.Success();
+        groupsRepository.RemoveGroupRule(rule);
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
     }
 
     private async Task<bool> CanManageRulesAsync(
@@ -103,8 +101,8 @@ public sealed class GroupRulesService(
         Guid groupId,
         CancellationToken cancellationToken)
     {
-        var role = await repository.GetMemberRoleAsync(groupId, actorUserId, cancellationToken);
+        var role = await groupsRepository.GetMemberRoleAsync(groupId, actorUserId, cancellationToken);
         return role is GroupMemberRole.OWNER or GroupMemberRole.ADMIN &&
-            await repository.FindActiveGroupAsync(groupId, cancellationToken) is not null;
+            await groupsRepository.FindActiveGroupAsync(groupId, cancellationToken) is not null;
     }
 }

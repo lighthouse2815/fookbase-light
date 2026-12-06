@@ -19,6 +19,7 @@ interface StoryViewerProps {
   initialStoryIndex: number
   onClose: () => void
   onStoriesChanged: (story: StoryUpdate) => void
+  onStoryDeleted: (storyId: string) => void
 }
 
 interface StoryMediaState {
@@ -54,6 +55,7 @@ export default function StoryViewer({
   initialStoryIndex,
   onClose,
   onStoriesChanged,
+  onStoryDeleted,
 }: StoryViewerProps) {
   const [authorIndex, setAuthorIndex] = useState(initialAuthorIndex)
   const [storyIndex, setStoryIndex] = useState(initialStoryIndex)
@@ -71,6 +73,8 @@ export default function StoryViewer({
   const [isReplyFocused, setIsReplyFocused] = useState(false)
   const replyRequest = useRef<symbol | null>(null)
   const [isSendingReply, setIsSendingReply] = useState(false)
+  const [isDeletingStory, setIsDeletingStory] = useState(false)
+  const [deleteError, setDeleteError] = useState<{ storyId: string; message: string } | null>(null)
   const [replyStatus, setReplyStatus] = useState<string | null>(null)
   const [viewers, setViewers] = useState<StoryViewer[]>([])
   const [viewerCursor, setViewerCursor] = useState<string | null>(null)
@@ -108,7 +112,7 @@ export default function StoryViewer({
   const mediaUrl = currentMedia?.url ?? null
   const mediaReady = currentMedia?.status === 'ready'
   const mediaFailed = currentMedia?.status === 'error' || currentMedia?.status === 'unavailable'
-  const shouldPause = isPaused || isHolding || isReplyFocused || isSendingReply || isViewerListOpen || documentHidden || !windowFocused || !mediaReady
+  const shouldPause = isPaused || isHolding || isReplyFocused || isSendingReply || isDeletingStory || isViewerListOpen || documentHidden || !windowFocused || !mediaReady
   useDialogFocus(Boolean(active), dialogRef, onClose)
 
   useLayoutEffect(() => {
@@ -339,6 +343,21 @@ export default function StoryViewer({
 
   if (!active) return null
 
+  const deleteStory = async () => {
+    if (!active.canManage || isDeletingStory || !window.confirm('Xóa Story này?')) return
+    setIsDeletingStory(true)
+    setDeleteError(null)
+    try {
+      try { await storiesApi.delete(active.id) }
+      catch (error) { if (!(error instanceof ApiError) || error.status !== 404) throw error }
+      onStoryDeleted(active.id)
+    } catch (error) {
+      if (mounted.current) setDeleteError({ storyId: active.id, message: error instanceof ApiError ? error.message : 'Không thể xóa Story.' })
+    } finally {
+      if (mounted.current) setIsDeletingStory(false)
+    }
+  }
+
   const mediaLoaded = () => {
     if (activeMediaKey.current !== mediaKey) return
     setMediaState((current) => current?.key === mediaKey && current.status === 'loading' ? { ...current, status: 'ready' } : current)
@@ -544,11 +563,15 @@ export default function StoryViewer({
           <div className="flex items-center gap-2">
             {!active.canManage && <div className="flex rounded-full bg-white/15 p-1">{reactionChoices.map(([type, icon]) => <button key={type} type="button" onClick={() => void setReaction(type)} className={`grid h-8 w-8 place-items-center rounded-full border-0 text-base ${active.viewerReaction === type ? 'bg-white/30' : 'bg-transparent'}`} aria-label={type} aria-pressed={active.viewerReaction === type}>{icon}</button>)}</div>}
             {active.reactionCount > 0 && <span className="rounded-full bg-white/15 px-3 py-2 text-xs">{active.reactionCount} phản ứng</span>}
-            {active.canManage && <button type="button" onClick={() => void loadViewers()} className="ml-auto rounded-full border-0 bg-white/15 px-3 py-2 text-xs text-white">{viewersTitle}</button>}
+            {active.canManage && <div className="ml-auto flex flex-wrap gap-2">
+              <button type="button" onClick={() => void loadViewers()} className="rounded-full bg-white/15 px-3 py-2 text-xs text-white">{viewersTitle}</button>
+              <button type="button" disabled={isDeletingStory} onClick={() => void deleteStory()} className="rounded-full bg-white/15 px-3 py-2 text-xs text-red-200 disabled:opacity-50">{isDeletingStory ? 'Đang xóa…' : 'Xóa Story'}</button>
+            </div>}
           </div>
           {!active.canManage && <div className="mt-3 flex gap-2 rounded-full bg-white/15 p-1 pl-4"><input key={activeKey} aria-label="Trả lời Story" value={reply} onFocus={() => setIsReplyFocused(true)} onBlur={() => setIsReplyFocused(false)} maxLength={5000} onChange={(event) => setReply(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void sendReply() }} placeholder="Trả lời qua Zola Light…" className="min-w-0 flex-1 border-0 bg-transparent text-sm text-white outline-none placeholder:text-white/65 focus-visible:outline-2 focus-visible:outline-white" /><button type="button" disabled={!reply.trim() || isSendingReply} onClick={() => void sendReply()} className="rounded-full border-0 bg-primary px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">Gửi</button></div>}
           {replyStatus && <p className="mt-2 text-xs text-white/80">{replyStatus}</p>}
           {reactionError?.storyId === activeKey && <p role="status" className="mt-2 text-xs text-white/80">{reactionError.message}</p>}
+          {deleteError?.storyId === activeKey && <p role="alert" className="mt-2 text-xs text-red-200">{deleteError.message}</p>}
         </div>
       </div>
 

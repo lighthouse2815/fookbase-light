@@ -42,14 +42,14 @@ public sealed class AccountSecurityService(
     {
         var user = await authenticationService.GetActiveUserAsync(userId);
         if (user.TwoFactorEnabled)
-            throw Failure(ErrorCode.TWO_FACTOR_ALREADY_ENABLED, ApplicationErrorType.CONFLICT);
+            throw new BusinessException(ErrorCode.TWO_FACTOR_ALREADY_ENABLED);
         var reset = await userManager.ResetAuthenticatorKeyAsync(user);
         if (!reset.Succeeded)
-            throw Failure(ErrorCode.TWO_FACTOR_SETUP_FAILED, ApplicationErrorType.VALIDATION);
+            throw new BusinessException(ErrorCode.TWO_FACTOR_SETUP_FAILED);
 
         var key = await userManager.GetAuthenticatorKeyAsync(user);
         if (string.IsNullOrWhiteSpace(key))
-            throw Failure(ErrorCode.TWO_FACTOR_SETUP_FAILED, ApplicationErrorType.VALIDATION);
+            throw new BusinessException(ErrorCode.TWO_FACTOR_SETUP_FAILED);
         var issuer = Uri.EscapeDataString("Fookbase");
         var label = Uri.EscapeDataString($"Fookbase:{user.Email}");
         return new TwoFactorSetupResponse(key,
@@ -61,17 +61,17 @@ public sealed class AccountSecurityService(
     {
         var user = await authenticationService.GetActiveUserAsync(userId);
         if (user.TwoFactorEnabled)
-            throw Failure(ErrorCode.TWO_FACTOR_ALREADY_ENABLED, ApplicationErrorType.CONFLICT);
+            throw new BusinessException(ErrorCode.TWO_FACTOR_ALREADY_ENABLED);
         if (!await authenticationService.VerifyAuthenticatorCodeAsync(user, code))
-            throw Failure(ErrorCode.INVALID_TWO_FACTOR_CODE, ApplicationErrorType.VALIDATION);
+            throw new BusinessException(ErrorCode.INVALID_TWO_FACTOR_CODE with { Type = ApplicationErrorType.VALIDATION });
 
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         var enable = await userManager.SetTwoFactorEnabledAsync(user, true);
         if (!enable.Succeeded)
-            throw Failure(ErrorCode.TWO_FACTOR_ENABLE_FAILED, ApplicationErrorType.VALIDATION);
+            throw new BusinessException(ErrorCode.TWO_FACTOR_ENABLE_FAILED);
         var codes = (await userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, 10))?.ToArray();
         if (codes is not { Length: > 0 })
-            throw Failure(ErrorCode.TWO_FACTOR_ENABLE_FAILED, ApplicationErrorType.VALIDATION);
+            throw new BusinessException(ErrorCode.TWO_FACTOR_ENABLE_FAILED);
         await transaction.CommitAsync(cancellationToken);
         return new TwoFactorRecoveryCodesResponse(codes);
     }
@@ -81,7 +81,7 @@ public sealed class AccountSecurityService(
     {
         var user = await userManager.FindByIdAsync(userId.ToString());
         if (user is null || !user.IsActive || !user.TwoFactorEnabled)
-            throw Failure(ErrorCode.TWO_FACTOR_NOT_ENABLED, ApplicationErrorType.VALIDATION);
+            throw new BusinessException(ErrorCode.TWO_FACTOR_NOT_ENABLED);
         var codes = await userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, 10);
         return new TwoFactorRecoveryCodesResponse(codes?.ToArray() ?? []);
     }
@@ -91,12 +91,12 @@ public sealed class AccountSecurityService(
     {
         var user = await authenticationService.GetActiveUserAsync(userId);
         if (string.IsNullOrWhiteSpace(currentPassword) || !await userManager.CheckPasswordAsync(user, currentPassword))
-            throw Failure(ErrorCode.INVALID_CREDENTIALS, ApplicationErrorType.VALIDATION);
+            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS with { Type = ApplicationErrorType.VALIDATION });
 
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         var disable = await userManager.SetTwoFactorEnabledAsync(user, false);
         if (!disable.Succeeded || !(await userManager.ResetAuthenticatorKeyAsync(user)).Succeeded)
-            throw Failure(ErrorCode.TWO_FACTOR_DISABLE_FAILED, ApplicationErrorType.VALIDATION);
+            throw new BusinessException(ErrorCode.TWO_FACTOR_DISABLE_FAILED);
         await authenticationService.RevokeOtherSessionsAsync(userId, null, timeProvider.GetUtcNow(), cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
@@ -114,7 +114,7 @@ public sealed class AccountSecurityService(
 
         if (!emailSender.IsEnabled)
         {
-            throw Failure(ErrorCode.EMAIL_UNAVAILABLE, ApplicationErrorType.CONFLICT);
+            throw new BusinessException(ErrorCode.EMAIL_UNAVAILABLE);
         }
 
         try
@@ -130,7 +130,7 @@ public sealed class AccountSecurityService(
         catch (Exception exception) when (exception is not BusinessException and not OperationCanceledException)
         {
             logger.LogWarning(exception, "Unable to resend email verification for user {UserId}.", user.Id);
-            throw Failure(ErrorCode.EMAIL_UNAVAILABLE, ApplicationErrorType.CONFLICT);
+            throw new BusinessException(ErrorCode.EMAIL_UNAVAILABLE);
         }
     }
 
@@ -140,18 +140,18 @@ public sealed class AccountSecurityService(
     {
         if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Token))
         {
-            throw Failure(ErrorCode.INVALID_VERIFICATION_LINK, ApplicationErrorType.VALIDATION);
+            throw new BusinessException(ErrorCode.INVALID_VERIFICATION_LINK);
         }
 
         var user = await userManager.FindByEmailAsync(request.Email.Trim());
         if (user is null || !user.IsActive)
         {
-            throw Failure(ErrorCode.INVALID_VERIFICATION_LINK, ApplicationErrorType.VALIDATION);
+            throw new BusinessException(ErrorCode.INVALID_VERIFICATION_LINK);
         }
 
         var result = await userManager.ConfirmEmailAsync(user, request.Token);
         if (!result.Succeeded)
-            throw Failure(ErrorCode.INVALID_VERIFICATION_LINK, ApplicationErrorType.VALIDATION);
+            throw new BusinessException(ErrorCode.INVALID_VERIFICATION_LINK);
     }
 
     public async Task RequestPasswordResetAsync(
@@ -172,7 +172,7 @@ public sealed class AccountSecurityService(
 
         if (!emailSender.IsEnabled)
         {
-            throw Failure(ErrorCode.EMAIL_UNAVAILABLE, ApplicationErrorType.CONFLICT);
+            throw new BusinessException(ErrorCode.EMAIL_UNAVAILABLE);
         }
 
         var user = await authenticationService.FindByIdentifierAsync(contact, cancellationToken);
@@ -194,7 +194,7 @@ public sealed class AccountSecurityService(
         catch (Exception exception) when (exception is not BusinessException and not OperationCanceledException)
         {
             logger.LogWarning(exception, "Unable to send password reset email for user {UserId}.", user.Id);
-            throw Failure(ErrorCode.EMAIL_UNAVAILABLE, ApplicationErrorType.CONFLICT);
+            throw new BusinessException(ErrorCode.EMAIL_UNAVAILABLE);
         }
     }
 
@@ -214,13 +214,13 @@ public sealed class AccountSecurityService(
         if (string.IsNullOrWhiteSpace(request.Identifier) || string.IsNullOrWhiteSpace(request.Token) ||
             string.IsNullOrWhiteSpace(request.Password) || request.Password != request.ConfirmPassword)
         {
-            throw Failure(ErrorCode.INVALID_PASSWORD_RESET, ApplicationErrorType.VALIDATION);
+            throw new BusinessException(ErrorCode.INVALID_PASSWORD_RESET);
         }
 
         var user = await authenticationService.FindByIdentifierAsync(contact, cancellationToken);
         if (user is null || !user.IsActive)
         {
-            throw Failure(ErrorCode.INVALID_PASSWORD_RESET, ApplicationErrorType.VALIDATION);
+            throw new BusinessException(ErrorCode.INVALID_PASSWORD_RESET);
         }
 
         var now = timeProvider.GetUtcNow();
@@ -232,7 +232,7 @@ public sealed class AccountSecurityService(
         var result = await userManager.ResetPasswordAsync(user, request.Token, request.Password);
         if (!result.Succeeded)
         {
-            throw Failure(ErrorCode.VALIDATION_FAILED, ApplicationErrorType.VALIDATION, ToErrors(result));
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, ToErrors(result));
         }
 
         if (sessionPreserved)
@@ -256,13 +256,13 @@ public sealed class AccountSecurityService(
         if (!OtpService.IsValidCode(request.Code) ||
             string.IsNullOrWhiteSpace(request.Password) || request.Password != request.ConfirmPassword)
         {
-            throw Failure(ErrorCode.INVALID_PASSWORD_RESET, ApplicationErrorType.VALIDATION);
+            throw new BusinessException(ErrorCode.INVALID_PASSWORD_RESET);
         }
 
         var user = await authenticationService.FindByIdentifierAsync(contact, cancellationToken);
         if (user is null || !user.IsActive)
         {
-            throw Failure(ErrorCode.INVALID_PASSWORD_RESET, ApplicationErrorType.VALIDATION);
+            throw new BusinessException(ErrorCode.INVALID_PASSWORD_RESET);
         }
 
         var (challenge, now) = await otpService.VerifyPasswordResetAsync(user.Id, contact.Value, request.Code, cancellationToken);
@@ -274,7 +274,7 @@ public sealed class AccountSecurityService(
         if (!reset.Succeeded)
         {
             await transaction.RollbackAsync(cancellationToken);
-            throw Failure(ErrorCode.VALIDATION_FAILED, ApplicationErrorType.VALIDATION, ToErrors(reset));
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, ToErrors(reset));
         }
 
         await RevokeAllRefreshTokensAsync(user.Id, now, cancellationToken);
@@ -290,10 +290,10 @@ public sealed class AccountSecurityService(
         if (string.IsNullOrWhiteSpace(request.CurrentPassword) || string.IsNullOrWhiteSpace(request.NewPassword) ||
             request.NewPassword != request.ConfirmPassword)
         {
-            throw Failure(ErrorCode.VALIDATION_FAILED, ApplicationErrorType.VALIDATION,
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED,
                 new Dictionary<string, string[]>
                 {
-                    ["password"] = ["Current password, matching new password, and confirmation are required."]
+                    ["password"] = ["Hãy nhập mật khẩu hiện tại. Mật khẩu mới và xác nhận mật khẩu phải khớp nhau."]
                 });
         }
 
@@ -303,7 +303,7 @@ public sealed class AccountSecurityService(
         var result = await userManager.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword);
         if (!result.Succeeded)
         {
-            throw Failure(ErrorCode.VALIDATION_FAILED, ApplicationErrorType.VALIDATION, ToErrors(result));
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, ToErrors(result));
         }
 
         var now = timeProvider.GetUtcNow();
@@ -322,11 +322,6 @@ public sealed class AccountSecurityService(
     private string BuildFrontendUrl(string mode, string email, string token) =>
         $"{emailOptions.FrontendBaseUrl.TrimEnd('/')}/login?mode={mode}&email={WebUtility.UrlEncode(email)}&token={WebUtility.UrlEncode(token)}";
 
-    private static BusinessException Failure(
-        ErrorCode errorCode,
-        ApplicationErrorType type = ApplicationErrorType.UNAUTHORIZED,
-        IReadOnlyDictionary<string, string[]>? details = null) =>
-        new(new ApplicationError(errorCode.Code, errorCode.Message, type, details));
 
     private static IReadOnlyDictionary<string, string[]> ToErrors(IdentityResult result) =>
         result.Errors

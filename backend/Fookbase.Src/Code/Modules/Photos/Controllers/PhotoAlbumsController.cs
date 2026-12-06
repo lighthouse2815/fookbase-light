@@ -1,8 +1,6 @@
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
+using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Photos.DTOs.Requests;
 using Fookbase.Api.Modules.Photos.Services;
-using Fookbase.Api.Shared.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -10,144 +8,124 @@ namespace Fookbase.Api.Modules.Photos.Controllers;
 
 [ApiController]
 [Route("api/albums")]
-public sealed class PhotoAlbumsController(PhotosService service) : ControllerBase
+public sealed class PhotoAlbumsController(PhotoAlbumService photoAlbumService, AlbumMediaService albumMediaService) : ControllerBase
 {
     [HttpPost]
     [Authorize]
-    public async Task<IActionResult> CreateAsync(
+    public async Task<IResult> CreateAsync(
         CreatePhotoAlbumRequest request,
         CancellationToken cancellationToken)
     {
-        var actorId = GetActorUserId();
-        if (actorId is null) return Unauthorized();
-        var result = await service.CreateAsync(actorId.Value, request, cancellationToken);
-        return result.Succeeded
-            ? Created($"/api/albums/{result.Value!.Id}", result.Value)
-            : Failure(result.Error!);
+        var photoAlbum = await photoAlbumService.CreateAsync(User.GetUserId(), request, cancellationToken);
+        return Results.Created($"/api/albums/{photoAlbum.Id}", photoAlbum);
     }
 
     [HttpGet("{albumId:guid}")]
     [AllowAnonymous]
-    public async Task<IActionResult> GetAsync(Guid albumId, CancellationToken cancellationToken)
+    public async Task<IResult> GetAsync(Guid albumId, CancellationToken cancellationToken)
     {
-        var result = await service.GetAsync(albumId, GetActorUserId(), cancellationToken);
-        return result.Succeeded ? Ok(result.Value) : Failure(result.Error!);
+        var photoAlbum = await photoAlbumService.GetAsync(albumId, User.GetUserIdOrNull(), cancellationToken);
+        return Results.Ok(photoAlbum);
     }
 
     [HttpPatch("{albumId:guid}")]
     [Authorize]
-    public async Task<IActionResult> UpdateAsync(
+    public async Task<IResult> UpdateAsync(
         Guid albumId,
         UpdatePhotoAlbumRequest request,
         CancellationToken cancellationToken)
     {
-        var actorId = GetActorUserId();
-        if (actorId is null) return Unauthorized();
-        var result = await service.UpdateAsync(actorId.Value, albumId, request, cancellationToken);
-        return result.Succeeded ? Ok(result.Value) : Failure(result.Error!);
+        var photoAlbum = await photoAlbumService.UpdateAsync(User.GetUserId(), albumId, request, cancellationToken);
+        return Results.Ok(photoAlbum);
     }
 
     [HttpDelete("{albumId:guid}")]
     [Authorize]
-    public async Task<IActionResult> DeleteAsync(Guid albumId, CancellationToken cancellationToken)
+    public async Task<IResult> DeleteAsync(Guid albumId, CancellationToken cancellationToken)
     {
-        var actorId = GetActorUserId();
-        if (actorId is null) return Unauthorized();
-        var result = await service.DeleteAsync(actorId.Value, albumId, cancellationToken);
-        return result.Succeeded ? NoContent() : Failure(result.Error!);
+        await photoAlbumService.DeleteAsync(User.GetUserId(), albumId, cancellationToken);
+        return Results.NoContent();
     }
 
     [HttpPost("{albumId:guid}/media")]
     [Authorize]
-    public async Task<IActionResult> AddMediaAsync(
+    public async Task<IResult> AddMediaAsync(
         Guid albumId,
         AddAlbumMediaRequest request,
         CancellationToken cancellationToken)
     {
-        var actorId = GetActorUserId();
-        if (actorId is null) return Unauthorized();
-        var result = await service.AddMediaAsync(actorId.Value, albumId, request.MediaId, cancellationToken);
-        return result.Succeeded
-            ? Created($"/api/albums/{albumId}/media/{request.MediaId}", result.Value)
-            : Failure(result.Error!);
+        var albumMedia = await albumMediaService.AddMediaAsync(User.GetUserId(), albumId, request.MediaId, cancellationToken);
+        return Results.Created($"/api/albums/{albumId}/media/{request.MediaId}", albumMedia);
     }
 
     [HttpGet("{albumId:guid}/media")]
     [AllowAnonymous]
-    public async Task<IActionResult> GetMediaAsync(
+    public async Task<IResult> GetMediaAsync(
         Guid albumId,
         CancellationToken cancellationToken,
         string? cursor = null,
-        int limit = PhotosService.DefaultPageSize)
+        int limit = 20)
     {
-        var result = await service.GetMediaAsync(albumId, GetActorUserId(), cursor, limit, cancellationToken);
-        return result.Succeeded ? Ok(result.Value) : Failure(result.Error!);
+        var albumMediaPage = await albumMediaService.GetMediaAsync(albumId, User.GetUserIdOrNull(), cursor, limit, cancellationToken);
+        return Results.Ok(albumMediaPage);
     }
 
     [HttpGet("{albumId:guid}/media/{mediaId:guid}")]
     [AllowAnonymous]
-    public async Task<IActionResult> GetPhotoAsync(
+    public async Task<IResult> GetPhotoAsync(
         Guid albumId,
         Guid mediaId,
         CancellationToken cancellationToken)
     {
-        var result = await service.GetPhotoAsync(albumId, mediaId, GetActorUserId(), cancellationToken);
-        return result.Succeeded ? Ok(result.Value) : Failure(result.Error!);
+        var photoDetail = await albumMediaService.GetPhotoAsync(albumId, mediaId, User.GetUserIdOrNull(), cancellationToken);
+        return Results.Ok(photoDetail);
     }
 
     [HttpGet("{albumId:guid}/media/{mediaId:guid}/access")]
     [AllowAnonymous]
-    public async Task<IActionResult> GetPhotoAccessAsync(
+    public async Task<IResult> GetPhotoAccessAsync(
         Guid albumId,
         Guid mediaId,
         CancellationToken cancellationToken)
     {
-        var result = await service.GetPhotoAsync(albumId, mediaId, GetActorUserId(), cancellationToken);
-        return result.Succeeded ? Redirect(result.Value!.Url) : Failure(result.Error!);
+        var photoDetail = await albumMediaService.GetPhotoAsync(albumId, mediaId, User.GetUserIdOrNull(), cancellationToken);
+        return Results.Redirect(photoDetail.Url);
     }
 
     [HttpPatch("{albumId:guid}/media/{mediaId:guid}")]
     [Authorize]
-    public async Task<IActionResult> UpdateCaptionAsync(
+    public async Task<IResult> UpdateCaptionAsync(
         Guid albumId,
         Guid mediaId,
         UpdateAlbumMediaRequest request,
         CancellationToken cancellationToken)
     {
-        var actorId = GetActorUserId();
-        if (actorId is null) return Unauthorized();
-        var result = await service.UpdateCaptionAsync(actorId.Value, albumId, mediaId, request, cancellationToken);
-        return result.Succeeded ? Ok(result.Value) : Failure(result.Error!);
+        var albumMedia = await albumMediaService.UpdateCaptionAsync(
+            User.GetUserId(), albumId, mediaId, request, cancellationToken);
+        return Results.Ok(albumMedia);
     }
 
     [HttpDelete("{albumId:guid}/media/{mediaId:guid}")]
     [Authorize]
-    public async Task<IActionResult> RemoveMediaAsync(
+    public async Task<IResult> RemoveMediaAsync(
         Guid albumId,
         Guid mediaId,
         CancellationToken cancellationToken)
     {
-        var actorId = GetActorUserId();
-        if (actorId is null) return Unauthorized();
-        var result = await service.RemoveMediaAsync(actorId.Value, albumId, mediaId, cancellationToken);
-        return result.Succeeded ? NoContent() : Failure(result.Error!);
+        await albumMediaService.RemoveMediaAsync(User.GetUserId(), albumId, mediaId, cancellationToken);
+        return Results.NoContent();
     }
 
     [HttpGet("/api/users/{userId:guid}/albums")]
     [AllowAnonymous]
-    public async Task<IActionResult> GetUserAlbumsAsync(
+    public async Task<IResult> GetUserAlbumsAsync(
         Guid userId,
         CancellationToken cancellationToken,
         string? cursor = null,
-        int limit = PhotosService.DefaultPageSize)
+        int limit = 20)
     {
-        var result = await service.GetUserAlbumsAsync(userId, GetActorUserId(), cursor, limit, cancellationToken);
-        return result.Succeeded ? Ok(result.Value) : Failure(result.Error!);
+        var photoAlbumsPage = await photoAlbumService.GetUserAlbumsAsync(
+            userId, User.GetUserIdOrNull(), cursor, limit, cancellationToken);
+        return Results.Ok(photoAlbumsPage);
     }
-
-    private static ObjectResult Failure(ApplicationError error) =>
-        new(error.ToProblemDetails()) { StatusCode = error.ToStatusCode() };
-
-    private Guid? GetActorUserId() =>
-        Guid.TryParse(User.FindFirstValue(JwtRegisteredClaimNames.Sub), out var userId) ? userId : null;
 }

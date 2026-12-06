@@ -5,13 +5,10 @@ import CatClawTransition from '../shared/components/CatClawTransition'
 import TopNavbar from './TopNavbar'
 import Sidebar from './Sidebar'
 
-const sidebarPaths = new Set(['/feed', '/saved', '/memories'])
-
 export default function MainLayout() {
   const location = useLocation()
   const { session } = useAuth()
-  const shouldShowSidebar = sidebarPaths.has(location.pathname)
-  const isCenteredFeed = location.pathname === '/feed'
+  const isFeed = location.pathname === '/feed'
 
   if (!session) {
     const returnTo = matchPath(adProposalsPath, location.pathname) ? adProposalsPath : undefined
@@ -26,12 +23,12 @@ export default function MainLayout() {
 
       {/* Body: Sidebar + Main Content */}
       <div className="flex mt-[var(--app-header-height)] min-h-[calc(100dvh-var(--app-header-height))]">
-        {shouldShowSidebar && <Sidebar alignWithCenteredFeed={isCenteredFeed} />}
+        {isFeed && <Sidebar alignWithCenteredFeed />}
 
         {/* Main content */}
         <main
           key={location.pathname}
-          className={shouldShowSidebar && !isCenteredFeed ? 'ml-[360px] min-h-full min-w-0 flex-1 max-xl:ml-0' : 'min-h-full min-w-0 flex-1'}
+          className="min-h-full min-w-0 flex-1"
           style={{ animation: 'fade-in 0.25s ease' }}
         >
           <Outlet />

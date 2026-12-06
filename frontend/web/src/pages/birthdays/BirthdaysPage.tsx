@@ -1,46 +1,54 @@
-import { useQuery } from '@tanstack/react-query'
-import { Mascot } from 'page-mascot'
+import { useInfiniteQuery } from '@tanstack/react-query'
+import { useDeferredValue, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { birthdaysApi, resolveProfileImageUrl, type BirthdayFriend } from '../../api/users'
+import { useAuth } from '../../auth/useAuth'
+import PaginationControls from '../../shared/components/PaginationControls'
+import EventIcon from '../events/EventIcon'
+import '../events/events.css'
 
 const upcomingDays = 7
+const pageSize = 20
 
 const birthdayViews = [
   {
     id: 'today',
     label: 'Sinh nhật hôm nay',
+    navLabel: 'Hôm nay',
+    icon: 'star',
     emptyMessage: 'Hôm nay không có bạn bè nào có sinh nhật.',
-    load: (signal: AbortSignal) => birthdaysApi.getToday({ signal }),
   },
   {
     id: 'upcoming',
     label: 'Sinh nhật sắp đến',
+    navLabel: 'Sắp đến',
+    icon: 'calendar',
     emptyMessage: 'Không có sinh nhật nào trong khoảng này.',
-    load: (signal: AbortSignal) => birthdaysApi.getUpcoming(upcomingDays, { signal }),
   },
   {
     id: 'friends',
     label: 'Sinh nhật bạn bè',
+    navLabel: 'Bạn bè',
+    icon: 'group',
     emptyMessage: 'Chưa có sinh nhật bạn bè để hiển thị.',
-    load: (signal: AbortSignal) => birthdaysApi.getAll({ signal }),
   },
 ] as const
 
 function BirthdayList({ items }: { items: BirthdayFriend[] }) {
   return (
-    <ul className="divide-y divide-border border-t border-border">
+    <ul className="flex flex-col gap-2.5">
       {items.map((item) => (
-        <li key={item.userId}>
+        <li key={item.userId} className="event-card">
           <Link
             to={`/profile/${item.userId}`}
-            className="flex items-center gap-3 px-4 py-3 text-text no-underline hover:bg-surface-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:px-6"
+            className="flex h-full items-center gap-3 rounded-xl px-3 py-4 text-text no-underline hover:bg-surface-2"
           >
             <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-surface-2 text-sm font-semibold text-text-muted" aria-hidden="true">
               {item.avatarUrl ? (
                 <img src={resolveProfileImageUrl(item.avatarUrl)} alt="" loading="lazy" className="size-full object-cover" />
               ) : item.displayName.slice(0, 2).toLocaleUpperCase('vi-VN')}
             </span>
-            <span className="min-w-0 flex-1 truncate font-medium">{item.displayName}</span>
+            <span className="min-w-0 flex-1 truncate font-medium" title={item.displayName}>{item.displayName}</span>
             <span className="shrink-0 rounded-full bg-surface-2 px-3 py-1 text-sm text-text-muted tabular-nums">
               {item.birthday.day}/{item.birthday.month}
             </span>
@@ -53,63 +61,81 @@ function BirthdayList({ items }: { items: BirthdayFriend[] }) {
 
 export default function BirthdaysPage() {
   const [params] = useSearchParams()
+  const [query, setQuery] = useState('')
   const activeView = birthdayViews.find((view) => view.id === params.get('view')) ?? birthdayViews[0]
-  const birthdays = useQuery({
-    queryKey: ['birthdays', activeView.id],
-    queryFn: ({ signal }) => activeView.load(signal),
+  const { session } = useAuth()
+  const search = useDeferredValue(query.trim())
+  const birthdays = useInfiniteQuery({
+    queryKey: ['birthdays', session?.user.id, activeView.id, search],
+    initialPageParam: 0,
+    queryFn: ({ signal, pageParam }) => birthdaysApi.getPage(activeView.id, pageParam, pageSize, search, upcomingDays, { signal }),
+    getNextPageParam: (page) => {
+      const nextOffset = page.offset + page.items.length
+      return page.items.length > 0 && nextOffset < page.total ? nextOffset : undefined
+    },
   })
+  const items = [...new Map(birthdays.data?.pages.flatMap((page) =>
+    page.items.map((item) => [item.userId, item] as const))).values()]
+  const total = birthdays.data?.pages.at(-1)?.total ?? 0
 
   return (
-    <div className="mx-auto grid w-full max-w-5xl items-start gap-4 p-4 sm:p-6 md:grid-cols-[16rem_minmax(0,1fr)] md:gap-6">
-      <aside className="rounded-xl border border-border bg-surface p-3 md:sticky md:top-[calc(var(--app-header-height)+1.5rem)]">
-        <div className="flex items-center gap-3 px-2 pb-3">
-          <Mascot
-            directions="/mascots/bunny-directions.webp"
-            reactions="/mascots/bunny-reactions.webp"
-            size={48}
-            label="Thỏ sinh nhật"
-          />
-          <h1 className="font-heading text-2xl font-bold text-text">Sinh nhật</h1>
-        </div>
-        <nav aria-label="Danh mục sinh nhật" className="flex flex-wrap gap-2 md:grid md:gap-1">
+    <div className="events-page">
+      <aside className="events-sidebar">
+        <h1>Sinh nhật</h1>
+        <label className="events-search">
+          <EventIcon name="search" />
+          <span className="sr-only">Tìm tên bạn bè</span>
+          <input type="search" placeholder="Tìm tên bạn bè" value={query} maxLength={100} onChange={(change) => setQuery(change.target.value)} />
+        </label>
+        <nav aria-label="Sinh nhật">
           {birthdayViews.map((view) => (
             <Link
               key={view.id}
               to={{ search: view.id === 'today' ? '' : `?view=${view.id}` }}
+              className={`events-nav-item ${view.id === activeView.id ? 'is-active' : ''}`}
               aria-current={view.id === activeView.id ? 'page' : undefined}
-              className={`flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold no-underline focus-visible:outline-2 focus-visible:outline-primary ${view.id === activeView.id ? 'bg-primary/15 text-text' : 'text-text-muted hover:bg-surface-2 hover:text-text'}`}
             >
-              {view.label}
+              <span className="events-nav-icon"><EventIcon name={view.icon} /></span>
+              <span>{view.navLabel}</span>
             </Link>
           ))}
         </nav>
       </aside>
 
-      <section aria-labelledby="birthdays-heading" className="min-w-0 overflow-hidden rounded-xl border border-border bg-surface">
-        <header className="px-4 py-4 sm:px-6">
-          <h2 id="birthdays-heading" className="font-heading text-xl font-semibold text-text">{activeView.label}</h2>
+      <section className="events-content" aria-labelledby="birthdays-heading">
+        <div className="events-panel">
+          <header className="events-heading">
+            <h2 id="birthdays-heading">{activeView.label}</h2>
+            {birthdays.data && <span>{total} {search ? 'kết quả' : 'sinh nhật'}</span>}
+          </header>
           {activeView.id === 'upcoming' && <p className="mt-1 text-sm text-text-muted">Trong {upcomingDays} ngày tới</p>}
-        </header>
 
-        {birthdays.isPending ? (
-          <p role="status" className="border-t border-border px-4 py-6 text-sm text-text-muted sm:px-6">Đang tải sinh nhật…</p>
-        ) : birthdays.isError && !birthdays.data ? (
-          <div className="border-t border-border px-4 py-6 sm:px-6">
-            <p role="alert" className="text-sm text-text">Không thể tải danh sách sinh nhật.</p>
-            <button
-              type="button"
-              disabled={birthdays.isFetching}
-              onClick={() => void birthdays.refetch()}
-              className="mt-3 min-h-11 rounded-lg bg-surface-2 px-4 text-sm font-semibold text-text hover:bg-surface-3 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-60"
-            >
-              {birthdays.isFetching ? 'Đang tải…' : 'Thử lại'}
-            </button>
+          <div className="mt-5" aria-live="polite" aria-busy={birthdays.isFetching}>
+            {birthdays.isPending ? (
+              <div className="events-empty" role="status"><p>Đang tải sinh nhật…</p></div>
+            ) : birthdays.isError && !birthdays.data ? (
+              <div className="events-empty" role="alert">
+                <p>Không thể tải danh sách sinh nhật.</p>
+                <button type="button" className="event-button" disabled={birthdays.isFetching} onClick={() => void birthdays.refetch()}>Thử lại</button>
+              </div>
+            ) : items.length > 0 ? (
+              <>
+                <BirthdayList items={items} />
+                <div className="mt-4">
+                  <PaginationControls hasMore={birthdays.hasNextPage} isLoading={birthdays.isFetching}
+                    error={birthdays.isFetchNextPageError ? 'Không thể tải thêm sinh nhật.' : null}
+                    label="Xem thêm sinh nhật" onLoadMore={() => void birthdays.fetchNextPage()} />
+                </div>
+              </>
+            ) : (
+              <div className="events-empty">
+                <span className="events-empty-icon"><EventIcon name={search ? 'search' : activeView.icon} /></span>
+                <p>{search ? 'Không tìm thấy bạn bè khớp với tên đã nhập.' : activeView.emptyMessage}</p>
+                {search && <button type="button" className="event-button" onClick={() => setQuery('')}>Xóa tìm kiếm</button>}
+              </div>
+            )}
           </div>
-        ) : birthdays.data?.length ? (
-          <BirthdayList items={birthdays.data} />
-        ) : (
-          <p className="border-t border-border px-4 py-6 text-sm text-text-muted sm:px-6">{activeView.emptyMessage}</p>
-        )}
+        </div>
       </section>
     </div>
   )

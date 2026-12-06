@@ -53,16 +53,8 @@
 }
 
 .login-brand__mark {
-  display: grid;
-  width: clamp(2rem, 3.6vw, 2.65rem);
+  width: clamp(3rem, 5vw, 3.5rem);
   aspect-ratio: 1;
-  place-items: center;
-  border: 2px solid var(--login-ink);
-  border-radius: 0.2rem;
-  background: var(--login-lime);
-  font-size: 1.65rem;
-  rotate: -6deg;
-  text-transform: none;
 }
 
 .login-toolbar__preferences :is(select, button) {

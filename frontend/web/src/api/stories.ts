@@ -65,6 +65,7 @@ export interface StoryArchivePage {
 export const storiesApi = {
   tray: () => apiRequest<{ items: StoryTrayAuthor[] }>('/api/stories'),
   get: (storyId: string) => apiRequest<Story>(`/api/stories/${storyId}`),
+  delete: (storyId: string) => apiRequest<void>(`/api/stories/${storyId}`, { method: 'DELETE' }),
   create: (mediaId: string, caption: string, privacy: StoryPrivacy) =>
     apiRequest<Story>('/api/stories', {
       method: 'POST',

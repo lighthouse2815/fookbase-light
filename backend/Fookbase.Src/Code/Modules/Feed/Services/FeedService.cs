@@ -107,7 +107,8 @@ public sealed class FeedService(
             .ThenByDescending(item => item.CreatedAtUtc).ThenByDescending(item => item.SortId).ToList();
 
         var suggestions = new List<FeedCandidate>();
-        if (!following && (organic.Count > 0 || session.OrganicSinceSuggestion >= options.OrganicItemsPerSuggestion))
+        var shuffleSuggestions = session.ShuffleSuggestions || session.Suggestion is null && organic.Count < limit;
+        if (!following)
         {
             var oldest = session.AsOfUtc.AddDays(-options.SuggestedReelMaxAgeDays);
             var discoverable = reelsRepository.ApplyReadyMedia(visibleProfilePosts)
@@ -122,9 +123,15 @@ public sealed class FeedService(
                     !relationships.FollowedUserIds.Contains(post.AuthorUserId));
             suggestions.AddRange(await LoadWindowAsync(suggestedPosts, options.SuggestedReelAffinity,
                 null, session.AsOfUtc, true, cancellationToken));
-            suggestions = (await ranking.RankCandidatesAsync(suggestions, viewerUserId, session.AsOfUtc, cancellationToken))
+            var orderedSuggestions = shuffleSuggestions
+                ? suggestions.Select(candidate => candidate with
+                {
+                    Score = BitConverter.ToUInt32(SHA256.HashData(Encoding.UTF8.GetBytes(
+                        $"{viewerUserId:N}:{session.AsOfUtc.Ticks}:{candidate.SortId:N}")))
+                })
+                : await ranking.RankCandidatesAsync(suggestions, viewerUserId, session.AsOfUtc, cancellationToken);
+            suggestions = orderedSuggestions
                 .Where(candidate => session.Suggestion is null || IsAfterPosition(candidate, session.Suggestion))
-                .Where(candidate => candidate.Post.AuthorUserId != session.LastSuggestedCreatorId)
                 .OrderByDescending(candidate => candidate.Score).ThenByDescending(candidate => candidate.CreatedAtUtc)
                 .ThenByDescending(candidate => candidate.SortId).ToList();
         }
@@ -134,14 +141,15 @@ public sealed class FeedService(
         var selection = new List<(FeedCandidate Item, FeedCursor Cursor)>();
         var organicIndex = 0;
         var suggestionIndex = 0;
-        var state = session;
+        var state = session with { ShuffleSuggestions = !following && shuffleSuggestions };
         while (selection.Count <= limit)
         {
             FeedCandidate candidate;
-            if (!following && state.OrganicSinceSuggestion >= options.OrganicItemsPerSuggestion &&
+            if (!following && (organicIndex >= organic.Count ||
+                    state.OrganicSinceSuggestion >= options.OrganicItemsPerSuggestion) &&
                 suggestionIndex < suggestions.Count)
             {
-                while (suggestionIndex < suggestions.Count &&
+                while (organicIndex < organic.Count && suggestionIndex < suggestions.Count &&
                        suggestions[suggestionIndex].Post.AuthorUserId == state.LastSuggestedCreatorId)
                 {
                     suggestionIndex++;
@@ -334,7 +342,8 @@ public sealed class FeedService(
             if (cursor is null || cursor.Version != CursorVersion || cursor.AsOfUtc.Offset != TimeSpan.Zero ||
                 cursor.AsOfUtc > now || cursor.AsOfUtc < DateTimeOffset.UnixEpoch ||
                 cursor.OrganicSinceSuggestion < 0 || cursor.OrganicSinceSuggestion > options.OrganicItemsPerSuggestion ||
-                cursor.Organic is null || !ValidPosition(cursor.Organic, cursor.AsOfUtc) ||
+                (cursor.Organic is null && cursor.Suggestion is null) ||
+                cursor.Organic is not null && !ValidPosition(cursor.Organic, cursor.AsOfUtc) ||
                 cursor.Suggestion is not null && !ValidPosition(cursor.Suggestion, cursor.AsOfUtc))
             {
                 throw new FormatException("The feed cursor is invalid.");
@@ -545,5 +554,6 @@ public sealed class FeedService(
     private sealed record PageDestinationIdentity(Guid Id, string Username, string Name, Guid? AvatarMediaId);
     private sealed record FeedPosition(long Score, DateTimeOffset CreatedAtUtc, Guid Id);
     private sealed record FeedCursor(int Version, DateTimeOffset AsOfUtc, FeedPosition? Organic,
-        FeedPosition? Suggestion, int OrganicSinceSuggestion, Guid? LastSuggestedCreatorId);
+        FeedPosition? Suggestion, int OrganicSinceSuggestion, Guid? LastSuggestedCreatorId,
+        bool ShuffleSuggestions = false);
 }

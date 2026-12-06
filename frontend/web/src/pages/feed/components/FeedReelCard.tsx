@@ -18,6 +18,7 @@ export default function FeedReelCard({ item }: { item: FeedItem }) {
   const [error, setError] = useState<string | null>(null)
   const posterAccessPath = item.video?.posterAccessPath
   const destination = `/reels?reel=${item.id}`
+  const authorDestination = `/profile/${item.displayAuthor.id}`
 
   useEffect(() => {
     if (!posterAccessPath) return
@@ -41,11 +42,11 @@ export default function FeedReelCard({ item }: { item: FeedItem }) {
   return (
     <article className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4">
       <div className="flex items-center gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary font-bold text-white">
+        <Link to={authorDestination} aria-label={`${t('viewProfile')} · ${item.displayAuthor.name}`} className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary font-bold text-white no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
           {item.displayAuthor.avatarUrl ? <img src={resolveProfileImageUrl(item.displayAuthor.avatarUrl)} alt="" className="h-full w-full object-cover" /> : item.displayAuthor.name.slice(0, 2).toUpperCase()}
-        </div>
+        </Link>
         <div className="min-w-0 flex-1">
-          <Link to={`/profile/${item.displayAuthor.id}`} className="block truncate text-sm font-semibold text-text no-underline hover:underline">{item.displayAuthor.name}</Link>
+          <Link to={authorDestination} className="block truncate text-sm font-semibold text-text no-underline hover:underline">{item.displayAuthor.name}</Link>
           <p className="text-xs text-text-muted"><time dateTime={item.createdAtUtc}>{new Intl.DateTimeFormat(language === 'vi' ? 'vi-VN' : 'en-US', { dateStyle: 'medium' }).format(new Date(item.createdAtUtc))}</time></p>
         </div>
         <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">{item.isSuggested ? t('suggestedReel') : 'Reel'}</span>

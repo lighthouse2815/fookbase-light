@@ -4,6 +4,7 @@ using Fookbase.Api.Modules.Friends.Domain.Enums;
 using Fookbase.Api.Modules.Friends.Entities;
 using Fookbase.Api.Modules.Friends.Mappers;
 using Fookbase.Api.Modules.Friends.Repositories;
+using Fookbase.Api.Modules.Messages.Services;
 using Fookbase.Api.Modules.Notifications.Domain.Enums;
 using Fookbase.Api.Modules.Notifications.Services;
 using Fookbase.Api.Modules.Profile.Domain.Enums;
@@ -20,6 +21,7 @@ public sealed class FriendRequestService(
     FriendshipRepository friendshipRepository,
     UserBlockService userBlockService,
     UserFollowService userFollowService,
+    ConversationsService conversationsService,
     NotificationService notificationService,
     UserPrivacySettingsRepository userPrivacySettingsRepository,
     UserProfileRepository userProfileRepository)
@@ -131,13 +133,26 @@ public sealed class FriendRequestService(
             request.ReceiverUserId,
             cancellationToken);
 
-        await notificationService.SaveAndSendAsync(
+        var notification = await notificationService.QueueAsync(
             request.SenderUserId,
             actorUserId,
             NotificationType.FRIEND_REQUEST_ACCEPTED,
             NotificationEntityType.FRIEND_REQUEST,
             request.Id,
             cancellationToken);
+
+        var (conversation, created) = await conversationsService.SaveDirectConversationAsync(
+            actorUserId, request.SenderUserId, cancellationToken);
+
+        if (notification is not null)
+        {
+            await notificationService.PublishAsync(notification, cancellationToken);
+        }
+
+        if (created)
+        {
+            await conversationsService.PublishNewDirectConversationAsync(conversation, cancellationToken);
+        }
 
         return FriendshipMapper.ToFriendResponse(
             friendship,

@@ -26,6 +26,7 @@ interface DirectoryPerson {
 interface DirectoryPage {
   people: DirectoryPerson[]
   next: number | undefined
+  total: number
 }
 
 const pageSize = 20
@@ -46,22 +47,24 @@ async function loadPage(
     return {
       people: page.items.flatMap(({ profile, friendsSinceUtc }) => profile ? [{ ...profile, friendsSinceUtc }] : []),
       next: nextOffset(page.offset, page.items.length, page.total),
+      total: page.total,
     }
   }
   if (tab === 'mutual') {
     const page = await friendsApi.getMutualFriends(userId, offset, pageSize, { signal }, search)
-    return { people: page.profiles ?? [], next: nextOffset(page.offset, page.userIds.length, page.count) }
+    return { people: page.profiles ?? [], next: nextOffset(page.offset, page.userIds.length, page.count), total: page.count }
   }
 
   const getFollowPage = tab === 'followers' ? usersApi.getFollowers : usersApi.getFollowing
   const page = await getFollowPage(userId, offset, pageSize, { signal }, search)
-  return { people: page.items, next: nextOffset(page.offset, page.items.length, page.total) }
+  return { people: page.items, next: nextOffset(page.offset, page.items.length, page.total), total: page.total }
 }
 
 interface RelationshipDirectoryProps {
   userId: string
   viewerUserId: string
   heading?: 'h1' | 'h2'
+  followTab?: 'followers' | 'following'
   onUnfriend?: (userId: string) => void
   pendingUnfriendUserId?: string | null
 }
@@ -70,6 +73,7 @@ export default function RelationshipDirectory({
   userId,
   viewerUserId,
   heading: Heading = 'h1',
+  followTab,
   onUnfriend,
   pendingUnfriendUserId,
 }: RelationshipDirectoryProps) {
@@ -78,7 +82,7 @@ export default function RelationshipDirectory({
   const [params, setParams] = useSearchParams()
   const isOwnProfile = userId === viewerUserId
   const visibleTabs = isOwnProfile ? tabs.filter((item) => item.id !== 'mutual') : tabs
-  const tab = visibleTabs.find((item) => item.id === params.get('tab'))?.id ?? 'friends'
+  const tab = followTab ?? visibleTabs.find((item) => item.id === params.get('tab'))?.id ?? 'friends'
   const unfriend = isOwnProfile && tab === 'friends' ? onUnfriend : undefined
   const [input, setInput] = useState('')
   const [search, setSearch] = useState('')
@@ -98,6 +102,8 @@ export default function RelationshipDirectory({
     retry: false,
   })
   const people = new Map<string, DirectoryPerson>()
+  const isFollowList = tab === 'followers' || tab === 'following'
+  const followTotal = isFollowList && !searchPending && !query.error ? query.data?.pages.at(-1)?.total : undefined
   for (const page of query.data?.pages ?? []) {
     for (const person of page.people) people.set(person.userId, person)
   }
@@ -108,7 +114,10 @@ export default function RelationshipDirectory({
   return (
     <section aria-labelledby="relationship-directory-title" className="rounded-2xl border border-border bg-surface p-4 card-shadow sm:p-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <Heading id="relationship-directory-title" className="font-heading text-xl font-bold text-text">{t('friends')}</Heading>
+        <Heading id="relationship-directory-title" className="font-heading text-xl font-bold text-text">
+          {t(tab === 'followers' ? 'followersTitle' : tab === 'following' ? 'following' : 'friends')}
+          {followTotal !== undefined && <span className="ml-2 text-sm font-semibold tabular-nums text-text-muted">({followTotal.toLocaleString(locale)})</span>}
+        </Heading>
         <label className="flex min-h-10 w-full items-center gap-2 rounded-full border border-transparent bg-surface-2 px-3 focus-within:border-primary sm:w-[228px]">
           <span aria-hidden="true" className="relative mr-0.5 size-3 shrink-0 rounded-full border-2 border-text-muted after:absolute after:-bottom-0.5 after:-right-1 after:h-0.5 after:w-1.5 after:rotate-45 after:rounded-full after:bg-text-muted" />
           <span className="sr-only">{t('searchRelationshipDirectory')}</span>
@@ -116,7 +125,7 @@ export default function RelationshipDirectory({
         </label>
       </header>
 
-      <nav aria-label={t('friends')} className="mb-4 mt-4 flex gap-1 overflow-x-auto border-b border-border">
+      {followTab ? <div className="mb-4 mt-4 border-b border-border" /> : <nav aria-label={t('friends')} className="mb-4 mt-4 flex gap-1 overflow-x-auto border-b border-border">
         {visibleTabs.map(({ id, label }) => (
           <button
             key={id}
@@ -133,7 +142,7 @@ export default function RelationshipDirectory({
             {t(label)}
           </button>
         ))}
-      </nav>
+      </nav>}
 
       {searchPending || query.isPending ? (
         <p role="status" className="py-8 text-center text-sm text-text-muted">{t('loading')}</p>

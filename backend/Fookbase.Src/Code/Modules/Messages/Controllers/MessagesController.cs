@@ -1,6 +1,4 @@
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
-using Fookbase.Api.Shared.Common;
+using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Messages.DTOs.Requests;
 using Fookbase.Api.Modules.Messages.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -12,177 +10,121 @@ namespace Fookbase.Api.Modules.Messages.Controllers;
 [Authorize]
 [Route("api/messages")]
 public sealed class MessagesController(
-    MessagesService messages,
-    ConversationsService conversations,
-    MessageReactionsService reactions) : ControllerBase
+    MessagesService messagesService,
+    ConversationsService conversationsService,
+    MessageReactionsService messageReactionsService) : ControllerBase
 {
     [HttpPost("conversations/{userId:guid}")]
-    public Task<IActionResult> StartDirectLegacyAsync(Guid userId, CancellationToken cancellationToken) =>
+    public Task<IResult> StartDirectLegacyAsync(Guid userId, CancellationToken cancellationToken) =>
         StartDirectCoreAsync(userId, cancellationToken);
 
     [HttpPost("conversations/direct")]
-    public Task<IActionResult> StartDirectAsync(CreateDirectConversationRequest request, CancellationToken cancellationToken) =>
+    public Task<IResult> StartDirectAsync(CreateDirectConversationRequest request, CancellationToken cancellationToken) =>
         StartDirectCoreAsync(request.UserId, cancellationToken);
 
-    private async Task<IActionResult> StartDirectCoreAsync(Guid userId, CancellationToken cancellationToken)
-    {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
-        var result = await conversations.GetOrCreateDirectConversationAsync(actorUserId, userId, cancellationToken);
-        return result.Succeeded ? Ok(result.Value) : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
-    }
+    private async Task<IResult> StartDirectCoreAsync(Guid userId, CancellationToken cancellationToken) =>
+        Results.Ok(await conversationsService.GetOrCreateDirectConversationAsync(User.GetUserId(), userId, cancellationToken));
 
     [HttpPost("conversations/group")]
-    public async Task<IActionResult> CreateGroupAsync(CreateGroupConversationRequest request, CancellationToken cancellationToken)
+    public async Task<IResult> CreateGroupAsync(CreateGroupConversationRequest request, CancellationToken cancellationToken)
     {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
-        var result = await conversations.CreateGroupConversationAsync(actorUserId, request, cancellationToken);
-        return result.Succeeded ? Created($"/api/messages/conversations/{result.Value!.Id}", result.Value) : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
+        var response = await conversationsService.CreateGroupConversationAsync(User.GetUserId(), request, cancellationToken);
+        return Results.Created($"/api/messages/conversations/{response.Id}", response);
     }
 
     [HttpGet("conversations")]
-    public async Task<IActionResult> GetConversationsAsync([FromQuery] ConversationPageRequest request, CancellationToken cancellationToken)
-    {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
-        var result = await conversations.GetConversationsAsync(actorUserId, request.Before, request.Limit, request.IncludeArchived, cancellationToken);
-        return result.Succeeded ? Ok(result.Value) : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
-    }
+    public async Task<IResult> GetConversationsAsync([FromQuery] ConversationPageRequest request, CancellationToken cancellationToken) =>
+        Results.Ok(await conversationsService.GetConversationsAsync(User.GetUserId(), request, cancellationToken));
 
     [HttpGet("conversations/{conversationId:guid}")]
-    public async Task<IActionResult> GetConversationAsync(Guid conversationId, CancellationToken cancellationToken)
-    {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
-        var result = await conversations.GetConversationAsync(actorUserId, conversationId, cancellationToken);
-        return result.Succeeded ? Ok(result.Value) : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
-    }
+    public async Task<IResult> GetConversationAsync(Guid conversationId, CancellationToken cancellationToken) =>
+        Results.Ok(await conversationsService.GetConversationAsync(User.GetUserId(), conversationId, cancellationToken));
 
     [HttpPatch("conversations/{conversationId:guid}")]
-    public async Task<IActionResult> UpdateConversationAsync(Guid conversationId, UpdateConversationRequest request, CancellationToken cancellationToken)
-    {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
-        var result = await conversations.UpdateConversationAsync(actorUserId, conversationId, request, cancellationToken);
-        return result.Succeeded ? Ok(result.Value) : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
-    }
+    public async Task<IResult> UpdateConversationAsync(Guid conversationId, UpdateConversationRequest request, CancellationToken cancellationToken) =>
+        Results.Ok(await conversationsService.UpdateConversationAsync(User.GetUserId(), conversationId, request, cancellationToken));
 
     [HttpGet("conversations/{conversationId:guid}/messages")]
-    public async Task<IActionResult> GetMessagesAsync(Guid conversationId, [FromQuery] MessageHistoryRequest request, CancellationToken cancellationToken)
-    {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
-        var result = await messages.GetMessagesAsync(actorUserId, conversationId, request.Before, request.Limit, cancellationToken);
-        return result.Succeeded ? Ok(result.Value) : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
-    }
+    public async Task<IResult> GetMessagesAsync(Guid conversationId, [FromQuery] MessageHistoryRequest request, CancellationToken cancellationToken) =>
+        Results.Ok(await messagesService.GetMessagesAsync(User.GetUserId(), conversationId, request.Before, request.Limit, cancellationToken));
 
     [HttpPost("conversations/{conversationId:guid}/messages")]
-    public async Task<IActionResult> SendMessageAsync(Guid conversationId, SendMessageRequest request, CancellationToken cancellationToken)
+    public async Task<IResult> SendMessageAsync(Guid conversationId, SendMessageRequest request, CancellationToken cancellationToken)
     {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
-        var result = await messages.SendMessageAsync(actorUserId, conversationId, request, cancellationToken);
-        return result.Succeeded ? Created($"/api/messages/conversations/{conversationId}/messages/{result.Value!.Id}", result.Value) : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
+        var response = await messagesService.SendMessageAsync(User.GetUserId(), conversationId, request, cancellationToken);
+        return Results.Created($"/api/messages/conversations/{conversationId}/messages/{response.Id}", response);
     }
 
     [HttpGet("conversations/{conversationId:guid}/search")]
-    public async Task<IActionResult> SearchMessagesAsync(Guid conversationId, [FromQuery] MessageSearchRequest request, CancellationToken cancellationToken)
-    {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
-        var result = await messages.SearchMessagesAsync(actorUserId, conversationId, request.Query, cancellationToken);
-        return result.Succeeded ? Ok(result.Value) : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
-    }
+    public async Task<IResult> SearchMessagesAsync(Guid conversationId, [FromQuery] MessageSearchRequest request, CancellationToken cancellationToken) =>
+        Results.Ok(await messagesService.SearchMessagesAsync(User.GetUserId(), conversationId, request.Query, cancellationToken));
 
     [HttpPost("conversations/{conversationId:guid}/read")]
-    public async Task<IActionResult> MarkConversationReadAsync(Guid conversationId, MarkConversationReadRequest request, CancellationToken cancellationToken)
+    public async Task<IResult> MarkConversationReadAsync(Guid conversationId, MarkConversationReadRequest request, CancellationToken cancellationToken)
     {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
-        var result = await messages.MarkConversationReadAsync(actorUserId, conversationId, request, cancellationToken);
-        return result.Succeeded ? NoContent() : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
+        await messagesService.MarkConversationReadAsync(User.GetUserId(), conversationId, request, cancellationToken);
+        return Results.NoContent();
     }
 
     [HttpPost("conversations/{conversationId:guid}/participants")]
-    public async Task<IActionResult> AddParticipantsAsync(Guid conversationId, AddConversationParticipantsRequest request, CancellationToken cancellationToken)
-    {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
-        var result = await conversations.AddParticipantsAsync(actorUserId, conversationId, request, cancellationToken);
-        return result.Succeeded ? Ok(result.Value) : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
-    }
+    public async Task<IResult> AddParticipantsAsync(Guid conversationId, AddConversationParticipantsRequest request, CancellationToken cancellationToken) =>
+        Results.Ok(await conversationsService.AddParticipantsAsync(User.GetUserId(), conversationId, request, cancellationToken));
 
     [HttpDelete("conversations/{conversationId:guid}/participants/{userId:guid}")]
-    public async Task<IActionResult> RemoveParticipantAsync(Guid conversationId, Guid userId, CancellationToken cancellationToken)
+    public async Task<IResult> RemoveParticipantAsync(Guid conversationId, Guid userId, CancellationToken cancellationToken)
     {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
-        var result = await conversations.RemoveParticipantAsync(actorUserId, conversationId, userId, cancellationToken);
-        return result.Succeeded ? NoContent() : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
+        await conversationsService.RemoveParticipantAsync(User.GetUserId(), conversationId, userId, cancellationToken);
+        return Results.NoContent();
     }
 
     [HttpPatch("conversations/{conversationId:guid}/participants/{userId:guid}/role")]
-    public async Task<IActionResult> ChangeParticipantRoleAsync(Guid conversationId, Guid userId, ChangeConversationParticipantRoleRequest request, CancellationToken cancellationToken)
+    public async Task<IResult> ChangeParticipantRoleAsync(Guid conversationId, Guid userId, ChangeConversationParticipantRoleRequest request, CancellationToken cancellationToken)
     {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
-        var result = await conversations.ChangeParticipantRoleAsync(actorUserId, conversationId, userId, request, cancellationToken);
-        return result.Succeeded ? NoContent() : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
+        await conversationsService.ChangeParticipantRoleAsync(User.GetUserId(), conversationId, userId, request, cancellationToken);
+        return Results.NoContent();
     }
 
     [HttpPost("conversations/{conversationId:guid}/leave")]
-    public async Task<IActionResult> LeaveConversationAsync(Guid conversationId, CancellationToken cancellationToken)
+    public async Task<IResult> LeaveConversationAsync(Guid conversationId, CancellationToken cancellationToken)
     {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
-        var result = await conversations.LeaveConversationAsync(actorUserId, conversationId, cancellationToken);
-        return result.Succeeded ? NoContent() : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
+        await conversationsService.LeaveConversationAsync(User.GetUserId(), conversationId, cancellationToken);
+        return Results.NoContent();
     }
 
     [HttpPost("conversations/{conversationId:guid}/transfer-ownership")]
-    public async Task<IActionResult> TransferOwnershipAsync(Guid conversationId, TransferConversationOwnershipRequest request, CancellationToken cancellationToken)
+    public async Task<IResult> TransferOwnershipAsync(Guid conversationId, TransferConversationOwnershipRequest request, CancellationToken cancellationToken)
     {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
-        var result = await conversations.TransferOwnershipAsync(actorUserId, conversationId, request, cancellationToken);
-        return result.Succeeded ? NoContent() : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
+        await conversationsService.TransferOwnershipAsync(User.GetUserId(), conversationId, request, cancellationToken);
+        return Results.NoContent();
     }
 
     [HttpPost("{messageId:guid}/reactions")]
-    public async Task<IActionResult> SetReactionAsync(Guid messageId, SetMessageReactionRequest request, CancellationToken cancellationToken)
-    {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
-        var result = await reactions.SetReactionAsync(actorUserId, messageId, request, cancellationToken);
-        return result.Succeeded ? Ok(result.Value) : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
-    }
+    public async Task<IResult> SetReactionAsync(Guid messageId, SetMessageReactionRequest request, CancellationToken cancellationToken) =>
+        Results.Ok(await messageReactionsService.SetReactionAsync(User.GetUserId(), messageId, request, cancellationToken));
 
     [HttpDelete("{messageId:guid}/reactions")]
-    public async Task<IActionResult> RemoveReactionAsync(Guid messageId, CancellationToken cancellationToken)
+    public async Task<IResult> RemoveReactionAsync(Guid messageId, CancellationToken cancellationToken)
     {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
-        var result = await reactions.RemoveReactionAsync(actorUserId, messageId, cancellationToken);
-        return result.Succeeded ? NoContent() : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
+        await messageReactionsService.RemoveReactionAsync(User.GetUserId(), messageId, cancellationToken);
+        return Results.NoContent();
     }
 
     [HttpPatch("{messageId:guid}")]
-    public async Task<IActionResult> EditMessageAsync(Guid messageId, EditMessageRequest request, CancellationToken cancellationToken)
-    {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
-        var result = await messages.EditMessageAsync(actorUserId, messageId, request, cancellationToken);
-        return result.Succeeded ? Ok(result.Value) : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
-    }
+    public async Task<IResult> EditMessageAsync(Guid messageId, EditMessageRequest request, CancellationToken cancellationToken) =>
+        Results.Ok(await messagesService.EditMessageAsync(User.GetUserId(), messageId, request, cancellationToken));
 
     [HttpDelete("{messageId:guid}")]
-    public async Task<IActionResult> DeleteMessageAsync(Guid messageId, CancellationToken cancellationToken)
+    public async Task<IResult> DeleteMessageAsync(Guid messageId, CancellationToken cancellationToken)
     {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
-        var result = await messages.DeleteMessageAsync(actorUserId, messageId, cancellationToken);
-        return result.Succeeded ? NoContent() : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
+        await messagesService.DeleteMessageAsync(User.GetUserId(), messageId, cancellationToken);
+        return Results.NoContent();
     }
 
     [HttpGet("media/{mediaId:guid}/read-url")]
-    public async Task<IActionResult> CreateMediaReadUrlAsync(Guid mediaId, CancellationToken cancellationToken)
-    {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
-        var result = await messages.CreateMessageMediaReadUrlAsync(actorUserId, mediaId, cancellationToken);
-        return result.Succeeded ? Ok(result.Value) : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
-    }
+    public async Task<IResult> CreateMediaReadUrlAsync(Guid mediaId, CancellationToken cancellationToken) =>
+        Results.Ok(await messagesService.CreateMessageMediaReadUrlAsync(User.GetUserId(), mediaId, cancellationToken));
 
     [HttpGet("notifications")]
-    public async Task<IActionResult> GetUnreadNotificationsAsync([FromQuery] MessageNotificationPageRequest request, CancellationToken cancellationToken)
-    {
-        if (!TryGetActorUserId(User, out var actorUserId)) return Unauthorized();
-        var result = await messages.GetUnreadNotificationsAsync(actorUserId, request.Offset, request.Limit, cancellationToken);
-        return result.Succeeded ? Ok(result.Value) : new ObjectResult(result.Error!.ToProblemDetails()) { StatusCode = result.Error!.ToStatusCode() };
-    }
-
-    private static bool TryGetActorUserId(ClaimsPrincipal principal, out Guid userId) =>
-        Guid.TryParse(principal.FindFirstValue(JwtRegisteredClaimNames.Sub), out userId);
+    public async Task<IResult> GetUnreadNotificationsAsync([FromQuery] MessageNotificationPageRequest request, CancellationToken cancellationToken) =>
+        Results.Ok(await messagesService.GetUnreadNotificationsAsync(User.GetUserId(), request.Offset, request.Limit, cancellationToken));
 }

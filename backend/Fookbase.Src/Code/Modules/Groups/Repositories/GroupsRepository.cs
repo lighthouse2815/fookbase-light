@@ -7,10 +7,10 @@ using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Groups.Repositories;
 
-public sealed class GroupsRepository(FookbaseDbContextProvider dbContextProvider)
-    : EfCoreRepository<FookbaseDbContext, Group>(dbContextProvider)
+public sealed class GroupsRepository(FookbaseDbContextProvider fookbaseDbContextProvider)
+    : EfCoreRepository<FookbaseDbContext, Group>(fookbaseDbContextProvider)
 {
-    private readonly FookbaseDbContext dbContext = dbContextProvider.Context;
+    private readonly FookbaseDbContext dbContext = fookbaseDbContextProvider.Context;
 
     internal Task<Group?> FindGroupForAccessAsync(Guid groupId, CancellationToken cancellationToken) =>
         dbContext.Groups.AsNoTracking().SingleOrDefaultAsync(

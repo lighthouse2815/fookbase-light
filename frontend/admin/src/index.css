@@ -60,7 +60,7 @@ button svg { flex-shrink: 0; }
 .admin-shell { --sidebar-width: 236px; min-height: 100vh; }
 .admin-sidebar { position: fixed; inset: 0 auto 0 0; z-index: 30; width: var(--sidebar-width); display: flex; flex-direction: column; padding: 26px 16px 16px; overflow-y: auto; background: var(--color-surface); border-right: 1px solid var(--color-border); }
 .brand { display: flex; align-items: center; gap: 11px; padding: 0 10px; }
-.brand-mark { width: 39px; height: 39px; display: grid; place-items: center; flex-shrink: 0; background: var(--color-primary-dark); color: #fff; border-radius: 12px; font: 800 29px var(--font-heading); line-height: 1; }
+.brand-mark { width: 39px; height: 39px; display: block; flex-shrink: 0; object-fit: contain; }
 .brand-name { font: 800 22px var(--font-heading); letter-spacing: -1px; }
 .brand-name span { color: var(--color-primary-light); }
 .brand-caption { font-size: 11px; color: var(--color-text-muted); margin-top: 2px; }
@@ -71,7 +71,7 @@ button svg { flex-shrink: 0; }
 .nav-count { margin-left: auto; padding: 1px 6px; border-radius: 999px; background: var(--color-surface-2); color: var(--color-text); font-size: 10px; font-variant-numeric: tabular-nums; }
 .sidebar-profile { display: flex; align-items: center; gap: 9px; margin-top: auto; background: var(--color-bg); border: 1px solid var(--color-border); border-radius: 12px; padding: 9px; }
 .avatar { display: grid; place-items: center; flex-shrink: 0; width: 36px; height: 36px; border-radius: 50%; color: var(--color-primary-light); background: var(--primary-soft); font-weight: 700; text-transform: uppercase; }
-.account-avatar { width: 44px; height: 44px; overflow: hidden; }
+.image-avatar { width: 44px; height: 44px; overflow: hidden; }
 .profile-text { flex: 1; min-width: 0; }
 .profile-text strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .profile-text span { display: block; font-size: 11px; margin-top: 2px; color: var(--color-text-muted); }
@@ -167,7 +167,7 @@ button svg { flex-shrink: 0; }
   .admin-sidebar > .brand, .sidebar-profile, .breadcrumb, .topbar-divider { display: none; }
   .mobile-signout { display: grid; }
   .mobile-brand { display: flex; padding: 0; }
-  .mobile-brand .brand-mark { width: 31px; height: 31px; font-size: 23px; border-radius: 9px; }
+  .mobile-brand .brand-mark { width: 31px; height: 31px; }
   .sidebar-nav { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; margin: 0; padding: 7px 10px; }
   .sidebar-nav button { justify-content: center; flex-direction: column; gap: 3px; min-width: 0; padding: 6px 3px; font-size: 11px; white-space: nowrap; }
   .sidebar-nav button svg { width: 16px; height: 16px; }

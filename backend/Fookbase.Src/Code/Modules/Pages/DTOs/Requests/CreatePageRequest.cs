@@ -18,4 +18,7 @@ public sealed record CreatePageRequest(
     string Category,
 
     [TrimmedStringLength(2_000, ErrorMessage = "Giới thiệu trang không được vượt quá {1} ký tự.")]
-    string? Bio);
+    string? Bio,
+
+    Guid? AvatarMediaId = null,
+    Guid? CoverMediaId = null);

@@ -8,10 +8,10 @@ using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Messages.Repositories;
 
-public sealed class MessagesRepository(FookbaseDbContextProvider dbContextProvider)
-    : EfCoreRepository<FookbaseDbContext, Message>(dbContextProvider)
+public sealed class MessagesRepository(FookbaseDbContextProvider fookbaseDbContextProvider)
+    : EfCoreRepository<FookbaseDbContext, Message>(fookbaseDbContextProvider)
 {
-    private readonly FookbaseDbContext dbContext = dbContextProvider.Context;
+    private readonly FookbaseDbContext dbContext = fookbaseDbContextProvider.Context;
 
     internal Task<Guid[]> LoadActiveConversationIdsAsync(Guid viewerUserId, CancellationToken cancellationToken) =>
         dbContext.ConversationParticipants.AsNoTracking()
@@ -145,15 +145,14 @@ public sealed class MessagesRepository(FookbaseDbContextProvider dbContextProvid
 
     internal IQueryable<MessageNotification> QueryUnreadNotifications(
         Guid actorUserId,
-        IReadOnlySet<Guid> blocked,
-        Guid[] permittedDirectUsers) =>
+        IReadOnlySet<Guid> blockedUserIds) =>
         from notification in dbContext.MessageNotifications.AsNoTracking()
         join message in dbContext.Messages.AsNoTracking() on notification.MessageId equals message.Id
         join participant in dbContext.ConversationParticipants.AsNoTracking() on new { notification.ConversationId, UserId = actorUserId } equals new { participant.ConversationId, participant.UserId }
         join conversation in dbContext.Conversations.AsNoTracking() on notification.ConversationId equals conversation.Id
-        where notification.RecipientUserId == actorUserId && notification.ReadAtUtc == null && participant.LeftAtUtc == null && !blocked.Contains(message.SenderUserId) && message.DeletedAtUtc == null &&
+        where notification.RecipientUserId == actorUserId && notification.ReadAtUtc == null && participant.LeftAtUtc == null && !blockedUserIds.Contains(message.SenderUserId) && message.DeletedAtUtc == null &&
               (conversation.Type != ConversationType.DIRECT ||
-               dbContext.ConversationParticipants.Any(peer => peer.ConversationId == conversation.Id && peer.UserId != actorUserId && peer.LeftAtUtc == null && permittedDirectUsers.Contains(peer.UserId)))
+               dbContext.ConversationParticipants.Any(peer => peer.ConversationId == conversation.Id && peer.UserId != actorUserId && peer.LeftAtUtc == null && !blockedUserIds.Contains(peer.UserId)))
         select notification;
 
     internal Task<Dictionary<Guid, Conversation>> LoadConversationsAsync(
@@ -266,6 +265,14 @@ public sealed class MessagesRepository(FookbaseDbContextProvider dbContextProvid
     internal void AddConversation(Conversation item) =>
         dbContext.Conversations.Add(item);
 
+    internal void DetachAddedConversation(Conversation conversation)
+    {
+        foreach (var participant in conversation.Participants.ToArray())
+            dbContext.Entry(participant).State = EntityState.Detached;
+
+        dbContext.Entry(conversation).State = EntityState.Detached;
+    }
+
     internal void AddConversationParticipants(IEnumerable<ConversationParticipant> items) =>
         dbContext.ConversationParticipants.AddRange(items);
 
@@ -279,7 +286,7 @@ public sealed class MessagesRepository(FookbaseDbContextProvider dbContextProvid
         dbContext.MessageNotifications.Add(item);
 
     internal Task<List<ConversationRow>> LoadConversationsForUserAsync(
-        Guid actorUserId, Guid[] permittedDirectUsers, bool includeArchived, ConversationCursor? cursor,
+        Guid actorUserId, IReadOnlySet<Guid> blockedUserIds, bool includeArchived, string? searchTerm, ConversationCursor? cursor,
         int limit, CancellationToken cancellationToken)
     {
         var query = from participant in dbContext.ConversationParticipants.AsNoTracking()
@@ -287,8 +294,22 @@ public sealed class MessagesRepository(FookbaseDbContextProvider dbContextProvid
                     where participant.UserId == actorUserId && participant.LeftAtUtc == null &&
                           (includeArchived || participant.ArchivedAtUtc == null) &&
                           (conversation.Type != ConversationType.DIRECT ||
-                           dbContext.ConversationParticipants.Any(peer => peer.ConversationId == conversation.Id && peer.UserId != actorUserId && peer.LeftAtUtc == null && permittedDirectUsers.Contains(peer.UserId)))
+                           dbContext.ConversationParticipants.Any(peer => peer.ConversationId == conversation.Id && peer.UserId != actorUserId && peer.LeftAtUtc == null && !blockedUserIds.Contains(peer.UserId)))
                     select new { Conversation = conversation, Participant = participant };
+
+        if (!string.IsNullOrEmpty(searchTerm))
+        {
+            var matchingUserIds = dbContext.UserProfiles.AsNoTracking()
+                .Where(profile => profile.DisplayName.ToLower().Contains(searchTerm))
+                .Select(profile => (Guid?)profile.UserId);
+
+            query = query.Where(item =>
+                (item.Conversation.Type == ConversationType.GROUP && item.Conversation.Title != null &&
+                 item.Conversation.Title.ToLower().Contains(searchTerm)) ||
+                (item.Conversation.Type == ConversationType.DIRECT && matchingUserIds.Contains(
+                    item.Conversation.User1Id == actorUserId ? item.Conversation.User2Id : item.Conversation.User1Id)));
+        }
+
         if (cursor is not null)
             query = query.Where(item => item.Conversation.LastMessageAtUtc < cursor.LastMessageAtUtc ||
                 (item.Conversation.LastMessageAtUtc == cursor.LastMessageAtUtc && item.Conversation.Id.CompareTo(cursor.ConversationId) < 0));

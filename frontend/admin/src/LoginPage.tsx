@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { ArrowRight, ShieldCheck } from 'lucide-react'
+import { attachBrandIconHover } from '../../shared/brandIconHover.mts'
 import type { TwoFactorChallenge } from './api/auth'
 import { ApiError } from './api/client'
 import { PreferenceControls, usePreferences } from './preferences'
@@ -49,7 +50,7 @@ export default function LoginPage({ onSignIn, onVerifyTwoFactor }: {
       <div className="absolute right-5 top-5 z-10"><PreferenceControls /></div>
       <div className="grid w-full max-w-4xl overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl md:grid-cols-[.9fr_1fr]">
         <section className="login-brand-panel hidden flex-col justify-between gap-16 border-r border-border p-9 md:flex">
-          <div className="flex items-center gap-3"><span className="brand-mark" aria-hidden="true">f</span><span className="brand-name">fookbase<span>.</span></span></div>
+          <div className="flex items-center gap-3"><img ref={attachBrandIconHover} className="brand-mark" draggable={false} src={`${import.meta.env.BASE_URL}logo-head.svg`} alt="" /><span className="brand-name">fookbase<span>.</span></span></div>
           <div>
             <ShieldCheck size={29} className="mb-3 text-primary-light" aria-hidden="true" />
             <h2 className="font-heading text-3xl font-extrabold leading-tight text-text">{t('adminCenter')}</h2>
@@ -57,7 +58,7 @@ export default function LoginPage({ onSignIn, onVerifyTwoFactor }: {
           </div>
         </section>
         <section className="p-5 sm:p-8 md:p-9" aria-labelledby="admin-login-title">
-          <div className="mb-6 flex items-center gap-3 md:hidden"><span className="brand-mark" aria-hidden="true">f</span><span className="brand-name">fookbase<span>.</span></span></div>
+          <div className="mb-6 flex items-center gap-3 md:hidden"><img ref={attachBrandIconHover} className="brand-mark" draggable={false} src={`${import.meta.env.BASE_URL}logo-head.svg`} alt="" /><span className="brand-name">fookbase<span>.</span></span></div>
           <h1 id="admin-login-title" className="font-heading text-2xl font-extrabold text-text sm:text-3xl">{t(challenge ? 'twoFactor' : 'adminSignIn')}</h1>
           <p className="mt-2 text-sm text-text-muted">{t(challenge ? 'twoFactorSignInHint' : 'adminRoleHint')}</p>
           <form className="mt-7 space-y-5" onSubmit={submit}>
@@ -66,7 +67,7 @@ export default function LoginPage({ onSignIn, onVerifyTwoFactor }: {
               <input required autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} value={code} disabled={isSubmitting}
                 onChange={(event) => setCode(event.target.value)} className="mt-2 w-full rounded-lg border border-border bg-bg px-3.5 py-3 text-text focus:border-primary-light" />
             </label> : <>
-              <label className="block text-sm font-semibold text-text">{t('email')}<input required autoComplete="username" type="email" value={identifier} disabled={isSubmitting} onChange={(event) => setIdentifier(event.target.value)} className="mt-2 w-full rounded-lg border border-border bg-bg px-3.5 py-3 text-text focus:border-primary-light" placeholder="admin@example.com" /></label>
+              <label className="block text-sm font-semibold text-text">{t('loginIdentifier')}<input required autoComplete="username" type="text" value={identifier} disabled={isSubmitting} onChange={(event) => setIdentifier(event.target.value)} className="mt-2 w-full rounded-lg border border-border bg-bg px-3.5 py-3 text-text focus:border-primary-light" placeholder="admin@example.com" /></label>
               <label className="block text-sm font-semibold text-text">{t('password')}<input required autoComplete="current-password" type="password" value={password} disabled={isSubmitting} onChange={(event) => setPassword(event.target.value)} className="mt-2 w-full rounded-lg border border-border bg-bg px-3.5 py-3 text-text focus:border-primary-light" placeholder={t('yourPassword')} /></label>
             </>}
             {error && <p role="alert" className="rounded-xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger">{error}</p>}

@@ -13,7 +13,7 @@ public sealed class AccountModerationHubFilter(AccountModerationService moderati
         if (Guid.TryParse(user?.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out var userId) &&
             await moderationService.IsUnavailableAsync(userId, invocationContext.Context.ConnectionAborted))
         {
-            throw new HubException("This account cannot perform this action.");
+            throw new HubException("Tài khoản này không có quyền thực hiện thao tác này.");
         }
 
         return await next(invocationContext);

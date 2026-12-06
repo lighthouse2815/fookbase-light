@@ -20,4 +20,5 @@ public sealed record EventResponse(
     bool CanManage,
     bool CanPost,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset? UpdatedAtUtc);
+    DateTimeOffset? UpdatedAtUtc,
+    DateTimeOffset? ViewerRespondedAtUtc = null);

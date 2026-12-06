@@ -5,8 +5,8 @@ namespace Fookbase.Api.Modules.Identity.DTOs.Requests;
 
 public sealed record LoginRequest(
 
-    [Required(ErrorMessage = "Email hoặc số điện thoại là bắt buộc.")]
-    [EmailOrPhoneNumber]
+    [Required(ErrorMessage = "Nhập tên người dùng, email hoặc số điện thoại.")]
+    [LoginIdentifier]
     string? Identifier,
 
     [Required(ErrorMessage = "Mật khẩu là bắt buộc.")]

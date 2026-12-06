@@ -3,7 +3,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Fookbase.Api.Modules.Admin.Services;
-using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Identity.Domain.Enums;
 using Fookbase.Api.Modules.Identity.DTOs.Responses;
@@ -41,7 +40,7 @@ public sealed class GoogleAuthenticationService(
     {
         if (!emailVerified || string.IsNullOrWhiteSpace(providerKey) || string.IsNullOrWhiteSpace(email))
         {
-            throw Failure("invalid_google_identity", "The Google identity is invalid.");
+            throw new BusinessException(ErrorCode.INVALID_GOOGLE_IDENTITY);
         }
 
         var normalizedEmail = email.Trim();
@@ -105,7 +104,7 @@ public sealed class GoogleAuthenticationService(
         if (await userManager.FindByLoginAsync(IdentityModuleConstants.ExternalLogin.GoogleScheme, registration.ProviderKey) is not null ||
             await userManager.FindByEmailAsync(registration.Email) is not null)
         {
-            throw RegistrationConflict();
+            throw new BusinessException(ErrorCode.GOOGLE_REGISTRATION_CONFLICT);
         }
 
         try
@@ -118,11 +117,11 @@ public sealed class GoogleAuthenticationService(
             var createUser = await authenticationService.CreateUserWithDefaultRoleAsync(user);
             if (!createUser.Succeeded)
             {
-                throw RegistrationConflict();
+                throw new BusinessException(ErrorCode.GOOGLE_REGISTRATION_CONFLICT);
             }
 
             await userProfileService.EnsureCreatedAsync(
-                user.Id, birthDate, profileGender, cancellationToken: cancellationToken);
+                user.Id, birthDate, profileGender,username, cancellationToken: cancellationToken);
             await privacySettingsService.EnsureCreatedAsync(user.Id, cancellationToken);
             var addLogin = await userManager.AddLoginAsync(user, new UserLoginInfo(
                 IdentityModuleConstants.ExternalLogin.GoogleScheme,
@@ -130,7 +129,7 @@ public sealed class GoogleAuthenticationService(
                 IdentityModuleConstants.ExternalLogin.GoogleScheme));
             if (!addLogin.Succeeded)
             {
-                throw RegistrationConflict();
+                throw new BusinessException(ErrorCode.GOOGLE_REGISTRATION_CONFLICT);
             }
 
             var result = await authenticationService.IssueSessionAsync(user, userAgent, cancellationToken);
@@ -140,7 +139,7 @@ public sealed class GoogleAuthenticationService(
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException
             { SqlState: PostgresErrorCodes.UniqueViolation })
         {
-            throw RegistrationConflict();
+            throw new BusinessException(ErrorCode.GOOGLE_REGISTRATION_CONFLICT);
         }
     }
 
@@ -160,17 +159,17 @@ public sealed class GoogleAuthenticationService(
         var completion = await FindUsableCompletionAsync(code, client, ExternalLoginTicketPurpose.ISSUE_SESSION, cancellationToken);
         if (completion is null)
         {
-            throw InvalidCompletion();
+            throw new BusinessException(ErrorCode.INVALID_GOOGLE_COMPLETION);
         }
 
         if (!await TryConsumeCompletionAsync(completion, cancellationToken))
         {
-            throw InvalidCompletion();
+            throw new BusinessException(ErrorCode.INVALID_GOOGLE_COMPLETION);
         }
 
         var user = await userManager.FindByIdAsync(completion.UserId.ToString());
         return user is null
-            ? throw InvalidCompletion()
+            ? throw new BusinessException(ErrorCode.INVALID_GOOGLE_COMPLETION)
             : await authenticationService.CompleteExternalLoginAsync(
                 user,
                 userAgent,
@@ -191,26 +190,26 @@ public sealed class GoogleAuthenticationService(
             cancellationToken);
         if (completion is null)
         {
-            throw InvalidCompletion();
+            throw new BusinessException(ErrorCode.INVALID_GOOGLE_COMPLETION);
         }
 
         var user = await userManager.FindByIdAsync(completion.UserId.ToString());
         if (user is null || !user.IsActive || await userManager.IsLockedOutAsync(user) ||
             await accountModerationService.IsUnavailableAsync(user.Id, cancellationToken))
         {
-            throw InvalidCompletion();
+            throw new BusinessException(ErrorCode.INVALID_GOOGLE_COMPLETION);
         }
 
         if (!await userManager.CheckPasswordAsync(user, password))
         {
             await userManager.AccessFailedAsync(user);
-            throw Failure(ErrorCode.INVALID_CREDENTIALS, "The email or password is invalid.");
+            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS with { Message = "Email hoặc mật khẩu không đúng." });
         }
 
         await userManager.ResetAccessFailedCountAsync(user);
         if (!await TryConsumeCompletionAsync(completion, cancellationToken))
         {
-            throw InvalidCompletion();
+            throw new BusinessException(ErrorCode.INVALID_GOOGLE_COMPLETION);
         }
 
         if (user.TwoFactorEnabled)
@@ -229,7 +228,7 @@ public sealed class GoogleAuthenticationService(
             IdentityModuleConstants.ExternalLogin.GoogleScheme));
         if (!addLogin.Succeeded)
         {
-            throw Failure("google_link_failed", "The Google account could not be linked.");
+            throw new BusinessException(ErrorCode.GOOGLE_LINK_FAILED);
         }
 
         return await authenticationService.CompleteExternalLoginAsync(
@@ -268,17 +267,17 @@ public sealed class GoogleAuthenticationService(
     {
         if (code.Length > 4096)
         {
-            throw InvalidCompletion();
+            throw new BusinessException(ErrorCode.INVALID_GOOGLE_COMPLETION);
         }
 
         try
         {
             var payload = RegistrationProtector(client).Unprotect(code[RegistrationCodePrefix.Length..]);
-            return JsonSerializer.Deserialize<GoogleRegistration>(payload) ?? throw InvalidCompletion();
+            return JsonSerializer.Deserialize<GoogleRegistration>(payload) ?? throw new BusinessException(ErrorCode.INVALID_GOOGLE_COMPLETION);
         }
         catch (Exception exception) when (exception is CryptographicException or FormatException or JsonException)
         {
-            throw InvalidCompletion();
+            throw new BusinessException(ErrorCode.INVALID_GOOGLE_COMPLETION);
         }
     }
 
@@ -337,18 +336,9 @@ public sealed class GoogleAuthenticationService(
         }
     }
 
-    private static BusinessException Failure(string code, string message) =>
-        new BusinessException(new ApplicationError(code, message, ApplicationErrorType.UNAUTHORIZED));
-
-    private static BusinessException InvalidCompletion() =>
-        Failure("invalid_google_completion", "The Google sign-in could not be completed.");
-
     private static BusinessException InvalidRegistrationField(string field, string message) =>
-        new(new ApplicationError(ErrorCode.VALIDATION_FAILED, message, ApplicationErrorType.VALIDATION,
-            new Dictionary<string, string[]> { [field] = [message] }));
-
-    private static BusinessException RegistrationConflict() =>
-        new(new ApplicationError("google_registration_conflict", "Hãy bắt đầu lại với Google để tiếp tục.", ApplicationErrorType.CONFLICT));
+        new(ErrorCode.VALIDATION_FAILED with { Message = message },
+            new Dictionary<string, string[]> { [field] = [message] });
 
     private sealed record GoogleRegistration(Guid UserId, string ProviderKey, string Email);
 }

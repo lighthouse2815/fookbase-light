@@ -19,6 +19,7 @@ public sealed class BirthdayService(UserProfileRepository userProfileRepository)
         return candidates
             .Where(candidate => EffectiveBirthday(candidate.DateOfBirth, today.Year) == today)
             .OrderBy(candidate => candidate.DisplayName)
+            .ThenBy(candidate => candidate.UserId)
             .Select(UserProfileMapper.ToBirthdayFriendResponse)
             .ToList();
     }
@@ -40,6 +41,7 @@ public sealed class BirthdayService(UserProfileRepository userProfileRepository)
             .Where(item => !end.HasValue || (item.Next > today && item.Next <= end.Value))
             .OrderBy(item => item.Next)
             .ThenBy(item => item.Candidate.DisplayName)
+            .ThenBy(item => item.Candidate.UserId)
             .Select(item => UserProfileMapper.ToBirthdayFriendResponse(item.Candidate))
             .ToList();
     }

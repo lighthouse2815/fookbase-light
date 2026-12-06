@@ -1,7 +1,6 @@
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Posts.DTOs.Requests;
 using Fookbase.Api.Modules.Posts.Services;
-using Fookbase.Api.Shared.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -22,9 +21,7 @@ public sealed class CommentsController(PostsUseCase useCase) : ControllerBase
 
         var result = await useCase.CreateCommentAsync(
             actorUserId, postId, request.ParentCommentId, request.Content, cancellationToken);
-        return result.Succeeded
-            ? Results.Created($"/api/posts/comments/{result.Value!.Id}", result.Value)
-            : result.Error!.ToHttpResult();
+        return Results.Created($"/api/posts/comments/{result.Id}", result);
     }
 
     [HttpPut("comments/{commentId:guid}")]
@@ -38,7 +35,7 @@ public sealed class CommentsController(PostsUseCase useCase) : ControllerBase
 
         var result = await useCase.UpdateCommentAsync(
             actorUserId, commentId, request.Content, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(result);
     }
 
     [HttpDelete("comments/{commentId:guid}")]
@@ -47,8 +44,8 @@ public sealed class CommentsController(PostsUseCase useCase) : ControllerBase
         Guid commentId,
         CancellationToken cancellationToken)
     {
-        var result = await useCase.DeleteCommentAsync(User.GetUserId(), commentId, cancellationToken);
-        return result.Succeeded ? Results.NoContent() : result.Error!.ToHttpResult();
+        await useCase.DeleteCommentAsync(User.GetUserId(), commentId, cancellationToken);
+        return Results.NoContent();
     }
 
     [HttpGet("{postId:guid}/comments")]
@@ -63,7 +60,7 @@ public sealed class CommentsController(PostsUseCase useCase) : ControllerBase
 
         var result = await useCase.GetCommentsAsync(
             viewerUserId, postId, offset, limit, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(result);
     }
 
     [HttpPut("comments/{commentId:guid}/reaction")]
@@ -77,7 +74,7 @@ public sealed class CommentsController(PostsUseCase useCase) : ControllerBase
 
         var result = await useCase.SetCommentReactionAsync(
             actorUserId, commentId, request.Type, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(result);
     }
 
     [HttpDelete("comments/{commentId:guid}/reaction")]
@@ -89,6 +86,6 @@ public sealed class CommentsController(PostsUseCase useCase) : ControllerBase
         var actorUserId = User.GetUserId();
 
         var result = await useCase.RemoveCommentReactionAsync(actorUserId, commentId, cancellationToken);
-        return result.Succeeded ? Results.Ok(result.Value) : result.Error!.ToHttpResult();
+        return Results.Ok(result);
     }
 }

@@ -8,10 +8,10 @@ using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Reels.Repositories;
 
-public sealed class ReelsRepository(FookbaseDbContextProvider dbContextProvider)
-    : EfCoreRepository<FookbaseDbContext, Post>(dbContextProvider)
+public sealed class ReelsRepository(FookbaseDbContextProvider fookbaseDbContextProvider)
+    : EfCoreRepository<FookbaseDbContext, Post>(fookbaseDbContextProvider)
 {
-    private readonly FookbaseDbContext dbContext = dbContextProvider.Context;
+    private readonly FookbaseDbContext dbContext = fookbaseDbContextProvider.Context;
 
     internal IQueryable<Guid> QueryFollowingUserIds(Guid viewerUserId) =>
         dbContext.UserFollows.AsNoTracking()

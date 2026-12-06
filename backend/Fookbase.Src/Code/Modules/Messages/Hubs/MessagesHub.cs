@@ -1,8 +1,8 @@
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
+using Fookbase.Api.Modules.Identity.Common;
+using Fookbase.Api.Modules.Messages.Services;
+using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
-using Fookbase.Api.Modules.Messages.Services;
 
 namespace Fookbase.Api.Modules.Messages.Hubs;
 
@@ -11,13 +11,13 @@ public sealed class MessagesHub : Hub
 {
     public override async Task OnConnectedAsync()
     {
-        if (Guid.TryParse(Context.User?.FindFirstValue(JwtRegisteredClaimNames.Sub), out var actorUserId))
+        if (Context.User?.GetUserIdOrNull() is Guid actorUserId)
         {
-            var presence = Context.GetHttpContext()?.RequestServices.GetRequiredService<MessagesPresenceService>();
-            if (presence is not null)
+            var messagesPresenceService = Context.GetHttpContext()?.RequestServices.GetRequiredService<MessagesPresenceService>();
+            if (messagesPresenceService is not null)
             {
-                await presence.ConnectedAsync(actorUserId, Context.ConnectionId, Context.ConnectionAborted);
-                var onlineUserIds = await presence.GetVisibleOnlineUserIdsAsync(actorUserId, Context.ConnectionAborted);
+                await messagesPresenceService.ConnectedAsync(actorUserId, Context.ConnectionId, Context.ConnectionAborted);
+                var onlineUserIds = await messagesPresenceService.GetVisibleOnlineUserIdsAsync(actorUserId, Context.ConnectionAborted);
                 await Clients.Caller.SendAsync("PresenceSnapshot", new { UserIds = onlineUserIds }, Context.ConnectionAborted);
             }
         }
@@ -27,12 +27,12 @@ public sealed class MessagesHub : Hub
 
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
-        if (Guid.TryParse(Context.User?.FindFirstValue(JwtRegisteredClaimNames.Sub), out var actorUserId))
+        if (Context.User?.GetUserIdOrNull() is Guid actorUserId)
         {
-            var presence = Context.GetHttpContext()?.RequestServices.GetRequiredService<MessagesPresenceService>();
-            if (presence is not null)
+            var messagesPresenceService = Context.GetHttpContext()?.RequestServices.GetRequiredService<MessagesPresenceService>();
+            if (messagesPresenceService is not null)
             {
-                await presence.DisconnectedAsync(actorUserId, Context.ConnectionId, CancellationToken.None);
+                await messagesPresenceService.DisconnectedAsync(actorUserId, Context.ConnectionId, CancellationToken.None);
             }
         }
 
@@ -41,11 +41,19 @@ public sealed class MessagesHub : Hub
 
     public async Task Typing(Guid conversationId, MessagesService messagesService)
     {
-        if (!Guid.TryParse(Context.User?.FindFirstValue(JwtRegisteredClaimNames.Sub), out var actorUserId))
+        if (Context.User?.GetUserIdOrNull() is not Guid actorUserId)
         {
             return;
         }
 
-        await messagesService.NotifyTypingAsync(actorUserId, conversationId, Context.ConnectionAborted);
+        try
+        {
+            await messagesService.NotifyTypingAsync(actorUserId, conversationId, Context.ConnectionAborted);
+        }
+        catch (BusinessException exception) when (exception.Error.Code == ErrorCode.CONVERSATION_NOT_FOUND.Code ||
+            exception.Error.Code == ErrorCode.CONVERSATION_ACCESS_DENIED.Code)
+        {
+            // Typing is transient and clients can send it after losing access to a conversation.
+        }
     }
 }

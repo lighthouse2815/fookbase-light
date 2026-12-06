@@ -7,7 +7,6 @@ using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Identity.Domain.Enums;
 using Fookbase.Api.Modules.Identity.Entities;
 using Fookbase.Api.Modules.Profile.Domain.Enums;
-using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.EntityFrameworkCore;
 
@@ -40,8 +39,7 @@ public sealed class OtpService(
         }
         else if (!challenge.TryRestart(codeHash, passwordHash, firstName, lastName, dateOfBirth, gender, now))
         {
-            throw new BusinessException(new ApplicationError(
-                "registration_send_limit", "Too many verification codes were requested.", ApplicationErrorType.CONFLICT));
+            throw new BusinessException(ErrorCode.REGISTRATION_SEND_LIMIT);
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -54,14 +52,13 @@ public sealed class OtpService(
         CancellationToken cancellationToken = default)
     {
         var challenge = await repository.FindRegistrationChallengeForUpdateAsync(challengeId, cancellationToken);
-        if (challenge is null) throw InvalidRegistrationCode();
+        if (challenge is null) throw new BusinessException(ErrorCode.INVALID_REGISTRATION_CODE);
 
         var now = timeProvider.GetUtcNow();
         var code = CreateCode();
         if (!challenge.TryResend(Hash(code), now))
         {
-            throw new BusinessException(new ApplicationError(
-                "registration_resend_unavailable", "A new verification code cannot be sent yet.", ApplicationErrorType.CONFLICT));
+            throw new BusinessException(ErrorCode.REGISTRATION_RESEND_UNAVAILABLE);
         }
 
         await SendRegistrationCodeAsync(challenge, code, cancellationToken);
@@ -74,15 +71,15 @@ public sealed class OtpService(
         string? code,
         CancellationToken cancellationToken = default)
     {
-        if (challengeId == Guid.Empty || !IsValidCode(code)) throw InvalidRegistrationCode();
+        if (challengeId == Guid.Empty || !IsValidCode(code)) throw new BusinessException(ErrorCode.INVALID_REGISTRATION_CODE);
         var challenge = await repository.FindRegistrationChallengeAsync(challengeId, cancellationToken);
         var now = timeProvider.GetUtcNow();
-        if (challenge is null || !challenge.IsUsableAt(now)) throw InvalidRegistrationCode();
+        if (challenge is null || !challenge.IsUsableAt(now)) throw new BusinessException(ErrorCode.INVALID_REGISTRATION_CODE);
 
         if (!MatchesHash(challenge.CodeHash, Hash(code!)))
         {
             await repository.IncrementRegistrationAttemptsAsync(challenge, now, cancellationToken);
-            throw InvalidRegistrationCode();
+            throw new BusinessException(ErrorCode.INVALID_REGISTRATION_CODE);
         }
 
         return (challenge, now);
@@ -97,7 +94,7 @@ public sealed class OtpService(
     {
         var codeHash = Hash(code);
         var consumed = await repository.TryConsumeRegistrationChallengeAsync(challenge, now, codeHash, cancellationToken);
-        if (consumed != 1) throw InvalidRegistrationCode();
+        if (consumed != 1) throw new BusinessException(ErrorCode.INVALID_REGISTRATION_CODE);
     }
 
     public async Task SendPasswordResetAsync(
@@ -129,8 +126,7 @@ public sealed class OtpService(
             logger.LogWarning(exception, "Unable to send password reset SMS for user {UserId}.", userId);
             repository.RemovePasswordResetOtp(challenge);
             await unitOfWork.SaveChangesAsync(cancellationToken);
-            throw new BusinessException(new ApplicationError(
-                ErrorCode.SMS_UNAVAILABLE, ErrorCode.SMS_UNAVAILABLE.Message, ApplicationErrorType.CONFLICT));
+            throw new BusinessException(ErrorCode.SMS_UNAVAILABLE);
         }
     }
 
@@ -140,7 +136,7 @@ public sealed class OtpService(
         string? code,
         CancellationToken cancellationToken = default)
     {
-        if (!IsValidCode(code)) throw InvalidPasswordReset();
+        if (!IsValidCode(code)) throw new BusinessException(ErrorCode.INVALID_PASSWORD_RESET);
         var challenge = await repository.FindPasswordResetOtpAsync(userId, phoneNumber, cancellationToken);
         var now = timeProvider.GetUtcNow();
         if (challenge is null || !challenge.IsUsableAt(now) || !MatchesHash(challenge.CodeHash, Hash(code!)))
@@ -149,7 +145,7 @@ public sealed class OtpService(
             {
                 await repository.IncrementPasswordResetAttemptsAsync(challenge, now, cancellationToken);
             }
-            throw InvalidPasswordReset();
+            throw new BusinessException(ErrorCode.INVALID_PASSWORD_RESET);
         }
 
         return (challenge, now);
@@ -163,7 +159,7 @@ public sealed class OtpService(
     {
         var codeHash = Hash(code);
         var consumed = await repository.TryConsumePasswordResetOtpAsync(challenge, now, codeHash, cancellationToken);
-        if (consumed != 1) throw InvalidPasswordReset();
+        if (consumed != 1) throw new BusinessException(ErrorCode.INVALID_PASSWORD_RESET);
     }
 
     private async Task SendRegistrationCodeAsync(RegistrationChallenge challenge, string code, CancellationToken cancellationToken)
@@ -177,9 +173,9 @@ public sealed class OtpService(
             logger.LogWarning(exception, "Unable to deliver a registration verification code through {ContactKind}.", challenge.ContactKind);
             await repository.DeleteAsync(challenge, cancellationToken: cancellationToken);
             await unitOfWork.SaveChangesAsync(cancellationToken);
-            throw new BusinessException(new ApplicationError(
-                challenge.ContactKind == ContactKind.EMAIL ? "email_delivery_unavailable" : "sms_delivery_unavailable",
-                "The verification code could not be delivered.", ApplicationErrorType.CONFLICT));
+            throw new BusinessException(challenge.ContactKind == ContactKind.EMAIL
+                ? ErrorCode.EMAIL_DELIVERY_UNAVAILABLE
+                : ErrorCode.SMS_DELIVERY_UNAVAILABLE);
         }
     }
 
@@ -192,10 +188,4 @@ public sealed class OtpService(
 
     private static bool MatchesHash(string expected, string supplied) =>
         CryptographicOperations.FixedTimeEquals(Convert.FromHexString(expected), Convert.FromHexString(supplied));
-
-    private static BusinessException InvalidRegistrationCode() =>
-        new(new ApplicationError("invalid_registration_code", "The verification code is invalid or expired.", ApplicationErrorType.UNAUTHORIZED));
-
-    private static BusinessException InvalidPasswordReset() =>
-        new(new ApplicationError(ErrorCode.INVALID_PASSWORD_RESET, ErrorCode.INVALID_PASSWORD_RESET.Message, ApplicationErrorType.VALIDATION));
 }

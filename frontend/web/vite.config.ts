@@ -30,8 +30,12 @@ function seo(siteUrl: string): Plugin {
           { tag: 'script', children: `(() => {
             const pathname = window.location.pathname;
             let hasSession = false;
+            let catClawEnabled = true;
             try {
               hasSession = Boolean(JSON.parse(localStorage.getItem('fookbase.session') ?? 'null'));
+            } catch {}
+            try {
+              catClawEnabled = JSON.parse(localStorage.getItem('fookbase.preferences') ?? '{}')?.catClawEnabled !== false;
             } catch {}
             if (pathname !== '/' || hasSession) {
               const style = document.createElement('style');
@@ -40,7 +44,7 @@ function seo(siteUrl: string): Plugin {
             }
 
             const route = pathname.toLowerCase().replace(/[/]+$/, '');
-            if ((pathname === '/' || route === '/login' || route === '/feed') && window.matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+            if (catClawEnabled && (pathname === '/' || route === '/login' || route === '/feed') && window.matchMedia('(prefers-reduced-motion: no-preference)').matches) {
               const root = document.documentElement;
               root.dataset.catClawCover = 'startup';
               window.setTimeout(() => {

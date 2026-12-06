@@ -1,6 +1,5 @@
 using System.Text;
 using Fookbase.Api.Modules.Pages.Entities;
-using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Shared.ErrorHandling;
 
 namespace Fookbase.Api.Modules.Pages.Common;
@@ -10,52 +9,59 @@ internal static class PagePagination
     internal const int DefaultPageSize = 20;
     internal const int MaximumPageSize = 50;
 
-    internal static bool TryPagination(int limit, out ApplicationError? error)
+    internal static void ValidateLimit(int limit)
     {
-        error = limit is < 1 or > MaximumPageSize
-            ? new ApplicationError(ErrorCode.INVALID_PAGINATION, $"Limit must be between 1 and {MaximumPageSize}.", ApplicationErrorType.VALIDATION)
-            : null;
-        return error is null;
+        if (limit is < 1 or > MaximumPageSize)
+        {
+            throw new BusinessException(ErrorCode.INVALID_PAGINATION with
+            {
+                Message = $"Số kết quả phải từ 1 đến {MaximumPageSize}."
+            });
+        }
     }
 
     internal static string EncodeTimelineCursor(DateTimeOffset timestamp, Guid id) =>
         Convert.ToBase64String(Encoding.UTF8.GetBytes($"{timestamp.UtcDateTime.Ticks}:{id:D}"));
 
-    internal static bool TryDecodeTimelineCursor(string? cursor, out DateTimeOffset? timestamp, out Guid? id)
+    internal static (DateTimeOffset? Timestamp, Guid? Id) DecodeTimelineCursor(string? cursor)
     {
-        timestamp = null;
-        id = null;
-        if (string.IsNullOrWhiteSpace(cursor)) return true;
+        if (string.IsNullOrWhiteSpace(cursor)) return (null, null);
         try
         {
             var parts = Encoding.UTF8.GetString(Convert.FromBase64String(cursor)).Split(':');
-            if (parts.Length != 2 || !long.TryParse(parts[0], out var ticks) || !Guid.TryParse(parts[1], out var parsedId)) return false;
-            timestamp = new DateTimeOffset(new DateTime(ticks, DateTimeKind.Utc));
-            id = parsedId;
-            return true;
+            if (parts.Length != 2 || !long.TryParse(parts[0], out var ticks) ||
+                ticks < DateTime.MinValue.Ticks || ticks > DateTime.MaxValue.Ticks || !Guid.TryParse(parts[1], out var id))
+            {
+                throw new BusinessException(ErrorCode.INVALID_PAGE_CURSOR);
+            }
+
+            return (new DateTimeOffset(ticks, TimeSpan.Zero), id);
         }
-        catch (FormatException) { return false; }
+        catch (FormatException)
+        {
+            throw new BusinessException(ErrorCode.INVALID_PAGE_CURSOR);
+        }
     }
 
     internal static string EncodeNameCursor(Page page) =>
         Convert.ToBase64String(Encoding.UTF8.GetBytes($"{Convert.ToBase64String(Encoding.UTF8.GetBytes(page.Name))}:{page.Id:D}"));
 
-    internal static bool TryDecodeNameCursor(string? cursor, out string? name, out Guid? id)
+    internal static (string? Name, Guid? Id) DecodeNameCursor(string? cursor)
     {
-        name = null;
-        id = null;
-        if (string.IsNullOrWhiteSpace(cursor)) return true;
+        if (string.IsNullOrWhiteSpace(cursor)) return (null, null);
         try
         {
             var parts = Encoding.UTF8.GetString(Convert.FromBase64String(cursor)).Split(':');
-            if (parts.Length != 2 || !Guid.TryParse(parts[1], out var parsedId)) return false;
-            name = Encoding.UTF8.GetString(Convert.FromBase64String(parts[0]));
-            id = parsedId;
-            return true;
-        }
-        catch (FormatException) { return false; }
-    }
+            if (parts.Length != 2 || !Guid.TryParse(parts[1], out var id))
+            {
+                throw new BusinessException(ErrorCode.INVALID_PAGE_CURSOR);
+            }
 
-    internal static ApplicationError InvalidCursor() =>
-        new("invalid_cursor", "The cursor is invalid.", ApplicationErrorType.VALIDATION);
+            return (Encoding.UTF8.GetString(Convert.FromBase64String(parts[0])), id);
+        }
+        catch (FormatException)
+        {
+            throw new BusinessException(ErrorCode.INVALID_PAGE_CURSOR);
+        }
+    }
 }

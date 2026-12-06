@@ -1,4 +1,5 @@
 import * as React from 'react'
+import BrandIcon from '../../shared/components/BrandIcon.tsx'
 
 export default function LandingContent(): React.ReactElement {
   return (
@@ -7,7 +8,7 @@ export default function LandingContent(): React.ReactElement {
       <header className="border-b border-border bg-surface/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
           <a href="/" className="flex items-center gap-2.5 text-text no-underline" aria-label="Fookbase">
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-primary text-xl font-extrabold text-white">f</span>
+            <BrandIcon className="h-14 w-14" />
             <span className="font-heading text-xl font-extrabold tracking-tight">Fookbase</span>
           </a>
           <nav className="hidden items-center gap-5 text-sm font-semibold text-text-muted sm:flex" aria-label="Điều hướng trang chủ">
@@ -47,7 +48,7 @@ export default function LandingContent(): React.ReactElement {
           <aside className="rounded-3xl border border-border bg-surface p-4 shadow-xl shadow-black/10 sm:p-5" aria-label="Những điều bạn có thể làm trên Fookbase">
             <div className="rounded-2xl bg-surface-2 p-4 sm:p-5">
               <div className="flex items-center gap-3">
-                <span className="grid h-11 w-11 place-items-center rounded-full bg-primary text-lg font-extrabold text-white" aria-hidden="true">f</span>
+                <BrandIcon className="h-14 w-14" />
                 <div>
                   <p className="font-heading text-base font-bold text-text">Cùng nhau, gần hơn</p>
                   <p className="text-sm text-text-muted">Chia sẻ, theo dõi và trò chuyện.</p>

@@ -28,8 +28,7 @@ public sealed class ValidSuspensionAttribute : ValidationAttribute
         var request = (SuspendUserRequest)value;
         if (request.SuspendedUntilUtc is { } until)
         {
-            var timeProvider = validationContext.GetService(typeof(TimeProvider)) as TimeProvider ?? TimeProvider.System;
-            var now = timeProvider.GetUtcNow();
+            var now = DateTimeOffset.UtcNow;
             return until > now && until <= now.AddHours(MaximumSuspensionHours)
                 ? ValidationResult.Success
                 : new ValidationResult("Thời điểm kết thúc đình chỉ phải trong tương lai và không quá 365 ngày.",

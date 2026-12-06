@@ -8,10 +8,10 @@ namespace Fookbase.Api.Modules.Groups.DTOs.Requests;
 
 public sealed record UpdateGroupRequest(
     [Required(ErrorMessage = "Tên nhóm là bắt buộc.")]
-    [TrimmedStringLength(120)]
+    [TrimmedStringLength(120, ErrorMessage = "Tên nhóm không được vượt quá {1} ký tự.")]
     string Name,
 
-    [TrimmedStringLength(Group.MaximumDescriptionLength)]
+    [TrimmedStringLength(Group.MaximumDescriptionLength, ErrorMessage = "Mô tả nhóm không được vượt quá {1} ký tự.")]
     string? Description,
 
     [Required(ErrorMessage = "Quyền riêng tư của nhóm là bắt buộc.")]

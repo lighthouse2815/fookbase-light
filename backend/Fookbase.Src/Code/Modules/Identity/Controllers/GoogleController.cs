@@ -5,6 +5,7 @@ using Fookbase.Api.Modules.Identity.Config;
 using Fookbase.Api.Modules.Identity.DTOs.Requests;
 using Fookbase.Api.Modules.Identity.DTOs.Responses;
 using Fookbase.Api.Modules.Identity.Services;
+using Fookbase.Api.Modules.Mobile.Config;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -17,6 +18,7 @@ namespace Fookbase.Api.Modules.Identity.Controllers;
 [Route("api/auth")]
 public sealed class GoogleController(
     GoogleAuthenticationOptions googleOptions,
+    GoogleMobileOptions mobileOptions,
     IGoogleExternalIdentityReader identityReader,
     GoogleAuthenticationService googleAuthentication) : ControllerBase
 {
@@ -24,10 +26,7 @@ public sealed class GoogleController(
     [AllowAnonymous]
     public IResult GetExternalProviders(string? client = null) =>
         Results.Ok(ApiResponse.Success(new ExternalAuthenticationProvidersResponse(googleOptions.Enabled,
-            googleOptions.Enabled && (client is null
-                ? googleOptions.IsMobileClientEnabled(IdentityModuleConstants.ExternalLogin.Clients.Mobile) ||
-                  googleOptions.IsMobileClientEnabled(IdentityModuleConstants.ExternalLogin.Clients.ZolaMobile)
-                : googleOptions.IsMobileClientEnabled(client))), HttpContext));
+            client is null ? mobileOptions.HasEnabledClient : mobileOptions.IsClientEnabled(client)), HttpContext));
 
     [HttpGet("google/start")]
     [AllowAnonymous]
@@ -37,12 +36,12 @@ public sealed class GoogleController(
     {
         if (!googleOptions.Enabled)
         {
-            throw GoogleUnavailable();
+            throw new BusinessException(ErrorCode.GOOGLE_UNAVAILABLE);
         }
 
         if (!IsSupportedGoogleClient(client))
         {
-            throw InvalidGoogleClient();
+            throw new BusinessException(ErrorCode.INVALID_GOOGLE_CLIENT);
         }
 
         return Results.Challenge(
@@ -61,19 +60,19 @@ public sealed class GoogleController(
     {
         if (!googleOptions.Enabled)
         {
-            throw GoogleUnavailable();
+            throw new BusinessException(ErrorCode.GOOGLE_UNAVAILABLE);
         }
 
         if (!IsSupportedGoogleClient(client))
         {
-            throw InvalidGoogleClient();
+            throw new BusinessException(ErrorCode.INVALID_GOOGLE_CLIENT);
         }
 
-        var identity = await identityReader.ReadAsync(HttpContext, cancellationToken);
-        if (identity.Client is not null)
+        var identity = await identityReader.ReadAsync(HttpContext, cancellationToken) ?? throw new BusinessException(ErrorCode.INVALID_GOOGLE_IDENTITY);
+        if (identity.Properties?.GetString(IdentityModuleConstants.ExternalLogin.ClientItem) is not null)
         {
             // Native OAuth state must only be redeemed through its PKCE-bound callback.
-            throw InvalidGoogleClient();
+            throw new BusinessException(ErrorCode.INVALID_GOOGLE_CLIENT);
         }
 
         var completion = await googleAuthentication.CreateCompletionAsync(
@@ -103,12 +102,12 @@ public sealed class GoogleController(
     {
         if (!googleOptions.Enabled)
         {
-            throw GoogleUnavailable();
+            throw new BusinessException(ErrorCode.GOOGLE_UNAVAILABLE);
         }
 
         if (!IsSupportedGoogleClient(request.Client))
         {
-            throw InvalidGoogleClient();
+            throw new BusinessException(ErrorCode.INVALID_GOOGLE_CLIENT);
         }
 
         var result = await googleAuthentication.ExchangeAsync(
@@ -130,12 +129,12 @@ public sealed class GoogleController(
     {
         if (!googleOptions.Enabled)
         {
-            throw GoogleUnavailable();
+            throw new BusinessException(ErrorCode.GOOGLE_UNAVAILABLE);
         }
 
         if (!IsSupportedGoogleClient(request.Client))
         {
-            throw InvalidGoogleClient();
+            throw new BusinessException(ErrorCode.INVALID_GOOGLE_CLIENT);
         }
 
         var result = await googleAuthentication.LinkExistingAsync(
@@ -149,14 +148,4 @@ public sealed class GoogleController(
 
     private static bool IsSupportedGoogleClient(string? client) => client is
         IdentityModuleConstants.ExternalLogin.Clients.Web or IdentityModuleConstants.ExternalLogin.Clients.ZolaLight;
-
-    private static BusinessException InvalidGoogleClient() => new(new ApplicationError(
-        "invalid_google_client",
-        "The Google authentication client is unsupported.",
-        ApplicationErrorType.VALIDATION));
-
-    private static BusinessException GoogleUnavailable() => new(new ApplicationError(
-        "google_unavailable",
-        "Google authentication is unavailable.",
-        ApplicationErrorType.NOT_FOUND));
 }

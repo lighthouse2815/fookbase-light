@@ -2,6 +2,7 @@ using Fookbase.Api.Modules.Admin.Domain.Enums;
 using Fookbase.Api.Modules.Admin.DTOs.Responses;
 using Fookbase.Api.Modules.Groups.Domain.Enums;
 using Fookbase.Api.Modules.Groups.Entities;
+using Fookbase.Api.Modules.Media.Domain.Enums;
 using Fookbase.Api.Modules.Pages.Domain.Enums;
 using Fookbase.Api.Modules.Pages.Entities;
 using Fookbase.Api.Modules.Admin.Entities;
@@ -13,10 +14,10 @@ using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Admin.Repositories;
 
-public sealed class AdminRepository(FookbaseDbContextProvider dbContextProvider)
-    : EfCoreRepository<FookbaseDbContext, ModerationAction>(dbContextProvider)
+public sealed class AdminRepository(FookbaseDbContextProvider fookbaseDbContextProvider)
+    : EfCoreRepository<FookbaseDbContext, ModerationAction>(fookbaseDbContextProvider)
 {
-    private readonly FookbaseDbContext dbContext = dbContextProvider.Context;
+    private readonly FookbaseDbContext dbContext = fookbaseDbContextProvider.Context;
 
     internal Task<UserModerationState?> FindModerationStateAsync(Guid userId, CancellationToken cancellationToken) =>
         dbContext.UserModerationStates.AsNoTracking().SingleOrDefaultAsync(item => item.UserId == userId, cancellationToken);
@@ -140,6 +141,9 @@ public sealed class AdminRepository(FookbaseDbContextProvider dbContextProvider)
                     Id = page.Id,
                     Name = page.Name,
                     Username = page.Username,
+                    AvatarUrl = page.AvatarMedia != null &&
+                        page.AvatarMedia.MediaType == MediaType.IMAGE && page.AvatarMedia.DeletedAtUtc == null
+                        ? page.AvatarMedia.Url : null,
                     OwnerUserId = page.Members.Where(member => member.Role == PageRole.OWNER)
                         .Select(member => (Guid?)member.UserId).FirstOrDefault() ?? page.CreatedByUserId,
                     OwnerUsername = page.Members.Where(member => member.Role == PageRole.OWNER)

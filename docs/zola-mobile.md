@@ -51,6 +51,10 @@ Backend cần bật Google và cấu hình `GoogleAuthentication__ZolaMobileCall
 `EXPO_PUBLIC_MOBILE_CALLBACK_URL`. Callback phải là HTTPS App Link đã được xác minh. App chỉ
 nhận completion code và state; access token và refresh token không nằm trong URL.
 
+Backend gom luồng Google OAuth dành cho mobile và Expo push trong
+`backend/Fookbase.Src/Code/Modules/Mobile`. Zola Mobile tiếp tục gọi Google OAuth qua
+`/api/auth/google/mobile`.
+
 `frontend/mobile` dùng `GoogleAuthentication__MobileCallbackUrl`, còn Zola dùng
 `GoogleAuthentication__ZolaMobileCallbackUrl`; hai app không dùng chung callback/App Link.
 

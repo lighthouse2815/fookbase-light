@@ -1,59 +1,118 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { ApiError } from '../../api/client'
+import { useState } from 'react'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { eventsApi } from '../../api/events'
-import type { Event, EventParticipant } from '../../api/events'
-import type { Post } from '../../api/posts'
 import { resolveProfileImageUrl } from '../../api/users'
+import { useAuth } from '../../auth/useAuth'
+import AppDialog from '../../shared/components/AppDialog'
+import PaginationControls from '../../shared/components/PaginationControls'
+import { showToast } from '../../shared/toastState'
+import LivePostCard from '../feed/components/LivePostCard'
+import EventAvatar from './EventAvatar'
+import EventIcon from './EventIcon'
+import EventInviteDialog from './EventInviteDialog'
+import EventPostComposer from './EventPostComposer'
+import './events.css'
+import './eventDetail.css'
+
+const dateFormat = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'full', timeStyle: 'short' })
+const statusLabels = { draft: 'Bản nháp', published: 'Đã công bố', cancelled: 'Đã hủy' }
+const confirmations = {
+  publish: { title: 'Công bố sự kiện?', message: 'Sự kiện sẽ hiển thị với người có quyền xem theo cài đặt riêng tư bạn đã chọn.', button: 'Công bố sự kiện', success: 'Đã công bố sự kiện.' },
+  cancel: { title: 'Hủy sự kiện?', message: 'Người đã phản hồi sẽ được thông báo. Sự kiện đã hủy sẽ không nhận thêm đăng ký tham gia.', button: 'Hủy sự kiện', success: 'Đã hủy sự kiện.' },
+  delete: { title: 'Xóa sự kiện?', message: 'Sự kiện sẽ bị xóa khỏi danh sách. Bạn không thể khôi phục bằng giao diện sau khi xóa.', button: 'Xóa sự kiện', success: 'Đã xóa sự kiện.' },
+}
 
 export default function EventDetailPage() {
   const { eventId = '' } = useParams()
-  const [event, setEvent] = useState<Event | null>(null)
-  const [participants, setParticipants] = useState<EventParticipant[]>([])
-  const [posts, setPosts] = useState<Post[]>([])
-  const [content, setContent] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const { session } = useAuth()
+  const cache = useQueryClient()
+  const navigate = useNavigate()
+  const [params, setParams] = useSearchParams()
+  const [confirmation, setConfirmation] = useState<keyof typeof confirmations | null>(null)
+  const [failedCover, setFailedCover] = useState<string | null>(null)
+  const detailKey = ['events', session?.user.id, 'detail', eventId]
+  const detail = useQuery({ queryKey: detailKey, queryFn: ({ signal }) => eventsApi.get(eventId, { signal }) })
+  const event = detail.data
+  const people = useInfiniteQuery({
+    queryKey: ['events', session?.user.id, 'participants', eventId], enabled: !!event, initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) => eventsApi.participants(eventId, pageParam, { signal }),
+    getNextPageParam: (page) => page.items.length > 0 && page.offset + page.items.length < page.total ? page.offset + page.items.length : undefined,
+  })
+  const posts = useInfiniteQuery({
+    queryKey: ['events', session?.user.id, 'posts', eventId], enabled: !!event, initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) => eventsApi.posts(eventId, pageParam, { signal }),
+    getNextPageParam: (page) => page.items.length > 0 && page.offset + page.items.length < page.total ? page.offset + page.items.length : undefined,
+  })
+  const rsvp = useMutation({
+    mutationFn: async (status: 'going' | 'interested' | null) => { if (status) await eventsApi.rsvp(eventId, status); else await eventsApi.removeRsvp(eventId) },
+    onSuccess: async () => { showToast('Đã cập nhật phản hồi của bạn.', 'success'); await cache.invalidateQueries({ queryKey: ['events', session?.user.id] }) },
+    onError: (reason) => showToast(reason instanceof Error ? reason.message : 'Không thể cập nhật phản hồi.'),
+  })
+  const management = useMutation({
+    mutationFn: async (kind: keyof typeof confirmations) => {
+      if (kind === 'delete') { await eventsApi.delete(eventId); return }
+      return kind === 'publish' ? await eventsApi.publish(eventId) : await eventsApi.cancel(eventId)
+    },
+    onSuccess: (updated, kind) => {
+      showToast(confirmations[kind].success, 'success')
+      setConfirmation(null)
+      if (kind === 'delete') {
+        navigate('/events?view=mine', { replace: true })
+        cache.removeQueries({ queryKey: ['events', session?.user.id, 'detail', eventId], exact: true })
+        void cache.invalidateQueries({ queryKey: ['events', session?.user.id], refetchType: 'inactive' })
+      } else if (updated) {
+        cache.setQueryData(detailKey, updated)
+        void cache.invalidateQueries({ queryKey: ['events', session?.user.id] })
+      }
+    },
+  })
+  const ask = (kind: keyof typeof confirmations) => { management.reset(); setConfirmation(kind) }
+  const participants = people.data?.pages.flatMap((page) => page.items) ?? []
+  const discussion = posts.data?.pages.flatMap((page) => page.items) ?? []
+  const onlineUrl = event?.onlineUrl && /^https?:\/\//i.test(event.onlineUrl) ? event.onlineUrl : null
+  const refreshPosts = () => { void cache.invalidateQueries({ queryKey: ['events', session?.user.id, 'posts', eventId] }) }
 
-  const load = useCallback(async () => {
-    try {
-      const [detail, people, discussion] = await Promise.all([eventsApi.get(eventId), eventsApi.participants(eventId), eventsApi.posts(eventId)])
-      setEvent(detail)
-      setParticipants(people.items)
-      setPosts(discussion.items)
-    } catch (reason) {
-      setError(reason instanceof ApiError ? reason.message : 'Không thể tải sự kiện.')
-    }
-  }, [eventId])
+  if (detail.isPending) return <div className="event-detail-page" role="status">Đang tải sự kiện…</div>
+  if (!event) return <div className="event-detail-page"><div className="event-detail-panel"><p role="alert" className="text-danger">{detail.error instanceof Error ? detail.error.message : 'Không thể tải sự kiện.'}</p><div className="mt-4 flex gap-3"><Link to="/events" className="event-button">Quay lại sự kiện</Link><button type="button" className="event-button event-button-primary" onClick={() => void detail.refetch()}>Thử lại</button></div></div></div>
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => { void load() }, 0)
-    return () => window.clearTimeout(timer)
-  }, [load])
+  return <div className="event-detail-page">
+    <Link to="/events" className="event-detail-back"><EventIcon name="back" />Sự kiện</Link>
+    <header className="event-detail-header">
+      <div className="event-detail-cover">{event.coverUrl && failedCover !== event.coverUrl ? <img src={resolveProfileImageUrl(event.coverUrl)} alt="" onError={() => setFailedCover(event.coverUrl)} /> : <EventIcon name="calendar" />}</div>
+      <div className="event-detail-intro">
+        <div className="event-detail-badges"><span>{statusLabels[event.status]}</span><span><EventIcon name={event.privacy === 'public' ? 'globe' : 'lock'} />{event.privacy === 'public' ? 'Công khai' : 'Riêng tư'}</span></div>
+        <p className="event-detail-date">{dateFormat.format(new Date(event.startsAtUtc))}</p>
+        <h1>{event.name}</h1>
+        <div className="event-detail-host"><EventAvatar name={event.displayHost.name} avatarUrl={event.displayHost.avatarUrl} /><span>Được tổ chức bởi <strong>{event.displayHost.name}</strong></span></div>
+        <div className="event-detail-toolbar">
+          {event.status === 'published' && <div className="event-detail-rsvp"><button type="button" className={`event-button ${event.viewerRsvpStatus === 'going' ? 'event-button-selected' : 'event-button-primary'}`} disabled={rsvp.isPending || management.isPending} aria-pressed={event.viewerRsvpStatus === 'going'} onClick={() => rsvp.mutate(event.viewerRsvpStatus === 'going' ? null : 'going')}><EventIcon name="check" />{event.viewerRsvpStatus === 'going' ? 'Đã đăng ký tham gia' : 'Sẽ tham gia'}</button><button type="button" className={`event-button ${event.viewerRsvpStatus === 'interested' ? 'event-button-selected' : ''}`} disabled={rsvp.isPending || management.isPending} aria-pressed={event.viewerRsvpStatus === 'interested'} onClick={() => rsvp.mutate(event.viewerRsvpStatus === 'interested' ? null : 'interested')}><EventIcon name="star" />{event.viewerRsvpStatus === 'interested' ? 'Đã quan tâm' : 'Quan tâm'}</button>{event.viewerRsvpStatus && <button type="button" className="event-button" disabled={rsvp.isPending || management.isPending} onClick={() => rsvp.mutate(null)}>Xóa phản hồi</button>}</div>}
+          {event.canManage && <div className="event-detail-manage"><Link to={`/events/${event.id}/edit`} className="event-button">Chỉnh sửa</Link>{event.status === 'published' && <button type="button" className="event-button" disabled={management.isPending} onClick={() => setParams({ invite: '1' })}><EventIcon name="mail" />Mời tham gia</button>}{event.status === 'draft' && <button type="button" className="event-button event-button-primary" disabled={management.isPending} onClick={() => ask('publish')}>Công bố</button>}{event.status === 'published' && <button type="button" className="event-button event-detail-danger" disabled={management.isPending || rsvp.isPending} onClick={() => ask('cancel')}>Hủy sự kiện</button>}<button type="button" className="event-button event-detail-danger" disabled={management.isPending || rsvp.isPending} onClick={() => ask('delete')}>Xóa</button></div>}
+        </div>
+      </div>
+    </header>
 
-  const rsvp = async (status: 'going' | 'interested') => { await eventsApi.rsvp(eventId, status); await load() }
-  const removeRsvp = async () => { await eventsApi.removeRsvp(eventId); await load() }
-  const createDiscussionPost = async (formEvent: React.FormEvent) => {
-    formEvent.preventDefault()
-    if (!content.trim()) return
-    await eventsApi.createPost(eventId, content)
-    setContent('')
-    await load()
-  }
+    <div className="event-detail-columns">
+      <div className="event-detail-main">
+        <section className="event-detail-panel"><h2>Giới thiệu sự kiện</h2><dl className="event-detail-facts"><div><dt><EventIcon name="calendar" />Thời gian</dt><dd>{dateFormat.format(new Date(event.startsAtUtc))}{event.endsAtUtc && <span>Kết thúc: {dateFormat.format(new Date(event.endsAtUtc))}</span>}</dd></div><div><dt><EventIcon name={event.locationType === 'online' ? 'globe' : 'pin'} />{event.locationType === 'online' ? 'Trực tuyến' : 'Địa điểm'}</dt><dd>{event.locationType === 'online' ? onlineUrl ? <a href={onlineUrl} target="_blank" rel="noreferrer">Tham gia sự kiện trực tuyến ↗</a> : 'Liên kết chưa được cập nhật' : <>{event.locationName || 'Địa điểm sẽ được cập nhật'}{event.address && <span>{event.address}</span>}</>}</dd></div></dl>{event.description ? <p className="event-detail-description">{event.description}</p> : <p className="text-sm text-text-muted">Người tổ chức chưa thêm mô tả.</p>}</section>
+        <section className="event-detail-panel"><div className="event-detail-section-heading"><h2>Thảo luận</h2><span>{posts.data?.pages[0]?.total ?? 0} bài viết</span></div>{event.canPost && <EventPostComposer eventId={eventId} />}
+          {posts.isPending ? <p className="mt-4 text-sm text-text-muted" role="status">Đang tải bài thảo luận…</p> : posts.isError && !posts.data ? <div role="alert" className="mt-4 text-sm text-danger"><p>{posts.error instanceof Error ? posts.error.message : 'Không thể tải thảo luận.'}</p><button type="button" className="event-button mt-3" onClick={() => void posts.refetch()}>Thử lại</button></div> : !discussion.length && <p className="py-6 text-center text-sm text-text-muted">Chưa có bài thảo luận. Hãy bắt đầu cuộc trò chuyện.</p>}
+          <div className="mt-5 grid gap-4">{discussion.map((post) => <LivePostCard key={post.id} post={post} currentUserId={session!.user.id} onPostUpdated={refreshPosts} onPostDeleted={refreshPosts} />)}</div>
+          <div className="mt-4"><PaginationControls hasMore={!!posts.hasNextPage} isLoading={posts.isFetchingNextPage} error={posts.isFetchNextPageError ? 'Không thể tải thêm bài thảo luận.' : null} label="Xem thêm bài thảo luận" onLoadMore={() => void posts.fetchNextPage()} /></div>
+        </section>
+      </div>
+      <aside className="event-detail-panel event-detail-people"><h2>Người tham gia</h2><div className="event-detail-counts"><span><strong>{event.goingCount.toLocaleString('vi-VN')}</strong>Sẽ tham gia</span><span><strong>{event.interestedCount.toLocaleString('vi-VN')}</strong>Quan tâm</span></div>
+        {people.isPending ? <p className="text-sm text-text-muted" role="status">Đang tải người tham gia…</p> : people.isError && !people.data ? <div role="alert" className="text-sm text-danger"><p>{people.error instanceof Error ? people.error.message : 'Không thể tải người tham gia.'}</p><button type="button" className="event-button mt-3" onClick={() => void people.refetch()}>Thử lại</button></div> : !participants.length && <p className="text-sm text-text-muted">Chưa có người phản hồi.</p>}
+        <ul className="event-detail-participants">{participants.map((person) => <li key={person.userId}><Link to={`/profile/${person.userId}`}><EventAvatar name={person.displayName} avatarUrl={person.avatarUrl} /><span><strong>{person.displayName}</strong><small>{person.status === 'going' ? 'Sẽ tham gia' : 'Quan tâm'}</small></span></Link></li>)}</ul>
+        <PaginationControls hasMore={!!people.hasNextPage} isLoading={people.isFetchingNextPage} error={people.isFetchNextPageError ? 'Không thể tải thêm người tham gia.' : null} label="Xem thêm người tham gia" onLoadMore={() => void people.fetchNextPage()} />
+      </aside>
+    </div>
 
-  if (error) return <main className="mx-auto max-w-3xl p-5 text-red-400">{error} <Link to="/events">Quay lại sự kiện</Link></main>
-  if (!event) return <main className="p-5 text-text-muted">Đang tải sự kiện…</main>
-
-  return <main className="mx-auto min-h-screen max-w-3xl px-3 py-5">
-    <Link to="/events" className="text-sm text-primary">← Sự kiện</Link>
-    {event.coverUrl && <img src={resolveProfileImageUrl(event.coverUrl)} alt="" className="mt-4 h-64 w-full rounded-xl object-cover" />}
-    <section className="mt-4 rounded-xl border border-border bg-surface p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase text-primary">{event.status} · {event.privacy}</p><h1 className="font-heading text-3xl font-bold text-text">{event.name}</h1><p className="mt-2 text-text-muted">Được tổ chức bởi {event.displayHost.name}</p></div>{event.canManage && <div className="flex gap-2">{event.status === 'draft' && <button type="button" onClick={() => void eventsApi.publish(event.id).then(load)} className="rounded bg-primary px-3 py-2 text-sm text-white">Công bố</button>}{event.status === 'published' && <button type="button" onClick={() => void eventsApi.cancel(event.id).then(load)} className="rounded border border-red-500/50 px-3 py-2 text-sm text-red-400">Hủy sự kiện</button>}</div>}</div>
-      <p className="mt-4 text-text">{new Date(event.startsAtUtc).toLocaleString()}{event.endsAtUtc && ` – ${new Date(event.endsAtUtc).toLocaleString()}`}</p>
-      {event.locationType === 'online' ? <a className="mt-2 block text-primary" href={event.onlineUrl ?? undefined} target="_blank" rel="noreferrer">Tham gia sự kiện trực tuyến</a> : <p className="mt-2 text-text-muted">{event.locationName || event.address || 'Địa điểm sẽ được cập nhật sau'}</p>}
-      {event.description && <p className="mt-4 whitespace-pre-wrap text-text">{event.description}</p>}
-      <div className="mt-5 flex flex-wrap gap-2"><button type="button" onClick={() => void rsvp('going')} className="rounded bg-primary px-3 py-2 text-sm text-white">{event.viewerRsvpStatus === 'going' ? 'Sẽ tham gia ✓' : 'Sẽ tham gia'} ({event.goingCount})</button><button type="button" onClick={() => void rsvp('interested')} className="rounded border border-border px-3 py-2 text-sm text-text">Quan tâm ({event.interestedCount})</button>{event.viewerRsvpStatus && <button type="button" onClick={() => void removeRsvp()} className="rounded border border-border px-3 py-2 text-sm text-text-muted">Xóa phản hồi</button>}</div>
-    </section>
-    <section className="mt-5 rounded-xl border border-border bg-surface p-5"><h2 className="font-heading text-xl font-bold text-text">Người tham gia</h2><div className="mt-3 flex flex-wrap gap-2">{participants.map((participant) => <span key={participant.userId} className="rounded-full bg-surface-2 px-3 py-1 text-sm text-text">{participant.displayName} · {participant.status}</span>)}{participants.length === 0 && <p className="text-sm text-text-muted">Chưa có phản hồi nào.</p>}</div></section>
-    <section className="mt-5 rounded-xl border border-border bg-surface p-5"><h2 className="font-heading text-xl font-bold text-text">Thảo luận</h2>{event.canPost && <form onSubmit={createDiscussionPost} className="mt-3 flex gap-2"><input value={content} onChange={(change) => setContent(change.target.value)} placeholder="Viết bài thảo luận…" className="min-w-0 flex-1 rounded border border-border bg-surface-2 p-2 text-text" /><button className="rounded bg-primary px-3 text-white">Đăng</button></form>}<div className="mt-4 grid gap-3">{posts.map((post) => <article key={post.id} className="rounded-lg bg-surface-2 p-3"><p className="text-sm text-text">{post.content}</p><p className="mt-2 text-xs text-text-muted">{new Date(post.createdAtUtc).toLocaleString()}</p></article>)}{posts.length === 0 && <p className="text-sm text-text-muted">Chưa có bài thảo luận nào.</p>}</div></section>
-  </main>
+    {params.get('invite') === '1' && event.canManage && event.status === 'published' && <EventInviteDialog event={event} onClose={() => setParams((current) => { const next = new URLSearchParams(current); next.delete('invite'); return next }, { replace: true })} />}
+    {confirmation && <AppDialog title={confirmations[confirmation].title} closeLabel="Đóng" closeDisabled={management.isPending} onClose={() => { if (!management.isPending) setConfirmation(null) }}>
+      <p className="mt-4 font-semibold text-text">{event.name}</p><p className="mt-3 text-sm leading-6 text-text-muted">{confirmations[confirmation].message}</p>
+      {management.isError && <p role="alert" className="mt-3 text-sm text-danger">{management.error instanceof Error ? management.error.message : 'Không thể thực hiện thao tác. Vui lòng thử lại.'}</p>}
+      <div className="mt-6 flex justify-end gap-2"><button type="button" data-dialog-initial-focus className="event-button" disabled={management.isPending} onClick={() => setConfirmation(null)}>Quay lại</button><button type="button" className={`event-button ${confirmation === 'publish' ? 'event-button-primary' : 'bg-danger! text-white!'}`} disabled={management.isPending} onClick={() => management.mutate(confirmation)}>{management.isPending ? 'Đang xử lý…' : confirmations[confirmation].button}</button></div>
+    </AppDialog>}
+  </div>
 }

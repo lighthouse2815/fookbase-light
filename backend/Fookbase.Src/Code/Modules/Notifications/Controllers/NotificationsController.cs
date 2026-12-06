@@ -16,58 +16,61 @@ namespace Fookbase.Api.Modules.Notifications.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/notifications")]
-public sealed class NotificationsController(
-    NotificationService notificationService,
-    PushNotificationService pushNotificationService) : ControllerBase
+public sealed class NotificationsController(NotificationService notificationService) : ControllerBase
 {
     [HttpGet]
-    public async Task<IActionResult> GetNotificationsAsync(
+    public async Task<IResult> GetNotificationsAsync(
         [FromQuery] NotificationPageRequest request,
         CancellationToken cancellationToken)
     {
         if (!TryGetUserId(User, out var userId))
         {
-            return Unauthorized();
+            return Results.Unauthorized();
         }
 
-        return Ok(await notificationService.GetNotificationsAsync(userId, request.Before, request.Limit, cancellationToken));
+        return Results.Ok(await notificationService.GetNotificationsAsync(
+            userId,
+            request.Before,
+            request.Limit,
+            request.EntityType,
+            cancellationToken));
     }
 
     [HttpGet("unread-count")]
-    public async Task<IActionResult> GetUnreadCountAsync(CancellationToken cancellationToken)
+    public async Task<IResult> GetUnreadCountAsync(CancellationToken cancellationToken)
     {
         if (!TryGetUserId(User, out var userId))
         {
-            return Unauthorized();
+            return Results.Unauthorized();
         }
 
-        return Ok(new NotificationCountResponse(
+        return Results.Ok(new NotificationCountResponse(
             await notificationService.GetUnreadCountAsync(userId, cancellationToken)));
     }
 
     [HttpPost("{notificationId:guid}/read")]
-    public async Task<IActionResult> MarkReadAsync(Guid notificationId, CancellationToken cancellationToken)
+    public async Task<IResult> MarkReadAsync(Guid notificationId, CancellationToken cancellationToken)
     {
         if (!TryGetUserId(User, out var userId))
         {
-            return Unauthorized();
+            return Results.Unauthorized();
         }
 
         return await notificationService.MarkReadAsync(userId, notificationId, cancellationToken)
-            ? NoContent()
-            : NotFound(new { code = ErrorCode.NOTIFICATION_NOT_FOUND.Code });
+            ? Results.NoContent()
+            : Results.NotFound(new { code = ErrorCode.NOTIFICATION_NOT_FOUND.Code });
     }
 
     [HttpPost("read-all")]
-    public async Task<IActionResult> MarkAllReadAsync(CancellationToken cancellationToken)
+    public async Task<IResult> MarkAllReadAsync(CancellationToken cancellationToken)
     {
         if (!TryGetUserId(User, out var userId))
         {
-            return Unauthorized();
+            return Results.Unauthorized();
         }
 
         await notificationService.MarkAllReadAsync(userId, cancellationToken);
-        return NoContent();
+        return Results.NoContent();
     }
 
     [HttpGet("/api/friends/notifications/unread")]
@@ -99,36 +102,6 @@ public sealed class NotificationsController(
         }
 
         return Results.NoContent();
-    }
-
-    [HttpPost("push-tokens/zola")]
-    [HttpPost("push-tokens/mobile")]
-    public async Task<IActionResult> RegisterPushTokenAsync(
-        PushTokenRequest request,
-        CancellationToken cancellationToken)
-    {
-        if (!TryGetUserId(User, out var userId))
-        {
-            return Unauthorized();
-        }
-
-        await pushNotificationService.RegisterZolaDeviceAsync(userId, request.Token, cancellationToken);
-        return NoContent();
-    }
-
-    [HttpDelete("push-tokens/zola")]
-    [HttpDelete("push-tokens/mobile")]
-    public async Task<IActionResult> UnregisterPushTokenAsync(
-        PushTokenRequest request,
-        CancellationToken cancellationToken)
-    {
-        if (!TryGetUserId(User, out var userId))
-        {
-            return Unauthorized();
-        }
-
-        await pushNotificationService.UnregisterZolaDeviceAsync(userId, request.Token, cancellationToken);
-        return NoContent();
     }
 
     private static bool TryGetUserId(ClaimsPrincipal principal, out Guid userId) =>

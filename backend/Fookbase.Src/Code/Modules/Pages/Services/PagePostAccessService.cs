@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Pages.Services;
 
-public sealed class PagePostAccessService(PagesRepository repository)
+public sealed class PagePostAccessService(PagesRepository pagesRepository)
 {
     public Task<bool> CanViewPageAsync(Guid pageId, Guid? viewerUserId,
         CancellationToken cancellationToken = default) =>
@@ -23,16 +23,16 @@ public sealed class PagePostAccessService(PagesRepository repository)
     }
 
     public Task<bool> IsMemberAsync(Guid pageId, Guid userId, CancellationToken cancellationToken = default) =>
-        repository.IsPageMemberAsync(pageId, userId, cancellationToken);
+        pagesRepository.IsPageMemberAsync(pageId, userId, cancellationToken);
 
     public Task<PageRole?> GetRoleAsync(Guid pageId, Guid userId, CancellationToken cancellationToken = default) =>
-        repository.GetRoleAsync(pageId, userId, cancellationToken);
+        pagesRepository.GetRoleAsync(pageId, userId, cancellationToken);
 
     public async Task<bool> CanCreatePostAsync(Guid pageId, Guid userId, CancellationToken cancellationToken = default) =>
-        await IsActivePageAsync(pageId, cancellationToken) && await repository.HasPublishingRoleAsync(pageId, userId, cancellationToken);
+        await IsActivePageAsync(pageId, cancellationToken) && await pagesRepository.HasPublishingRoleAsync(pageId, userId, cancellationToken);
 
     public async Task<bool> CanModeratePostAsync(Guid pageId, Guid userId, CancellationToken cancellationToken = default) =>
-        await IsActivePageAsync(pageId, cancellationToken) && await repository.HasModerationRoleAsync(pageId, userId, cancellationToken);
+        await IsActivePageAsync(pageId, cancellationToken) && await pagesRepository.HasModerationRoleAsync(pageId, userId, cancellationToken);
 
     public async Task<bool> CanAccessPostAsync(Post post, PostViewerContext? viewer,
         CancellationToken cancellationToken = default) =>
@@ -47,18 +47,18 @@ public sealed class PagePostAccessService(PagesRepository repository)
     public async Task<bool> CanModerateCommentAsync(Guid postId, Guid actorUserId,
         CancellationToken cancellationToken = default)
     {
-        var pageId = await repository.FindCommentPageIdAsync(postId, cancellationToken);
+        var pageId = await pagesRepository.FindCommentPageIdAsync(postId, cancellationToken);
         return pageId is not null && await CanModeratePostAsync(pageId.Value, actorUserId, cancellationToken);
     }
 
     private Task<bool> IsActivePageAsync(Guid pageId, CancellationToken cancellationToken) =>
-        repository.ActivePageExistsAsync(pageId, cancellationToken);
+        pagesRepository.ActivePageExistsAsync(pageId, cancellationToken);
 
     private IQueryable<Page> VisiblePages(Guid? viewerUserId)
     {
-        var pages = repository.QueryPages();
+        var pages = pagesRepository.QueryPages();
         return viewerUserId is null
             ? pages.Where(page => page.Status == PageStatus.PUBLISHED)
-            : repository.QueryVisiblePages(pages, viewerUserId.Value);
+            : pagesRepository.QueryVisiblePages(pages, viewerUserId.Value);
     }
 }

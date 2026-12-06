@@ -5,28 +5,27 @@ using System.Text.Json;
 using Fookbase.Api.Modules.Ai.Config;
 using Fookbase.Api.Modules.Ai.DTOs.Requests;
 using Fookbase.Api.Modules.Ai.DTOs.Responses;
+using Fookbase.Api.Shared.ErrorHandling;
 
 namespace Fookbase.Api.Modules.Ai.Services;
 
 public sealed class AiChatService(
     IHttpClientFactory httpClientFactory,
-    AiChatOptions options,
+    AiChatOptions aiChatOptions,
     ILogger<AiChatService> logger)
 {
-    public async Task<AiChatServiceResult> ChatAsync(AiChatRequest request, CancellationToken cancellationToken)
+    public async Task<AiChatResponse> ChatAsync(AiChatRequest request, CancellationToken cancellationToken)
     {
-        if (!options.Enabled)
+        if (!aiChatOptions.Enabled)
         {
-            return AiChatServiceResult.Failure(StatusCodes.Status503ServiceUnavailable,
-                "Tính năng trò chuyện AI chưa được bật.");
+            throw new BusinessException(ErrorCode.AI_CHAT_DISABLED);
         }
 
         var input = BuildInput(request.History, request.Message!.Trim());
-        var providers = options.GetConfiguredProviders();
+        var providers = aiChatOptions.GetConfiguredProviders();
         if (providers.Count == 0)
         {
-            return AiChatServiceResult.Failure(StatusCodes.Status503ServiceUnavailable,
-                "Chưa cấu hình nhà cung cấp AI.");
+            throw new BusinessException(ErrorCode.AI_CHAT_PROVIDER_NOT_CONFIGURED);
         }
 
         foreach (var provider in providers)
@@ -34,20 +33,18 @@ public sealed class AiChatService(
             var attempt = await SendAsync(provider, input, cancellationToken);
             if (!string.IsNullOrWhiteSpace(attempt.Content))
             {
-                return AiChatServiceResult.Success(AiMapper.ToChatResponse(provider.Options, attempt.Content));
+                return AiMapper.ToChatResponse(provider.Options, attempt.Content);
             }
 
             if (!attempt.CanFallback)
             {
-                return AiChatServiceResult.Failure(StatusCodes.Status502BadGateway,
-                    "Dịch vụ AI không thể hoàn thành yêu cầu.");
+                throw new BusinessException(ErrorCode.AI_CHAT_PROVIDER_FAILED);
             }
 
             logger.LogWarning("AI provider {Provider} was unavailable; trying the next configured provider.", provider.Name);
         }
 
-        return AiChatServiceResult.Failure(StatusCodes.Status503ServiceUnavailable,
-            "Các dịch vụ AI hiện tạm thời không khả dụng.");
+        throw new BusinessException(ErrorCode.AI_CHAT_PROVIDERS_UNAVAILABLE);
     }
 
     private async Task<ProviderAttempt> SendAsync(
@@ -111,7 +108,7 @@ public sealed class AiChatService(
         IReadOnlyList<AiInputMessage> input,
         CancellationToken cancellationToken)
     {
-        var messages = new List<AiInputMessage> { new("system", options.Instructions) };
+        var messages = new List<AiInputMessage> { new("system", aiChatOptions.Instructions) };
         messages.AddRange(input);
         return client.PostAsJsonAsync("chat/completions", new { model = provider.Model, messages }, cancellationToken);
     }
@@ -129,7 +126,7 @@ public sealed class AiChatService(
         });
         var body = new
         {
-            systemInstruction = new { parts = new[] { new { text = options.Instructions } } },
+            systemInstruction = new { parts = new[] { new { text = aiChatOptions.Instructions } } },
             contents
         };
         return client.PostAsJsonAsync($"v1beta/models/{Uri.EscapeDataString(provider.Model)}:generateContent", body, cancellationToken);
@@ -144,7 +141,7 @@ public sealed class AiChatService(
         {
             model = provider.Model,
             store = false,
-            instructions = options.Instructions,
+            instructions = aiChatOptions.Instructions,
             input
         }, cancellationToken);
 
@@ -153,10 +150,10 @@ public sealed class AiChatService(
         string message)
     {
         var input = new List<AiInputMessage>();
-        foreach (var item in (history ?? []).TakeLast(options.MaximumHistoryMessages))
+        foreach (var item in (history ?? []).TakeLast(aiChatOptions.MaximumHistoryMessages))
         {
             var validationContext = new ValidationContext(item);
-            validationContext.InitializeServiceProvider(type => type == typeof(AiChatOptions) ? options : null);
+            validationContext.InitializeServiceProvider(type => type == typeof(AiChatOptions) ? aiChatOptions : null);
             if (!Validator.TryValidateObject(item, validationContext, null, validateAllProperties: true))
             {
                 continue;
@@ -283,15 +280,6 @@ public sealed class AiChatService(
         public static ProviderAttempt Success(string content) => new(content, false);
         public static ProviderAttempt Failure(bool canFallback) => new(null, canFallback);
     }
-}
-
-public sealed record AiChatServiceResult(AiChatResponse? Response, int? StatusCode, string? Error)
-{
-    public bool Succeeded => Response is not null;
-
-    public static AiChatServiceResult Success(AiChatResponse response) => new(response, null, null);
-
-    public static AiChatServiceResult Failure(int statusCode, string error) => new(null, statusCode, error);
 }
 
 internal static class JsonElementExtensions

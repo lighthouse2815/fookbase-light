@@ -141,13 +141,13 @@ export default function ReelsPage() {
             reel={reel}
             currentUserProfile={currentUserProfile}
             active={activeIndex === index}
-            shouldPreload={Math.abs(activeIndex - index) <= 1}
+            shouldLoadVideo={index === activeIndex || index === activeIndex + 1}
             volume={volume}
             isMuted={isMuted}
             onVolumeChange={(nextVolume) => { if (nextVolume > 0) setVolume(nextVolume); setIsMuted(nextVolume === 0) }}
             onToggleMute={() => setIsMuted((current) => !current)}
             index={index}
-            onActivate={() => setActiveIndex(index)}
+            onActivate={setActiveIndex}
             onUpdated={updateReel}
           />
         ))}
@@ -164,17 +164,17 @@ export default function ReelsPage() {
   )
 }
 
-function ReelCard({ reel, currentUserProfile, active, shouldPreload, volume, isMuted, onVolumeChange, onToggleMute, index, onActivate, onUpdated }: {
+function ReelCard({ reel, currentUserProfile, active, shouldLoadVideo, volume, isMuted, onVolumeChange, onToggleMute, index, onActivate, onUpdated }: {
   reel: Reel
   currentUserProfile?: UserProfile
   active: boolean
-  shouldPreload: boolean
+  shouldLoadVideo: boolean
   volume: number
   isMuted: boolean
   onVolumeChange: (volume: number) => void
   onToggleMute: () => void
   index: number
-  onActivate: () => void
+  onActivate: (index: number) => void
   onUpdated: (reel: Reel) => void
 }) {
   const { session } = useAuth()
@@ -192,6 +192,7 @@ function ReelCard({ reel, currentUserProfile, active, shouldPreload, volume, isM
   const replyVersionRef = useRef(0)
   const [videoUrl, setVideoUrl] = useState<string | null>(null)
   const [posterUrl, setPosterUrl] = useState<string | null>(null)
+  const visibleVideoUrl = shouldLoadVideo ? videoUrl : null
   const [isPaused, setIsPaused] = useState(false)
   const [isCommentsOpen, setIsCommentsOpen] = useState(false)
   const [commentText, setCommentText] = useState('')
@@ -235,40 +236,52 @@ function ReelCard({ reel, currentUserProfile, active, shouldPreload, volume, isM
     if (!card) return
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting && entry.intersectionRatio >= 0.7)) {
-        onActivate()
+        onActivate(index)
       }
     }, { threshold: [0.7] })
     observer.observe(card)
     return () => observer.disconnect()
-  }, [onActivate])
+  }, [index, onActivate])
 
   useEffect(() => {
-    if (!shouldPreload || videoUrl) return
-    let disposed = false
-    Promise.all([reelsApi.getVideoAccess(reel.id), reelsApi.getPosterAccess(reel.id)])
-      .then(([video, poster]) => {
-        if (!disposed) {
-          setVideoUrl(video.url)
-          setPosterUrl(poster.url)
-        }
-      })
-      .catch(() => { if (!disposed) setIsPaused(true) })
-    return () => { disposed = true }
-  }, [reel.id, shouldPreload, videoUrl])
+    if (!shouldLoadVideo || videoUrl) return
+    const controller = new AbortController()
+    void reelsApi.getVideoAccess(reel.id, controller.signal)
+      .then((video) => { if (!controller.signal.aborted) setVideoUrl(video.url) })
+      .catch(() => { if (!controller.signal.aborted) setIsPaused(true) })
+    return () => controller.abort()
+  }, [reel.id, shouldLoadVideo, videoUrl])
+
+  useEffect(() => {
+    if (!shouldLoadVideo || posterUrl) return
+    const controller = new AbortController()
+    void reelsApi.getPosterAccess(reel.id, controller.signal)
+      .then((poster) => { if (!controller.signal.aborted) setPosterUrl(poster.url) })
+      .catch(() => undefined)
+    return () => controller.abort()
+  }, [reel.id, shouldLoadVideo, posterUrl])
 
   useEffect(() => {
     if (videoRef.current) videoRef.current.volume = volume
-  }, [volume, videoUrl])
+  }, [volume, visibleVideoUrl])
 
   useEffect(() => {
     const video = videoRef.current
     if (!video) return
+    let isCurrent = true
     if (active && !isPaused) {
-      void video.play().catch(() => setIsPaused(true))
+      void video.play().catch(() => { if (isCurrent) setIsPaused(true) })
     } else {
       video.pause()
     }
-  }, [active, isPaused, videoUrl])
+    return () => {
+      isCurrent = false
+      if (video.isConnected) return
+      video.pause()
+      video.removeAttribute('src')
+      video.load()
+    }
+  }, [active, isPaused, visibleVideoUrl])
 
   const toggleReaction = async () => {
     try {
@@ -357,11 +370,32 @@ function ReelCard({ reel, currentUserProfile, active, shouldPreload, volume, isM
   const initial = reel.author.displayName.slice(0, 2).toUpperCase()
   const volumePercent = isMuted ? 0 : Math.round(volume * 100)
   return (
-    <section ref={cardRef} data-reel-index={index} className="relative flex min-h-full snap-start items-center justify-center overflow-hidden bg-black px-2 py-2 sm:px-4" onMouseEnter={onActivate}>
+    <section ref={cardRef} data-reel-index={index} className="relative flex min-h-full snap-start items-center justify-center overflow-hidden bg-black px-2 py-2 sm:px-4" onMouseEnter={() => onActivate(index)}>
       <div className={`reel-stage ${commentsOpen ? 'reel-stage--comments-open' : ''}`}>
       <div className="reel-viewer">
       <div className="reel-player relative overflow-hidden rounded-lg bg-surface shadow-2xl">
-        {videoUrl ? <video ref={videoRef} src={videoUrl} poster={posterUrl ?? undefined} muted={isMuted || !active} playsInline className="h-full w-full object-contain" onPlay={() => { onActivate(); setIsPaused(false) }} onTimeUpdate={() => { const milliseconds = Math.floor((videoRef.current?.currentTime ?? 0) * 1000); setCurrentMs(milliseconds); const threshold = Math.min(3_000, reel.video.durationMs * 0.25); if (milliseconds >= threshold) recordThreshold(false) }} onEnded={() => { setIsPaused(true); recordThreshold(true) }} /> : <div className="grid h-full place-items-center text-sm text-text-muted">Đang chuẩn bị video…</div>}
+        {visibleVideoUrl ? (
+          <video
+            ref={videoRef}
+            src={visibleVideoUrl}
+            poster={posterUrl ?? undefined}
+            preload={active ? 'auto' : 'metadata'}
+            muted={isMuted || !active}
+            playsInline
+            className="h-full w-full object-contain"
+            onLoadedMetadata={(event) => { if (currentMs > 0) event.currentTarget.currentTime = currentMs / 1000 }}
+            onPlay={() => { onActivate(index); setIsPaused(false) }}
+            onTimeUpdate={(event) => {
+              const milliseconds = Math.floor(event.currentTarget.currentTime * 1000)
+              setCurrentMs(milliseconds)
+              const threshold = Math.min(3_000, reel.video.durationMs * 0.25)
+              if (milliseconds >= threshold) recordThreshold(false)
+            }}
+            onEnded={() => { setIsPaused(true); recordThreshold(true) }}
+          />
+        ) : posterUrl ? (
+          <img src={posterUrl} alt="" loading="lazy" decoding="async" className="h-full w-full object-contain" />
+        ) : <div className="grid h-full place-items-center text-sm text-text-muted">Đang chuẩn bị video…</div>}
         <button type="button" onClick={() => { const video = videoRef.current; if (!video) return; if (video.paused) { if (video.ended) video.currentTime = 0; void video.play(); setIsPaused(false) } else { video.pause(); setIsPaused(true) } }} className="absolute inset-0 border-0 bg-transparent" aria-label={isPaused ? 'Phát Reel' : 'Tạm dừng Reel'} />
         <div role="group" aria-label="Điều chỉnh âm thanh Reel" className="absolute left-3 right-3 top-3 z-10 flex w-fit max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-full bg-black/45 pr-3 text-white">
           <button type="button" onClick={onToggleMute} className="grid h-10 w-10 shrink-0 place-items-center rounded-full border-0 bg-transparent text-lg cursor-pointer focus-visible:outline-2 focus-visible:outline-white" aria-label={isMuted ? 'Bật âm thanh' : 'Tắt âm thanh'} aria-pressed={isMuted}>{isMuted ? '🔇' : '🔊'}</button>
@@ -369,10 +403,21 @@ function ReelCard({ reel, currentUserProfile, active, shouldPreload, volume, isM
           <span aria-hidden="true" className="w-8 shrink-0 text-right text-xs tabular-nums">{volumePercent}%</span>
         </div>
         <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/95 via-black/55 to-transparent px-4 pb-3 pt-24 text-white pointer-events-none">
-          <div className="flex items-end gap-3 pointer-events-auto">
-            <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full bg-primary text-center text-xs font-bold leading-10">{reel.author.avatarUrl ? <img src={resolveProfileImageUrl(reel.author.avatarUrl)} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" /> : initial}</div>
-            <div className="min-w-0 flex-1"><p className="font-semibold">{reel.author.displayName} <button type="button" onClick={() => void followAuthor()} disabled={isFollowingAuthor} className="ml-1 rounded border border-white/60 bg-transparent px-1.5 py-0.5 text-[11px] font-bold text-white cursor-pointer disabled:opacity-70">{isFollowingAuthor ? 'Đã theo dõi' : 'Theo dõi'}</button></p>{reel.caption && <TextWithReferences content={reel.caption} mentions={reel.mentions} className="mt-1 whitespace-pre-wrap text-sm leading-relaxed" />}<p className="mt-2 text-xs text-white/70">{reel.viewCount.toLocaleString()} lượt xem</p></div>
+          <div className="flex items-center gap-2">
+            <Link to={`/profile/${reel.author.userId}`} className="group pointer-events-auto inline-flex min-w-0 items-center gap-2 rounded-md text-white no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+              <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-full bg-primary text-xs font-bold">
+                {reel.author.avatarUrl ? <img src={resolveProfileImageUrl(reel.author.avatarUrl)} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" /> : initial}
+              </span>
+              <span className="min-w-0 truncate text-sm font-semibold group-hover:underline">{reel.author.displayName}</span>
+            </Link>
+            {currentUserId !== reel.author.userId && (
+              <button type="button" onClick={() => void followAuthor()} disabled={isFollowingAuthor} className="pointer-events-auto shrink-0 rounded border border-white/60 bg-transparent px-2 py-1 text-xs font-semibold text-white cursor-pointer hover:bg-white/15 disabled:cursor-default disabled:opacity-70">
+                {t(isFollowingAuthor ? 'following' : 'follow')}
+              </button>
+            )}
           </div>
+          {reel.caption && <TextWithReferences content={reel.caption} mentions={reel.mentions} className="pointer-events-auto mt-2 block whitespace-pre-wrap break-words text-sm leading-relaxed" />}
+          <p className="mt-1 text-xs text-white/70">{reel.viewCount.toLocaleString()} lượt xem</p>
           <input aria-label="Tiến trình Reel" type="range" min="0" max={reel.video.durationMs} value={Math.min(currentMs, reel.video.durationMs)} onChange={(event) => { const next = Number(event.target.value); if (videoRef.current) videoRef.current.currentTime = next / 1000; setCurrentMs(next) }} className="mt-3 w-full accent-primary pointer-events-auto" />
         </div>
       </div>
