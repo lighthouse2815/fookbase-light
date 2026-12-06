@@ -40,7 +40,7 @@ internal sealed class ContactChangeChallenge
 
     public ContactChangeChallenge(Guid userId) => UserId = userId;
 
-    public bool TryStart(Guid challengeId, ContactIdentifier target, string? securityStamp, byte[] codeHash, DateTimeOffset now)
+    public bool TryStart(Guid challengeId, ContactIdentifier target, string? securityStamp, byte[] codeHash, bool readyToConfirm, DateTimeOffset now)
     {
         if (NextStartAllowedAtUtc > now) return false;
 
@@ -51,7 +51,7 @@ internal sealed class ContactChangeChallenge
         TargetKind = target.Kind;
         TargetValue = target.Value;
         AccountSecurityStamp = securityStamp;
-        CurrentContactVerified = false;
+        CurrentContactVerified = readyToConfirm;
         NextStartAllowedAtUtc = now.AddMinutes(1);
         StartCount++;
         SetCode(codeHash, now);

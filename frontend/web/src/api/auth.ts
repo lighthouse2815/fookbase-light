@@ -60,6 +60,7 @@ export interface RegistrationChallenge {
 export interface ContactChangeChallenge {
   challengeId: string
   verificationChannel: 'email' | 'sms'
+  requiresCurrentVerification: boolean
   expiresAtUtc: string
 }
 
@@ -149,6 +150,8 @@ export const authApi = {
     apiRequest<ContactChangeChallenge>('/api/auth/account/email/change', { method: 'POST', ...jsonBody({ email }) }),
   startPhoneChange: (phoneNumber: string) =>
     apiRequest<ContactChangeChallenge>('/api/auth/account/phone/change', { method: 'POST', ...jsonBody({ phoneNumber }) }),
+  startContactRemoval: (field: 'email' | 'phone') =>
+    apiRequest<ContactChangeChallenge>(`/api/auth/account/${field}/remove`, { method: 'POST' }),
   verifyCurrentContact: (challengeId: string, code: string) =>
     apiRequest<ContactChangeChallenge>(`/api/auth/account/contact-change/${challengeId}/verify-current`, { method: 'POST', ...jsonBody({ code }) }),
   confirmContactChange: (challengeId: string, code: string) =>

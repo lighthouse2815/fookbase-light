@@ -20,9 +20,10 @@ const fields = {
 const inputClass = 'w-full rounded-lg border border-border bg-surface-2 px-3 py-2 text-text focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-60'
 const secondaryButtonClass = 'rounded-lg bg-surface-2 px-4 py-2 text-sm font-semibold text-text hover:bg-surface-3 disabled:opacity-60'
 
-function AccountEditDialog({ field, previousValue, onClose, onSaved }: {
+function AccountEditDialog({ field, previousValue, removing, onClose, onSaved }: {
   field: AccountField
   previousValue: string | null
+  removing: boolean
   onClose: () => void
   onSaved: (updated: AuthenticatedUser) => Promise<void>
 }) {
@@ -35,10 +36,10 @@ function AccountEditDialog({ field, previousValue, onClose, onSaved }: {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const target = value.trim()
-  const canSubmit = !isSubmitting && (step ? code.length === 6 : target.length > 0 && target !== previousValue)
+  const canSubmit = !isSubmitting && (step ? code.length === 6 : removing || target.length > 0 && target !== previousValue)
   const action = step?.phase === 'current'
     ? 'verifyCode'
-    : step || field === 'username' ? 'save' : 'sendVerificationCode'
+    : step || field === 'username' ? removing ? 'remove' : 'save' : 'sendVerificationCode'
   const expiresAt = step && new Date(step.challenge.expiresAtUtc).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -56,8 +57,10 @@ function AccountEditDialog({ field, previousValue, onClose, onSaved }: {
       } else if (field === 'username') {
         await onSaved(await authApi.changeUsername(target))
       } else {
-        const challenge = await (field === 'email' ? authApi.startEmailChange(target) : authApi.startPhoneChange(target))
-        setStep({ phase: 'current', challenge })
+        const challenge = removing
+          ? await authApi.startContactRemoval(field === 'email' ? 'email' : 'phone')
+          : await (field === 'email' ? authApi.startEmailChange(target) : authApi.startPhoneChange(target))
+        setStep({ phase: challenge.requiresCurrentVerification ? 'current' : 'destination', challenge })
       }
     } catch (reason) {
       setError(reason instanceof ApiError ? reason.message : t('unableSaveAccountInformation'))
@@ -69,12 +72,12 @@ function AccountEditDialog({ field, previousValue, onClose, onSaved }: {
   const close = () => { if (!isSubmitting) onClose() }
 
   return (
-    <AppDialog title={t(config.edit)} onClose={close} closeLabel={t('close')} closeDisabled={isSubmitting}>
+    <AppDialog title={t(removing ? field === 'email' ? 'removeAccountEmail' : 'removeAccountPhone' : config.edit)} onClose={close} closeLabel={t('close')} closeDisabled={isSubmitting}>
       <form onSubmit={(event) => void submit(event)} className="mt-4 space-y-4" aria-busy={isSubmitting}>
         {step ? (
           <>
             <p id={guidanceId} role="status" className="break-words text-sm text-text-muted">
-              {step.phase === 'destination'
+              {step.phase === 'destination' && !removing
                 ? t('newContactCode').replace('{contact}', () => target)
                 : t(step.challenge.verificationChannel === 'email' ? 'currentEmailCode' : 'currentSmsCode')}
               <span className="mt-1 block">{t('contactCodeExpiresAt').replace('{time}', expiresAt ?? '')}</span>
@@ -85,6 +88,8 @@ function AccountEditDialog({ field, previousValue, onClose, onSaved }: {
                 onChange={(event) => { setCode(event.target.value.replace(/\D/g, '')); setError(null) }} className={inputClass} />
             </label>
           </>
+        ) : removing ? (
+          <p className="text-sm text-text-muted">{t('removeContactVerification')}</p>
         ) : (
           <label className="block space-y-1.5 text-sm font-semibold text-text">
             <span>{t(config.label)}</span>
@@ -110,7 +115,7 @@ export default function AccountSettingsPage() {
   const { session } = useAuth()
   const { t } = usePreferences()
   const cache = useQueryClient()
-  const [editingField, setEditingField] = useState<AccountField | null>(null)
+  const [editing, setEditing] = useState<{ field: AccountField; removing: boolean } | null>(null)
   const queryKey = ['account-information', session?.user.id] as const
   const { data: account, isError, refetch } = useQuery({
     queryKey,
@@ -124,7 +129,7 @@ export default function AccountSettingsPage() {
     cache.setQueryData(queryKey, updated)
     const currentSession = getAuthSession()
     if (currentSession?.user.id === updated.id) saveAuthSession({ ...currentSession, user: updated })
-    setEditingField(null)
+    setEditing(null)
     showToast(t('accountInformationSaved'), 'success')
   }
 
@@ -145,13 +150,16 @@ export default function AccountSettingsPage() {
                     <p className="break-words text-sm text-text-muted">{value || t('notSet')}</p>
                     {field !== 'username' && value && <p className={`text-xs ${verified ? 'text-secondary' : 'text-text-muted'}`}>{t(verified ? 'verifiedContact' : 'unverifiedContact')}</p>}
                   </div>
-                  <button type="button" onClick={() => setEditingField(field)} disabled={field !== 'username' && !hasVerifiedContact} aria-label={t(config.edit)} className={`${secondaryButtonClass} shrink-0`}>{t('edit')}</button>
+                  <div className="flex shrink-0 flex-wrap gap-2">
+                    <button type="button" onClick={() => setEditing({ field, removing: false })} disabled={field !== 'username' && Boolean(value) && !hasVerifiedContact} aria-label={t(value ? config.edit : 'addContact')} className={secondaryButtonClass}>{t(value ? 'edit' : 'addContact')}</button>
+                    {field !== 'username' && value && <button type="button" onClick={() => setEditing({ field, removing: true })} disabled={field === 'email' ? !account.phoneNumber || !account.phoneNumberConfirmed : !account.email || !account.emailConfirmed} aria-label={t(field === 'email' ? 'removeAccountEmail' : 'removeAccountPhone')} className={secondaryButtonClass}>{t('remove')}</button>}
+                  </div>
                 </div>
               )
             })}
           </div>
-          {!hasVerifiedContact && <p className="text-sm text-text-muted">{t('accountContactRequired')}</p>}
-          {editingField && <AccountEditDialog field={editingField} previousValue={account[editingField]} onClose={() => setEditingField(null)} onSaved={saveAccount} />}
+          {(account.email || account.phoneNumber) && <p className="text-sm text-text-muted">{t('removeContactVerification')}</p>}
+          {editing && <AccountEditDialog field={editing.field} removing={editing.removing} previousValue={account[editing.field]} onClose={() => setEditing(null)} onSaved={saveAccount} />}
         </>
       ) : isError ? (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-surface p-4">

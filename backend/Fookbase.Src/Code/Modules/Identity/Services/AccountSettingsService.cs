@@ -43,17 +43,21 @@ public sealed class AccountSettingsService(
     }
 
     public async Task<ContactChangeResponse> StartContactChangeAsync(
-        Guid userId, ContactKind targetKind, string value, CancellationToken cancellationToken)
+        Guid userId, ContactKind targetKind, string? value, CancellationToken cancellationToken)
     {
-        var target = ContactIdentifier.Parse(value);
+        var target = value is null ? new ContactIdentifier(targetKind, string.Empty) : ContactIdentifier.Parse(value);
         if (target.Kind != targetKind) throw new BusinessException(ErrorCode.INVALID_REQUEST);
 
         using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         await repository.LockAccountAsync(userId, cancellationToken);
         var user = await authenticationService.GetActiveUserAsync(userId);
-        var currentContact = GetVerificationContact(user, targetKind)
-            ?? throw new BusinessException(ErrorCode.VERIFIED_CONTACT_REQUIRED);
-        await EnsureContactAvailableAsync(user, target, cancellationToken);
+        var existingValue = targetKind == ContactKind.EMAIL ? user.Email : user.PhoneNumber;
+        var removing = value is null;
+        var requiresCurrent = !removing && !string.IsNullOrWhiteSpace(existingValue);
+        var recipient = removing ? GetRemovalContact(user, targetKind)
+            : requiresCurrent ? GetVerificationContact(user, targetKind)
+                ?? throw new BusinessException(ErrorCode.VERIFIED_CONTACT_REQUIRED) : target;
+        if (!removing) await EnsureContactAvailableAsync(user, target, cancellationToken);
 
         var challenge = await repository.FindContactChangeAsync(userId, cancellationToken);
         if (challenge is null)
@@ -65,15 +69,15 @@ public sealed class AccountSettingsService(
         var challengeId = Guid.NewGuid();
         var code = OtpService.CreateCode();
         var now = timeProvider.GetUtcNow();
-        var codeHash = HashCode(challengeId, currentContact, destination: false, code);
-        if (!challenge.TryStart(challengeId, target, user.SecurityStamp, codeHash, now))
+        var codeHash = HashCode(challengeId, recipient, destination: !requiresCurrent, code);
+        if (!challenge.TryStart(challengeId, target, user.SecurityStamp, codeHash, !requiresCurrent, now))
         {
             throw new BusinessException(ErrorCode.RATE_LIMIT_EXCEEDED);
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return await SendCodeAsync(challenge, currentContact, code, cancellationToken);
+        return await SendCodeAsync(challenge, recipient, code, cancellationToken);
     }
 
     public async Task<ContactChangeResponse> VerifyCurrentContactAsync(
@@ -117,7 +121,9 @@ public sealed class AccountSettingsService(
         var challenge = await GetChallengeAsync(user, challengeId, currentContactVerified: true, cancellationToken);
         var target = new ContactIdentifier(challenge.TargetKind, challenge.TargetValue);
 
-        if (!MatchesCode(challenge, target, code))
+        var removing = target.Value.Length == 0;
+        var recipient = removing ? GetRemovalContact(user, target.Kind) : target;
+        if (!MatchesCode(challenge, recipient, code))
         {
             challenge.RejectCode();
             await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -125,16 +131,16 @@ public sealed class AccountSettingsService(
             throw new BusinessException(ErrorCode.INVALID_CONTACT_CHANGE_CODE);
         }
 
-        await EnsureContactAvailableAsync(user, target, cancellationToken);
+        if (!removing) await EnsureContactAvailableAsync(user, target, cancellationToken);
         if (target.Kind == ContactKind.EMAIL)
         {
-            user.Email = target.Value;
-            user.EmailConfirmed = true;
+            user.Email = removing ? null : target.Value;
+            user.EmailConfirmed = !removing;
         }
         else
         {
-            user.PhoneNumber = target.Value;
-            user.PhoneNumberConfirmed = true;
+            user.PhoneNumber = removing ? null : target.Value;
+            user.PhoneNumberConfirmed = !removing;
         }
 
         challenge.Complete(timeProvider.GetUtcNow());
@@ -169,6 +175,15 @@ public sealed class AccountSettingsService(
         }
     }
 
+    private static ContactIdentifier GetRemovalContact(User user, ContactKind kind)
+    {
+        var existingValue = kind == ContactKind.EMAIL ? user.Email : user.PhoneNumber;
+        if (string.IsNullOrWhiteSpace(existingValue)) throw new BusinessException(ErrorCode.CONTACT_UNCHANGED);
+        var remaining = GetVerificationContact(user, kind);
+        if (remaining is null || remaining.Kind == kind) throw new BusinessException(ErrorCode.VERIFIED_CONTACT_REQUIRED);
+        return remaining;
+    }
+
     private static ContactIdentifier? GetVerificationContact(User user, ContactKind targetKind)
     {
         var email = user.EmailConfirmed && !string.IsNullOrWhiteSpace(user.Email) ? ContactIdentifier.Parse(user.Email) : null;
@@ -194,7 +209,7 @@ public sealed class AccountSettingsService(
         }
 
         return new ContactChangeResponse(
-            challenge.ChallengeId, contact.Kind == ContactKind.EMAIL ? "email" : "sms", challenge.ExpiresAtUtc);
+            challenge.ChallengeId, contact.Kind == ContactKind.EMAIL ? "email" : "sms", challenge.ExpiresAtUtc, !challenge.CurrentContactVerified);
     }
 
     private bool MatchesCode(ContactChangeChallenge challenge, ContactIdentifier contact, string code) =>

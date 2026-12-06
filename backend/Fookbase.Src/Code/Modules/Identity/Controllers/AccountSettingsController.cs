@@ -39,6 +39,16 @@ public sealed class AccountSettingsController(AccountSettingsService accountSett
         return Results.Ok(ApiResponse.Success(result, HttpContext));
     }
 
+    [HttpPost("{field}/remove")]
+    [EnableRateLimiting("auth-sensitive")]
+    public async Task<IResult> StartContactRemovalAsync(string field, CancellationToken cancellationToken)
+    {
+        if (field is not ("email" or "phone")) return Results.NotFound();
+        var kind = field == "email" ? ContactKind.EMAIL : ContactKind.PHONE;
+        var result = await accountSettingsService.StartContactChangeAsync(User.GetUserId(), kind, null, cancellationToken);
+        return Results.Ok(ApiResponse.Success(result, HttpContext));
+    }
+
     [HttpPost("contact-change/{challengeId:guid}/verify-current")]
     [EnableRateLimiting("auth-sensitive")]
     public async Task<IResult> VerifyCurrentContactAsync(
