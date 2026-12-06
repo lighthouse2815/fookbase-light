@@ -8,6 +8,7 @@ namespace Fookbase.Api.Modules.Photos.Mappers;
 internal static partial class AlbumMediaMapper
 {
     [MapPropertyFromSource(nameof(AlbumMediaResponse.AccessUrl), Use = nameof(AccessUrl))]
+    [MapperIgnoreTarget(nameof(AlbumMediaResponse.PreviewUrl))]
     internal static partial AlbumMediaResponse ToAlbumMediaResponse(AlbumMedia albumMedia);
 
     internal static partial PhotoDetailResponse ToPhotoDetailResponse(AlbumMedia albumMedia, Guid ownerUserId, string url);

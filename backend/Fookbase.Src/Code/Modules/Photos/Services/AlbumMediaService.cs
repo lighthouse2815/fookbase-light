@@ -39,8 +39,18 @@ public sealed class AlbumMediaService(
                 albumMedia.SortOrder == cursorSortOrderTimestamp.UtcTicks && albumMedia.MediaId.CompareTo(cursorMediaId) > 0);
         }
 
-        var matchingAlbumMedia = await albumMediaQuery.Take(limit + 1).ToListAsync(cancellationToken);
-        var albumMediaResponses = matchingAlbumMedia.Take(limit).Select(AlbumMediaMapper.ToAlbumMediaResponse).ToList();
+        var matchingAlbumMedia = await albumMediaQuery
+            .OrderBy(albumMedia => albumMedia.SortOrder)
+            .ThenBy(albumMedia => albumMedia.MediaId)
+            .Include(albumMedia => albumMedia.Media)
+            .Take(limit + 1)
+            .ToListAsync(cancellationToken);
+        var albumMediaResponses = matchingAlbumMedia.Take(limit)
+            .Select(item => AlbumMediaMapper.ToAlbumMediaResponse(item) with
+            {
+                PreviewUrl = item.Media.IsReady ? item.Media.Url : null
+            })
+            .ToList();
         var nextCursor = matchingAlbumMedia.Count > limit
             ? PhotoPagination.Encode(new DateTimeOffset(matchingAlbumMedia[limit - 1].SortOrder, TimeSpan.Zero), matchingAlbumMedia[limit - 1].MediaId)
             : null;

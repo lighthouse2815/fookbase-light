@@ -2,7 +2,7 @@ import { apiRequest } from './client'
 import type { CursorPage } from './groups'
 
 export interface PhotoAlbum { id: string; ownerUserId: string; name: string; description: string | null; albumType: 'custom'|'profilepictures'|'coverphotos'|'timelinephotos'; privacy: 'public'|'friends'|'onlyme'; photoCount: number; previewUrl: string | null; createdAtUtc: string; updatedAtUtc: string; canManage: boolean }
-export interface AlbumPhoto { mediaId: string; caption: string | null; sortOrder: number; addedAtUtc: string; accessUrl: string }
+export interface AlbumPhoto { mediaId: string; caption: string | null; sortOrder: number; addedAtUtc: string; accessUrl: string; previewUrl?: string | null }
 export interface PhotoDetail extends AlbumPhoto { albumId: string; ownerUserId: string; url: string }
 const body=(value:unknown)=>({body:JSON.stringify(value)})
 const query=(cursor?:string)=>{const value=new URLSearchParams({limit:'20'});if(cursor)value.set('cursor',cursor);return value.toString()}

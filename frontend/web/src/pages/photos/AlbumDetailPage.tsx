@@ -175,7 +175,7 @@ function AlbumContent({ albumId }: { albumId: string }) {
     {loadError && <div role="alert" className="mt-4 text-red-400">{loadError} <button type="button" disabled={loading || pending} onClick={() => void reload(retryCursor)}>Thử lại</button></div>}
     {album && !loading && !loadError && items.length === 0 && <p className="mt-5 text-text-muted">Album chưa có ảnh.</p>}
     <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">{items.map(item => <div key={item.mediaId}>
-      <button type="button" onClick={() => choose(item.mediaId)} aria-label="Xem ảnh"><img src={item.accessUrl} alt={item.caption ?? ''} loading="lazy" decoding="async" className="aspect-square w-full rounded-lg object-cover" /></button>
+      <button type="button" onClick={() => choose(item.mediaId)} aria-label="Xem ảnh" className="block w-full"><img src={item.previewUrl ?? item.accessUrl} alt={item.caption ?? ''} loading="lazy" decoding="async" className="aspect-square w-full rounded-lg bg-surface-2 object-contain" /></button>
       {album?.canManage && <div className="flex gap-2"><button type="button" disabled={pending || loading} onClick={() => { if (pendingRef.current) return; setWriteError(''); setCaptionTarget(item); setCaptionDraft(item.caption ?? '') }} className="text-xs text-primary">Chú thích</button><button type="button" disabled={pending || loading} onClick={() => { if (pendingRef.current) return; setWriteError(''); setDeleteTarget(item) }} className="text-xs text-red-400">Xóa</button></div>}
     </div>)}</div>
     {cursor && !loadError && <button type="button" disabled={loading || pending} onClick={() => void reload(cursor)} className="mt-5 rounded bg-surface-2 px-4 py-2 text-text">Xem thêm</button>}

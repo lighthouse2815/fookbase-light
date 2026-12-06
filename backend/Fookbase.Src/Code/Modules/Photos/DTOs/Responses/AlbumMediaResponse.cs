@@ -5,4 +5,7 @@ public sealed record AlbumMediaResponse(
     string? Caption,
     long SortOrder,
     DateTimeOffset AddedAtUtc,
-    string AccessUrl);
+    string AccessUrl)
+{
+    public string? PreviewUrl { get; init; }
+}

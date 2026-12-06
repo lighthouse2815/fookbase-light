@@ -6,7 +6,7 @@ interface Props { item: AlbumPhoto; detail: PhotoDetail | null; loading: boolean
 export default function PhotoViewer({ item, detail, loading, error, onRetry, onClose, onPrevious, onNext, hasPrevious, hasNext }: Props) {
   const dialogRef = useRef<HTMLDivElement>(null)
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
-  const url = detail?.url ?? item.accessUrl
+  const url = detail?.url ?? item.previewUrl ?? item.accessUrl
   useDialogFocus(true, dialogRef, onClose)
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {
