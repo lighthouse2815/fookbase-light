@@ -471,8 +471,9 @@ public sealed class PostsService(
         CancellationToken cancellationToken = default)
     {
         ValidatePagination(offset, limit);
-        var query = postAccess.VisiblePosts(viewer)
-            .Where(post => post.ContainerType == PostContainerType.PROFILE && post.AuthorUserId == authorUserId);
+        var query = PostVisibility.ApplyDirectAccess(repository.QueryPosts(), viewer)
+            .Where(post => post.AuthorUserId == authorUserId &&
+                (post.PostType == PostType.STANDARD || post.PostType == PostType.REEL));
         var total = await query.CountAsync(cancellationToken);
         var posts = await query
             .OrderByDescending(post => post.IsPinned)

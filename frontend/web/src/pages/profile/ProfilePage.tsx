@@ -150,7 +150,9 @@ export default function ProfilePage() {
 
     try {
       const page = await postsApi.getByUser(userId, 0, 100)
-      const mediaItems = page.items.flatMap((post) => post.mediaIds.map((mediaId) => ({ postId: post.id, mediaId })))
+      const mediaItems = page.items
+        .filter((post) => post.contentType !== 'reel')
+        .flatMap((post) => post.mediaIds.map((mediaId) => ({ postId: post.id, mediaId })))
       const results = await Promise.allSettled(
         mediaItems.map((item) => postsApi.getMediaAccess(item.postId, item.mediaId)),
       )
