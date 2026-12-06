@@ -787,6 +787,54 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.ToTable("AuthSessions");
                 });
 
+            modelBuilder.Entity("Fookbase.Api.Modules.Identity.Entities.ContactChangeChallenge", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AccountSecurityStamp")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<Guid>("ChallengeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("bytea");
+
+                    b.Property<bool>("CurrentContactVerified")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("FailedAttemptCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("NextStartAllowedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("StartCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("StartLimitWindowAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("TargetKind")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("TargetValue")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("ContactChangeChallenges");
+                });
+
             modelBuilder.Entity("Fookbase.Api.Modules.Identity.Entities.ExternalLoginTicket", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2822,6 +2870,17 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.HasOne("Fookbase.Api.Modules.Identity.Entities.User", "User")
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Fookbase.Api.Modules.Identity.Entities.ContactChangeChallenge", b =>
+                {
+                    b.HasOne("Fookbase.Api.Modules.Identity.Entities.User", "User")
+                        .WithOne()
+                        .HasForeignKey("Fookbase.Api.Modules.Identity.Entities.ContactChangeChallenge", "UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 

@@ -182,7 +182,7 @@ public sealed class OtpService(
     internal static bool IsValidCode(string? code) =>
         !string.IsNullOrWhiteSpace(code) && code.Length == 6 && code.All(char.IsAsciiDigit);
 
-    private static string CreateCode() => RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6", CultureInfo.InvariantCulture);
+    internal static string CreateCode() => RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6", CultureInfo.InvariantCulture);
 
     private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 

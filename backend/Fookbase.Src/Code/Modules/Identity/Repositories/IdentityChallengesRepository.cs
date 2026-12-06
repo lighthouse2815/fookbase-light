@@ -11,6 +11,15 @@ public sealed class IdentityChallengesRepository(FookbaseDbContextProvider dbCon
 {
     private readonly FookbaseDbContext dbContext = dbContextProvider.Context;
 
+    internal Task LockAccountAsync(Guid userId, CancellationToken cancellationToken) =>
+        dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM \"AspNetUsers\" WHERE \"Id\" = {userId} FOR UPDATE", cancellationToken);
+
+    internal Task<ContactChangeChallenge?> FindContactChangeAsync(Guid userId, CancellationToken cancellationToken) =>
+        dbContext.ContactChangeChallenges.SingleOrDefaultAsync(item => item.UserId == userId, cancellationToken);
+
+    internal void AddContactChange(ContactChangeChallenge challenge) => dbContext.ContactChangeChallenges.Add(challenge);
+
     internal Task<RegistrationChallenge?> FindRegistrationChallengeByContactAsync(
         ContactIdentifier contact,
         CancellationToken cancellationToken) =>

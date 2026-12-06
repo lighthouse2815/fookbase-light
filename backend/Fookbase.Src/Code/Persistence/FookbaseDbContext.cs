@@ -47,6 +47,8 @@ public sealed class FookbaseDbContext(DbContextOptions<FookbaseDbContext> option
 
     public DbSet<PasswordResetOtp> PasswordResetOtps => Set<PasswordResetOtp>();
 
+    internal DbSet<ContactChangeChallenge> ContactChangeChallenges => Set<ContactChangeChallenge>();
+
     public DbSet<ContentReport> ContentReports => Set<ContentReport>();
     internal DbSet<AdminDailyStats> AdminDailyStats => Set<AdminDailyStats>();
     public DbSet<ModerationAction> ModerationActions => Set<ModerationAction>();
@@ -171,6 +173,10 @@ public sealed class FookbaseDbContext(DbContextOptions<FookbaseDbContext> option
                 .HasDatabaseName("PhoneNumberIndex")
                 .IsUnique();
         });
+
+        builder.Entity<ContactChangeChallenge>()
+            .HasOne(challenge => challenge.User).WithOne()
+            .HasForeignKey<ContactChangeChallenge>(challenge => challenge.UserId);
 
         builder.Entity<Post>(entity =>
         {

@@ -57,6 +57,12 @@ export interface RegistrationChallenge {
   resendAvailableAtUtc: string
 }
 
+export interface ContactChangeChallenge {
+  challengeId: string
+  verificationChannel: 'email' | 'sms'
+  expiresAtUtc: string
+}
+
 export interface ChangePasswordDetails {
   currentPassword: string
   newPassword: string
@@ -136,6 +142,17 @@ export const authApi = {
       method: 'POST',
       ...jsonBody(details),
     }),
+  getCurrentUser: (init?: RequestInit) => apiRequest<AuthenticatedUser>('/api/auth/me', init),
+  changeUsername: (username: string) =>
+    apiRequest<AuthenticatedUser>('/api/auth/account/username', { method: 'PATCH', ...jsonBody({ username }) }),
+  startEmailChange: (email: string) =>
+    apiRequest<ContactChangeChallenge>('/api/auth/account/email/change', { method: 'POST', ...jsonBody({ email }) }),
+  startPhoneChange: (phoneNumber: string) =>
+    apiRequest<ContactChangeChallenge>('/api/auth/account/phone/change', { method: 'POST', ...jsonBody({ phoneNumber }) }),
+  verifyCurrentContact: (challengeId: string, code: string) =>
+    apiRequest<ContactChangeChallenge>(`/api/auth/account/contact-change/${challengeId}/verify-current`, { method: 'POST', ...jsonBody({ code }) }),
+  confirmContactChange: (challengeId: string, code: string) =>
+    apiRequest<AuthenticatedUser>(`/api/auth/account/contact-change/${challengeId}/confirm`, { method: 'POST', ...jsonBody({ code }) }),
   verifyEmail: (email: string, token: string) =>
     apiRequest<void>('/api/auth/email/verify', {
       method: 'POST',

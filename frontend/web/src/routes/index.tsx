@@ -4,7 +4,7 @@ import MainLayout from '../layout/MainLayout'
 import ZolaLightRedirect from '../pages/ZolaLightRedirect'
 import RouteErrorPage from './RouteErrorPage'
 import RouteMetadata from './RouteMetadata'
-import { adProposalsPath, blockedUsersPath } from './paths'
+import { accountSettingsPath, adProposalsPath, blockedUsersPath, privacySettingsPath } from './paths'
 import HomePage from '../pages/home/HomePage'
 import { hostedGames } from '../pages/games/hostedGames'
 import CatClawTransition from '../shared/components/CatClawTransition'
@@ -38,6 +38,7 @@ const photosPage = lazy(() => import('../pages/photos/PhotosPage'))
 const albumDetailPage = lazy(() => import('../pages/photos/AlbumDetailPage'))
 const memoriesPage = lazy(() => import('../pages/memories/MemoriesPage'))
 const birthdaysPage = lazy(() => import('../pages/birthdays/BirthdaysPage'))
+const accountSettingsPage = lazy(() => import('../pages/settings/AccountSettingsPage'))
 const privacySettingsPage = lazy(() => import('../pages/settings/PrivacySettingsPage'))
 const securitySettingsPage = lazy(() => import('../pages/settings/SecuritySettingsPage'))
 const blockedUsersPage = lazy(() => import('../pages/settings/BlockedUsersPage'))
@@ -127,7 +128,8 @@ export const router = createBrowserRouter([{ element: <RouteMetadata />, childre
       { path: 'albums/:albumId', element: page(albumDetailPage) },
       { path: 'memories', element: page(memoriesPage) },
       { path: 'birthdays', element: page(birthdaysPage) },
-      { path: 'settings/privacy', element: page(privacySettingsPage) },
+      { path: accountSettingsPath, element: page(accountSettingsPage) },
+      { path: privacySettingsPath, element: page(privacySettingsPage) },
       { path: 'settings/security', element: page(securitySettingsPage) },
       { path: blockedUsersPath, element: page(blockedUsersPage) },
       {

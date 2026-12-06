@@ -80,6 +80,26 @@ public sealed record ErrorCode(string Code, string Message, ApplicationErrorType
         nameof(DUPLICATE_USERNAME),
         "Đã có tài khoản sử dụng tên người dùng này.",
         ApplicationErrorType.CONFLICT);
+    public static readonly ErrorCode INVALID_USERNAME = new(
+        nameof(INVALID_USERNAME),
+        "Tên người dùng không hợp lệ.",
+        ApplicationErrorType.VALIDATION);
+    public static readonly ErrorCode ACCOUNT_UPDATE_CONFLICT = new(
+        nameof(ACCOUNT_UPDATE_CONFLICT),
+        "Thông tin tài khoản vừa thay đổi. Vui lòng thử lại.",
+        ApplicationErrorType.CONFLICT);
+    public static readonly ErrorCode VERIFIED_CONTACT_REQUIRED = new(
+        nameof(VERIFIED_CONTACT_REQUIRED),
+        "Tài khoản cần có email hoặc số điện thoại đã xác minh để nhận mã.",
+        ApplicationErrorType.CONFLICT);
+    public static readonly ErrorCode CONTACT_UNCHANGED = new(
+        nameof(CONTACT_UNCHANGED),
+        "Thông tin liên hệ mới phải khác thông tin hiện tại.",
+        ApplicationErrorType.VALIDATION);
+    public static readonly ErrorCode INVALID_CONTACT_CHANGE_CODE = new(
+        nameof(INVALID_CONTACT_CHANGE_CODE),
+        "Mã xác minh đổi thông tin liên hệ không hợp lệ hoặc đã hết hạn.",
+        ApplicationErrorType.VALIDATION);
     public static readonly ErrorCode INVALID_EXTERNAL_LOGIN = new(
         nameof(INVALID_EXTERNAL_LOGIN),
         "Không thể đăng nhập qua nhà cung cấp bên ngoài.",

@@ -844,6 +844,7 @@ public partial class Program
         services.AddScoped<JwtTokenService>();
         services.AddScoped<IdentityAuthenticationService>();
         services.AddScoped<AccountSecurityService>();
+        services.AddScoped<AccountSettingsService>();
         services.AddScoped<GoogleAuthenticationService>();
         services.AddScoped<IGoogleExternalIdentityReader, GoogleExternalIdentityReader>();
         services.AddScoped<RegistrationChallengeService>();

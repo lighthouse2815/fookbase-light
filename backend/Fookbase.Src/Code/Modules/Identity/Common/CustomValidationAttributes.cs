@@ -49,10 +49,12 @@ public sealed class LoginIdentifierAttribute()
         if (value is null) return true;
         if (value is not string identifier) return false;
         var trimmed = identifier.Trim();
-        return trimmed.Length == 0 || EmailOrPhoneNumberAttribute.IsValidIdentifier(trimmed) ||
-            (trimmed.Length <= 256 && trimmed.All(character =>
-                char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-' or '+'));
+        return trimmed.Length == 0 || EmailOrPhoneNumberAttribute.IsValidIdentifier(trimmed) || IsSupportedUsername(trimmed);
     }
+
+    internal static bool IsSupportedUsername(string username) =>
+        username.Length is > 0 and <= 256 && username.All(character =>
+            char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-' or '+');
 }
 
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter)]
