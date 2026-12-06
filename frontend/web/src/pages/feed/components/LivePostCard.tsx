@@ -614,21 +614,38 @@ export default function LivePostCard({
           </button>}
         </div>)}
       {post.mediaIds.length > 0 && (
-        <div className={`grid overflow-hidden bg-surface-2 ${post.mediaIds.length > 1 ? 'grid-cols-2 gap-0.5' : 'grid-cols-1'}`}>
-          {post.mediaIds.map(mediaId => {
+        <div className="grid grid-cols-6 gap-0.5 overflow-hidden bg-surface-2">
+          {post.mediaIds.slice(0, 5).map((mediaId, index, visibleIds) => {
+            const single = visibleIds.length === 1
+            const threePerRow = visibleIds.length === 3 || (visibleIds.length === 5 && index >= 2)
+            const tileClass = single ? 'col-span-6' : threePerRow ? 'col-span-2 aspect-square' : 'col-span-3 aspect-square'
+            const remaining = index === visibleIds.length - 1 ? post.mediaIds.length - visibleIds.length : 0
             const item = media.find(entry => entry.mediaId === mediaId)
-            if (failedMediaIds.has(mediaId)) return <div key={mediaId} data-media-error={mediaId} role="alert" className="grid min-h-52 place-content-center gap-3 p-4 text-center text-sm text-text-muted">
-              <p>{t('postMediaFailed')}</p><button type="button" onClick={() => void loadMedia(mediaId, mediaGenerationRef.current)} className="rounded-lg border border-border px-4 py-2 font-semibold text-primary focus-visible:outline-2 focus-visible:outline-primary">{t('retry')}</button>
+            if (failedMediaIds.has(mediaId)) return <div key={mediaId} data-media-error={mediaId} role="alert" className={`${tileClass} grid min-h-28 place-content-center gap-2 p-2 text-center text-xs text-text-muted`}>
+              <p>{t('postMediaFailed')}</p><button type="button" onClick={() => void loadMedia(mediaId, mediaGenerationRef.current)} className="font-semibold text-primary hover:underline">{t('retry')}</button>
             </div>
-            if (!item) return <div key={mediaId} data-media-loading={mediaId} role="status" aria-label={t('postMediaLoading')} className="min-h-52 bg-surface-2 motion-safe:animate-pulse" />
+            if (!item) return <div key={mediaId} data-media-loading={mediaId} role="status" aria-label={t('postMediaLoading')} className={`${tileClass} min-h-28 bg-surface-2 motion-safe:animate-pulse`} />
+
             const fail = () => setFailedMediaIds(current => new Set(current).add(mediaId))
-            return item.mediaType === 'video' ? (
-              <video key={item.mediaId} src={item.url} controls preload="metadata" onError={fail} className={`w-full bg-black object-contain ${post.mediaIds.length > 1 ? 'max-h-80' : 'max-h-[760px]'}`}>
-                {t('browserNoVideo')}
-              </video>
-            ) : (
-              <button key={item.mediaId} type="button" onClick={() => openPhotoViewer(item)} aria-label="Xem ảnh" className="border-0 bg-black p-0 text-left focus-visible:outline-2 focus-visible:outline-primary">
-                <img src={item.url} alt={t('postAttachment')} loading="lazy" decoding="async" onError={fail} className={`w-full bg-black ${post.mediaIds.length > 1 ? 'h-52 object-cover sm:h-72' : 'min-h-52 max-h-[760px] object-contain'}`} />
+            if (single && item.mediaType === 'video') return (
+              <video key={mediaId} src={item.url} controls preload="metadata" onError={fail} className="col-span-6 max-h-[760px] w-full bg-black object-contain">{t('browserNoVideo')}</video>
+            )
+
+            return (
+              <button key={mediaId} type="button" onClick={() => openPhotoViewer(item)}
+                aria-label={remaining > 0 ? `Xem thêm ${remaining} tệp đính kèm` : item.mediaType === 'video' ? 'Xem video' : 'Xem ảnh'}
+                className={`${tileClass} relative block min-w-0 overflow-hidden border-0 bg-black p-0 focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-primary`}>
+                {item.mediaType === 'video' ? (
+                  <video src={item.url} muted playsInline preload="metadata" onError={fail} className="pointer-events-none block h-full w-full object-cover" />
+                ) : (
+                  <img src={item.url} alt={t('postAttachment')} loading="lazy" decoding="async" onError={fail}
+                    className={`block w-full ${single ? 'max-h-[760px] object-contain' : 'h-full object-cover'}`} />
+                )}
+                {remaining > 0 ? (
+                  <span aria-hidden="true" className="absolute inset-0 grid place-items-center bg-black/55 text-2xl font-bold text-white sm:text-4xl">+${remaining}</span>
+                ) : item.mediaType === 'video' && (
+                  <span aria-hidden="true" className="absolute inset-0 grid place-items-center text-3xl text-white drop-shadow-lg">▶</span>
+                )}
               </button>
             )
           })}
