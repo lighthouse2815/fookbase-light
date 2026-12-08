@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { CircleQuestionMark, Laptop, Smartphone, Tablet } from 'lucide-react'
+import { CircleQuestionMark, Laptop, LogOut, MonitorSmartphone, Smartphone, Tablet } from 'lucide-react'
 import { getSessionDevice } from '../../shared/sessionDevice.mts'
 import AdminConfirmDialog from './AdminConfirmDialog'
 import { authApi, type AuthenticationResponse, type AuthSessionInfo, type SecurityState, type TwoFactorSetup } from './api/auth'
@@ -10,6 +10,7 @@ const inputClass = 'w-full rounded-lg border border-border bg-surface-2 px-3 py-
 const buttonClass = 'rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white disabled:opacity-60'
 const secondaryClass = 'rounded-lg border border-border bg-surface-2 px-3 py-2 text-sm font-semibold disabled:opacity-60'
 const dangerClass = 'rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-sm font-semibold text-danger disabled:opacity-60'
+const sessionActionClass = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold enabled:hover:border-danger/40 enabled:hover:bg-danger/10 enabled:hover:text-danger'
 const sessionDeviceIcons = {
   computerDevice: Laptop,
   phoneDevice: Smartphone,
@@ -116,6 +117,7 @@ export default function SecurityPanel({ onSessionChanged, onSessionEnded }: {
 
   const busy = busySection !== null || loading
   const hasOtherSessions = sessions?.some((session) => session.isCurrent) && sessions.some((session) => !session.isCurrent)
+  const orderedSessions = sessions && [...sessions].sort((first, second) => Number(second.isCurrent) - Number(first.isCurrent))
 
   return <div className="grid gap-4">
     {loading && <p role="status" className="text-sm text-text-muted">{t('loadingSecurity')}</p>}
@@ -213,40 +215,64 @@ export default function SecurityPanel({ onSessionChanged, onSessionEnded }: {
       {sectionFeedback('twoFactor')}
     </section>
 
-    <section className="management-panel grid gap-3 p-4 sm:p-5" aria-labelledby="admin-sessions-title">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="admin-sessions-title" className="font-heading text-lg font-bold">{t('activeSessions')}</h2>
-        {hasOtherSessions && <button type="button" aria-haspopup="dialog" className={dangerClass} disabled={busy}
+    <section className="management-panel @container grid min-w-0 gap-4 p-4 sm:p-5" aria-labelledby="admin-sessions-title" aria-busy={loading}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary-light">
+            <MonitorSmartphone size={20} aria-hidden="true" />
+          </span>
+          <h2 id="admin-sessions-title" className="font-heading text-lg font-bold">{t('activeSessions')}</h2>
+          {sessions && <span className="shrink-0 rounded-full border border-border bg-surface-2 px-2 py-0.5 text-xs font-semibold tabular-nums text-text-muted">
+            {sessions.length.toLocaleString(language)}
+          </span>}
+        </div>
+        {hasOtherSessions && <button type="button" aria-haspopup="dialog" className={`${sessionActionClass} border-danger/25 text-danger`} disabled={busy}
           onClick={() => openConfirmation({ section: 'sessions', title: t('revokeOtherSessions'), description: t('revokeOtherSessionsConfirm'),
             submit: async () => { await authApi.revokeOtherSessions(); reload() }, success: t('sessionsRevoked') })}>
+          <LogOut size={15} aria-hidden="true" />
           {t('revokeOtherSessions')}
         </button>}
       </div>
-      {sessions?.length === 0 && <p className="text-sm text-text-muted">{t('noSessions')}</p>}
-      {sessions && sessions.length > 0 && <ul className="divide-y divide-border">
-        {sessions.map((session) => {
+      {orderedSessions?.length === 0 && <p className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-text-muted">{t('noSessions')}</p>}
+      {orderedSessions && orderedSessions.length > 0 && <ul className="grid gap-2.5">
+        {orderedSessions.map((session) => {
           const { type: deviceType, browser, operatingSystem } = getSessionDevice(session.device)
           const DeviceIcon = sessionDeviceIcons[deviceType]
           const clientLabel = `${browser ?? t('unknownBrowser')} · ${operatingSystem ?? t('unknownOperatingSystem')}`
-          const sessionLabel = `${t(deviceType)} · ${clientLabel}`
+          const deviceLabel = t(deviceType)
+          const sessionLabel = `${deviceLabel} · ${clientLabel}`
 
-          return <li key={session.sessionId} className="flex flex-wrap items-start gap-3 py-3">
-            <span className={`grid size-10 shrink-0 place-items-center rounded-lg ${session.isCurrent ? 'bg-primary/15 text-primary' : 'bg-surface-2 text-text-muted'}`}>
-              <DeviceIcon size={20} aria-hidden="true" />
-            </span>
-            <div className="min-w-0 flex-1 basis-40">
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="text-sm font-semibold" title={session.device ?? undefined}>{t(deviceType)}</p>
-                {session.isCurrent && <span className="text-xs font-semibold text-secondary">{t('currentSession')}</span>}
+          return <li key={session.sessionId} className={`grid min-w-0 gap-3 rounded-xl border p-3 sm:p-4 @3xl:grid-cols-[minmax(0,1fr)_17rem_10.5rem] @3xl:items-center @3xl:gap-4 ${session.isCurrent ? 'border-primary/40 bg-primary/5' : 'border-border bg-surface-2/45'}`}>
+            <div className="flex min-w-0 items-center gap-3">
+              <span className={`grid size-11 shrink-0 place-items-center rounded-xl ${session.isCurrent ? 'bg-primary/15 text-primary-light' : 'bg-surface-3 text-text-muted'}`}>
+                <DeviceIcon size={20} aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <p className="text-sm font-semibold" title={session.device ?? undefined}>{deviceLabel}</p>
+                  {session.isCurrent && <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary-light">
+                    <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
+                    {t('currentSession')}
+                  </span>}
+                </div>
+                <p className="mt-1 text-sm text-text-muted">{clientLabel}</p>
               </div>
-              <p className="mt-1 text-sm text-text-muted">{clientLabel}</p>
-              <p className="mt-1 text-xs text-text-muted">{t('sessionLastActive')} · <time dateTime={session.lastSeenAtUtc}>{date.format(new Date(session.lastSeenAtUtc))}</time></p>
-              <p className="text-xs text-text-muted">{t('sessionExpires')} · <time dateTime={session.expiresAtUtc}>{date.format(new Date(session.expiresAtUtc))}</time></p>
             </div>
-            {!session.isCurrent && <button type="button" aria-haspopup="dialog" aria-label={`${t('revokeSession')} · ${sessionLabel}`} className={`ml-auto ${dangerClass}`} disabled={busy}
+            <dl className="grid min-w-0 grid-cols-2 gap-3 border-t border-border pt-3 @3xl:border-t-0 @3xl:pt-0">
+              <div>
+                <dt className="text-xs text-text-muted">{t('sessionLastActive')}</dt>
+                <dd className="mt-1 text-xs font-medium tabular-nums"><time dateTime={session.lastSeenAtUtc}>{date.format(new Date(session.lastSeenAtUtc))}</time></dd>
+              </div>
+              <div>
+                <dt className="text-xs text-text-muted">{t('sessionExpires')}</dt>
+                <dd className="mt-1 text-xs font-medium tabular-nums"><time dateTime={session.expiresAtUtc}>{date.format(new Date(session.expiresAtUtc))}</time></dd>
+              </div>
+            </dl>
+            {!session.isCurrent && <button type="button" aria-haspopup="dialog" aria-label={`${t('revokeSession')} · ${sessionLabel}`} className={`${sessionActionClass} justify-self-end border-border bg-surface text-text-muted`} disabled={busy}
               onClick={() => openConfirmation({ section: 'sessions', title: t('revokeSession'), description: t('revokeSessionConfirm'),
                 target: sessionLabel,
                 submit: async () => { await authApi.revokeSession(session.sessionId); reload() }, success: t('sessionRevoked') })}>
+              <LogOut size={15} aria-hidden="true" />
               {t('revokeSession')}
             </button>}
           </li>
