@@ -1,12 +1,26 @@
+.reel-page {
+  height: calc(100vh - var(--app-header-height));
+  height: calc(100dvh - var(--app-header-height));
+}
+
+.reel-feed {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.reel-feed::-webkit-scrollbar {
+  display: none;
+}
+
 .reel-stage {
-  --reel-height: calc(100dvh - var(--app-header-height) - 4.5rem);
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 0fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: 0;
   width: 100%;
   max-width: 74rem;
-  height: var(--reel-height);
+  height: 100%;
   transition: grid-template-columns 350ms cubic-bezier(.22, 1, .36, 1), gap 350ms cubic-bezier(.22, 1, .36, 1);
 }
 
@@ -16,18 +30,38 @@
 }
 
 .reel-viewer {
+  --reel-player-max-width: calc(100cqw - 3.5rem);
+  container: reel-viewer / size;
   display: flex;
   min-width: 0;
+  min-height: 0;
+  width: 100%;
   height: 100%;
   align-items: center;
   justify-content: center;
+}
+
+.reel-player-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   gap: .75rem;
+  max-width: 100cqw;
+  max-height: 100cqh;
 }
 
 .reel-player {
-  width: min(calc(100% - 3.5rem), calc(var(--reel-height) * 9 / 16));
+  width: min(var(--reel-player-max-width), calc(100cqh * 9 / 16));
+  max-height: 100cqh;
+  min-width: 0;
   aspect-ratio: 9 / 16;
-  flex-shrink: 0;
+  flex-shrink: 1;
+}
+
+.reel-caption {
+  max-height: 7.5rem;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .reel-actions {
@@ -61,9 +95,10 @@
   display: none;
 }
 
-@media (min-width: 1024px) {
-  .reel-stage {
-    --reel-height: calc(100dvh - var(--app-header-height) - 1rem);
+@media (min-width: 768px) and (max-width: 1023px) {
+  .reel-stage--comments-open {
+    grid-template-columns: minmax(0, 1fr) minmax(18rem, .95fr);
+    gap: 1rem;
   }
 }
 
@@ -72,6 +107,44 @@
   .reel-stage--comments-open {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
+  }
+
+  .reel-viewer {
+    --reel-player-max-width: 100cqw;
+  }
+
+  .reel-player-frame {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    gap: 0;
+  }
+
+  .reel-player {
+    width: 100%;
+    height: 100%;
+    max-height: 100%;
+    aspect-ratio: auto;
+    border-radius: 0;
+    background-color: #000;
+    box-shadow: none;
+  }
+
+  .reel-caption {
+    max-height: 5rem;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .reel-caption::-webkit-scrollbar {
+    display: none;
+  }
+
+  .reel-actions {
+    position: absolute;
+    right: .5rem;
+    bottom: 3.25rem;
+    padding-bottom: 0;
   }
 
   .reel-comments-shell {
@@ -92,6 +165,197 @@
     z-index: 15;
     display: block;
     background: rgb(0 0 0 / 35%);
+  }
+}
+
+@container reel-viewer (max-width: 380px) {
+  .reel-overlay-bottom {
+    padding-top: 2.5rem;
+  }
+
+  .reel-caption {
+    max-height: 5rem;
+  }
+}
+
+@media (min-width: 768px) {
+  @container reel-viewer (max-height: 360px) {
+    .reel-player {
+      width: clamp(min(var(--reel-player-max-width), 18rem), calc(100cqh * 16 / 9), var(--reel-player-max-width));
+      height: 100cqh;
+      aspect-ratio: auto;
+      background-color: #000;
+    }
+  }
+}
+
+@container reel-viewer (max-height: 360px) {
+  .reel-audio {
+    top: .5rem;
+    left: .5rem;
+    padding-right: .5rem;
+  }
+
+  .reel-audio-mute {
+    width: 2rem;
+    height: 2rem;
+    font-size: 1rem;
+  }
+
+  .reel-audio-range {
+    width: 4rem;
+    height: 2rem;
+  }
+
+  .reel-actions {
+    gap: .25rem;
+    padding-bottom: .25rem;
+  }
+
+  .reel-action-btn {
+    width: auto;
+    min-width: 2.25rem;
+    padding-inline: .125rem;
+    font-size: .6875rem;
+    line-height: 1.1;
+  }
+
+  .reel-action-icon {
+    width: 1.875rem;
+    height: 1.875rem;
+    font-size: 1.125rem;
+  }
+
+  .reel-overlay-bottom {
+    padding: .75rem .75rem .375rem;
+  }
+
+  .reel-author-avatar {
+    width: 2rem;
+    height: 2rem;
+  }
+
+  .reel-caption {
+    margin-top: .25rem;
+    max-height: 2.5rem;
+    font-size: .75rem;
+    line-height: 1.25rem;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .reel-caption::-webkit-scrollbar {
+    display: none;
+  }
+
+  .reel-views {
+    margin-top: .125rem;
+  }
+
+  .reel-progress {
+    margin-top: .25rem;
+  }
+}
+
+@container reel-viewer (max-height: 235px) {
+  .reel-author-avatar {
+    width: 1.75rem;
+    height: 1.75rem;
+  }
+
+  .reel-caption {
+    max-height: 1.25rem;
+  }
+}
+
+@container reel-viewer (max-height: 185px) {
+  .reel-audio {
+    top: .25rem;
+  }
+
+  .reel-overlay-bottom {
+    padding-top: .375rem;
+  }
+}
+
+@media (min-width: 768px) {
+  @container reel-viewer (max-height: 190px) {
+    .reel-actions {
+      display: grid;
+      grid-template-columns: repeat(2, auto);
+      justify-items: center;
+      align-items: start;
+      gap: .25rem .375rem;
+      padding-bottom: 0;
+    }
+
+    .reel-more-menu {
+      right: 0;
+      bottom: calc(100% + .375rem);
+    }
+  }
+}
+
+@media (max-width: 767px) {
+  @container reel-viewer (max-height: 360px) {
+    .reel-actions {
+      bottom: 2.125rem;
+      padding-bottom: 0;
+    }
+  }
+
+  @container reel-viewer (max-height: 235px) and (min-width: 500px) {
+    .reel-actions {
+      flex-direction: row;
+      align-items: flex-start;
+      gap: .375rem;
+      right: .5rem;
+      bottom: 2rem;
+    }
+
+    .reel-overlay-bottom-meta {
+      margin-right: 15rem;
+    }
+
+    .reel-more-menu {
+      right: 0;
+      bottom: calc(100% + .375rem);
+    }
+  }
+
+  @container reel-viewer (max-height: 235px) and (max-width: 499px) {
+    .reel-actions {
+      display: grid;
+      grid-template-columns: repeat(2, auto);
+      justify-items: center;
+      align-items: start;
+      gap: .25rem .375rem;
+      right: .5rem;
+      bottom: 2rem;
+    }
+
+    .reel-overlay-bottom-meta {
+      margin-right: 9.25rem;
+    }
+
+    .reel-more-menu {
+      right: 0;
+      bottom: calc(100% + .375rem);
+    }
+  }
+}
+
+@media (max-width: 767px) and (max-height: 540px) {
+  .reel-comments-shell {
+    height: 100%;
+  }
+}
+
+@media (max-height: 540px) {
+  .reel-comments-header,
+  .reel-comments form {
+    padding-top: .5rem;
+    padding-bottom: .5rem;
   }
 }
 

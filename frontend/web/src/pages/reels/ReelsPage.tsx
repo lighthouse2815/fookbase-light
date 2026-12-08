@@ -40,9 +40,9 @@ function ReelsSidebar({ activeMode, onCreate, onSelectMode }: { activeMode: Reel
 }
 
 function ReelAction({ label, count, active, onClick, children, buttonRef, expanded, controls }: { label: string; count?: number; active?: boolean; onClick: () => void; children: ReactNode; buttonRef?: RefObject<HTMLButtonElement | null>; expanded?: boolean; controls?: string }) {
-  return <button ref={buttonRef} type="button" aria-label={label} aria-expanded={expanded} aria-controls={controls} onClick={onClick} className={'flex w-11 flex-col items-center gap-0.5 border-0 bg-transparent text-xs font-semibold cursor-pointer ' + (active ? 'text-primary-light' : 'text-white hover:text-white/70')}>
-    <span className="grid h-9 w-9 place-items-center rounded-full text-2xl leading-none">{children}</span>
-    {count !== undefined && <span>{count.toLocaleString()}</span>}
+  return <button ref={buttonRef} type="button" aria-label={label} aria-expanded={expanded} aria-controls={controls} onClick={onClick} className={'reel-action-btn flex min-w-11 flex-col items-center gap-0.5 border-0 bg-transparent px-0.5 text-xs font-semibold cursor-pointer max-md:drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] ' + (active ? 'text-primary-light' : 'text-white hover:text-white/70')}>
+    <span className="reel-action-icon grid h-9 w-9 place-items-center rounded-full text-2xl leading-none max-md:bg-black/45 max-md:backdrop-blur-[2px]">{children}</span>
+    {count !== undefined && <span className="whitespace-nowrap tabular-nums">{count.toLocaleString()}</span>}
   </button>
 }
 
@@ -127,17 +127,18 @@ export default function ReelsPage() {
   }
 
   return (
-    <div className="relative flex h-[calc(100dvh-var(--app-header-height))] flex-col overflow-hidden bg-black">
+    <div className="reel-page relative flex flex-col overflow-hidden bg-black">
       <ReelsSidebar activeMode={feedMode} onCreate={() => setIsCreateOpen(true)} onSelectMode={(mode) => { if (mode !== feedMode) { setActiveIndex(0); setFeedMode(mode) } }} />
       <nav aria-label="Chế độ Reels" className="z-20 grid shrink-0 grid-cols-[1fr_1fr_auto] gap-1 border-b border-white/10 bg-black p-2 lg:hidden">
-        {([['forYou', 'Dành cho bạn'], ['following', 'Đang theo dõi']] as const).map(([mode, label]) => <button key={mode} type="button" aria-pressed={feedMode === mode} onClick={() => { if (mode !== feedMode) { setActiveIndex(0); setFeedMode(mode) } }} className={`rounded-full px-2 py-2 text-xs font-semibold ${feedMode === mode ? 'bg-white/15 text-white' : 'text-white/70'}`}>{label}</button>)}
-        <button type="button" onClick={() => setIsCreateOpen(true)} aria-label="Tạo Reel" className="rounded-full bg-primary px-3 py-2 text-xs font-bold text-white">＋ Tạo</button>
+        {([['forYou', 'Dành cho bạn'], ['following', 'Đang theo dõi']] as const).map(([mode, label]) => <button key={mode} type="button" aria-pressed={feedMode === mode} onClick={() => { if (mode !== feedMode) { setActiveIndex(0); setFeedMode(mode) } }} className={`min-w-0 truncate rounded-full px-2 py-2 text-xs font-semibold ${feedMode === mode ? 'bg-white/15 text-white' : 'text-white/70'}`}>{label}</button>)}
+        <button type="button" onClick={() => setIsCreateOpen(true)} aria-label="Tạo Reel" className="whitespace-nowrap rounded-full bg-primary px-3 py-2 text-xs font-bold text-white">＋ Tạo</button>
       </nav>
-      <div ref={listRef} className="min-h-0 flex-1 snap-y snap-mandatory overflow-y-auto scroll-smooth md:pr-16 lg:pl-48">
+      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div ref={listRef} className="reel-feed min-h-0 flex-1 snap-y snap-mandatory overflow-y-auto overflow-x-hidden overscroll-y-contain scroll-smooth md:px-16 lg:pl-48 lg:pr-16">
         {isLoading && <div className="grid h-full place-items-center text-sm text-text-muted">Đang tải Reels…</div>}
         {error && <div className="grid h-full place-items-center p-6"><div className="max-w-md rounded-xl border border-[#e41e3f]/40 bg-[#e41e3f]/10 p-4 text-sm text-[#ff8a9b]"><p>{error}</p><button type="button" onClick={() => void load()} className="mt-3 rounded-lg bg-primary px-3 py-2 text-white">Thử lại</button></div></div>}
         {!isLoading && !error && reels.length === 0 && (
-          <div className="grid h-full place-items-center text-center">
+          <div className="grid h-full place-items-center p-4 text-center">
             <div className="flex flex-col items-center gap-3">
               <Mascot
                 directions="/mascots/tv-directions.webp"
@@ -166,14 +167,31 @@ export default function ReelsPage() {
             onUpdated={updateReel}
           />
         ))}
-        {isLoadingMore && <div className="py-4 text-center text-xs text-text-muted">Đang tải thêm…</div>}
+        {isLoadingMore && <div className="hidden py-4 text-center text-xs text-text-muted md:block">Đang tải thêm…</div>}
+        {nextCursor && (
+          <div className="flex snap-end justify-center bg-black py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden">
+            <button
+              type="button"
+              disabled={isLoadingMore}
+              onClick={() => void load(nextCursor, true)}
+              className="rounded-full bg-primary px-5 py-2 text-xs font-semibold text-white disabled:opacity-50"
+            >
+              {isLoadingMore ? 'Đang tải thêm…' : 'Tải thêm Reel'}
+            </button>
+          </div>
+        )}
       </div>
 
-      {reels.length > 0 && <div className="absolute right-3 top-1/2 z-30 flex -translate-y-1/2 flex-col gap-3 max-md:top-1/4">
-        <button type="button" disabled={activeIndex === 0} onClick={() => selectIndex(activeIndex - 1)} className="grid h-10 w-10 place-items-center rounded-full border-2 border-white bg-transparent text-xl text-white disabled:opacity-30 cursor-pointer" aria-label="Reel trước">⌃</button>
-        <button type="button" disabled={activeIndex >= reels.length - 1} onClick={() => selectIndex(activeIndex + 1)} className="grid h-10 w-10 place-items-center rounded-full border-2 border-white bg-transparent text-xl text-white disabled:opacity-30 cursor-pointer" aria-label="Reel tiếp theo">⌄</button>
-        {nextCursor && activeIndex >= reels.length - 1 && <button type="button" disabled={isLoadingMore} onClick={() => void load(nextCursor, true)} className="rounded-full bg-primary px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">Thêm</button>}
+      {reels.length > 0 && <div className="absolute right-2.5 top-1/2 z-30 hidden -translate-y-1/2 flex-col items-center gap-3 md:flex lg:right-3">
+        <button type="button" disabled={activeIndex === 0} onClick={() => selectIndex(activeIndex - 1)} className="grid h-10 w-10 place-items-center rounded-full border-2 border-white bg-transparent text-white disabled:opacity-30 cursor-pointer" aria-label="Reel trước">
+          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg>
+        </button>
+        <button type="button" disabled={activeIndex >= reels.length - 1} onClick={() => selectIndex(activeIndex + 1)} className="grid h-10 w-10 place-items-center rounded-full border-2 border-white bg-transparent text-white disabled:opacity-30 cursor-pointer" aria-label="Reel tiếp theo">
+          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+        </button>
+        {nextCursor && activeIndex >= reels.length - 1 && <button type="button" disabled={isLoadingMore} onClick={() => void load(nextCursor, true)} className="h-10 min-w-10 whitespace-nowrap rounded-full bg-primary px-1 text-[11px] font-semibold leading-none text-white disabled:opacity-50">Thêm</button>}
       </div>}
+      </div>
       {isCreateOpen && <CreateReelDialog onClose={() => setIsCreateOpen(false)} onCreated={showPublishedReel} />}
     </div>
   )
@@ -385,10 +403,11 @@ function ReelCard({ reel, currentUserProfile, active, shouldLoadVideo, volume, i
   const initial = reel.author.displayName.slice(0, 2).toUpperCase()
   const volumePercent = isMuted ? 0 : Math.round(volume * 100)
   return (
-    <section ref={cardRef} data-reel-index={index} className="relative flex min-h-full snap-start items-center justify-center overflow-hidden bg-black px-2 py-2 sm:px-4" onMouseEnter={() => onActivate(index)}>
+    <section ref={cardRef} data-reel-index={index} className="relative flex h-full snap-start items-center justify-center overflow-hidden bg-black p-0 md:px-2 md:py-2 lg:px-4" onMouseEnter={() => onActivate(index)}>
       <div className={`reel-stage ${commentsOpen ? 'reel-stage--comments-open' : ''}`}>
       <div className="reel-viewer">
-      <div className="reel-player relative overflow-hidden rounded-lg bg-surface shadow-2xl">
+      <div className="reel-player-frame">
+      <div className="reel-player relative z-0 overflow-hidden rounded-lg bg-surface shadow-2xl">
         {visibleVideoUrl ? (
           <video
             ref={videoRef}
@@ -412,15 +431,16 @@ function ReelCard({ reel, currentUserProfile, active, shouldLoadVideo, volume, i
           <img src={posterUrl} alt="" loading="lazy" decoding="async" className="h-full w-full object-contain" />
         ) : <div className="grid h-full place-items-center text-sm text-text-muted">Đang chuẩn bị video…</div>}
         <button type="button" onClick={() => { const video = videoRef.current; if (!video) return; if (video.paused) { if (video.ended) video.currentTime = 0; void video.play(); setIsPaused(false) } else { video.pause(); setIsPaused(true) } }} className="absolute inset-0 border-0 bg-transparent" aria-label={isPaused ? 'Phát Reel' : 'Tạm dừng Reel'} />
-        <div role="group" aria-label="Điều chỉnh âm thanh Reel" className="absolute left-3 right-3 top-3 z-10 flex w-fit max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-full bg-black/45 pr-3 text-white">
-          <button type="button" onClick={onToggleMute} className="grid h-10 w-10 shrink-0 place-items-center rounded-full border-0 bg-transparent text-lg cursor-pointer focus-visible:outline-2 focus-visible:outline-white" aria-label={isMuted ? 'Bật âm thanh' : 'Tắt âm thanh'} aria-pressed={isMuted}>{isMuted ? '🔇' : '🔊'}</button>
-          <input aria-label="Âm lượng Reel" aria-valuetext={`${volumePercent}%`} type="range" min="0" max="100" step="1" value={volumePercent} onChange={(event) => onVolumeChange(Number(event.target.value) / 100)} className="h-10 w-20 min-w-0 accent-white cursor-pointer focus-visible:outline-2 focus-visible:outline-white sm:w-24" />
+        <div role="group" aria-label="Điều chỉnh âm thanh Reel" className="reel-audio absolute left-3 right-3 top-3 z-10 flex w-fit max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-full bg-black/45 pr-3 text-white">
+          <button type="button" onClick={onToggleMute} className="reel-audio-mute grid h-10 w-10 shrink-0 place-items-center rounded-full border-0 bg-transparent text-lg cursor-pointer focus-visible:outline-2 focus-visible:outline-white" aria-label={isMuted ? 'Bật âm thanh' : 'Tắt âm thanh'} aria-pressed={isMuted}>{isMuted ? '🔇' : '🔊'}</button>
+          <input aria-label="Âm lượng Reel" aria-valuetext={`${volumePercent}%`} type="range" min="0" max="100" step="1" value={volumePercent} onChange={(event) => onVolumeChange(Number(event.target.value) / 100)} className="reel-audio-range h-10 w-20 min-w-0 accent-white cursor-pointer focus-visible:outline-2 focus-visible:outline-white sm:w-24" />
           <span aria-hidden="true" className="w-8 shrink-0 text-right text-xs tabular-nums">{volumePercent}%</span>
         </div>
-        <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/95 via-black/55 to-transparent px-4 pb-3 pt-24 text-white pointer-events-none">
+        <div className="reel-overlay-bottom absolute inset-x-0 bottom-0 z-10 bg-linear-to-t from-black/95 via-black/55 to-transparent px-4 pb-3 pt-24 text-white pointer-events-none max-md:px-3 max-md:pb-[max(0.625rem,env(safe-area-inset-bottom))] max-md:pt-14">
+          <div className="reel-overlay-bottom-meta max-md:mr-20">
           <div className="flex items-center gap-2">
             <Link to={`/profile/${reel.author.userId}`} className="group pointer-events-auto inline-flex min-w-0 items-center gap-2 rounded-md text-white no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
-              <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-full bg-primary text-xs font-bold">
+              <span aria-hidden="true" className="reel-author-avatar grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-full bg-primary text-xs font-bold">
                 {reel.author.avatarUrl ? <img src={resolveProfileImageUrl(reel.author.avatarUrl)} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" /> : initial}
               </span>
               <span className="min-w-0 truncate text-sm font-semibold group-hover:underline">{reel.author.displayName}</span>
@@ -431,22 +451,24 @@ function ReelCard({ reel, currentUserProfile, active, shouldLoadVideo, volume, i
               </button>
             )}
           </div>
-          {reel.caption && <TextWithReferences content={reel.caption} mentions={reel.mentions} className="pointer-events-auto mt-2 block whitespace-pre-wrap break-words text-sm leading-relaxed" />}
-          <p className="mt-1 text-xs text-white/70">{reel.viewCount.toLocaleString()} lượt xem</p>
-          <input aria-label="Tiến trình Reel" type="range" min="0" max={reel.video.durationMs} value={Math.min(currentMs, reel.video.durationMs)} onChange={(event) => { const next = Number(event.target.value); if (videoRef.current) videoRef.current.currentTime = next / 1000; setCurrentMs(next) }} className="mt-3 w-full accent-primary pointer-events-auto" />
+          {reel.caption && <TextWithReferences content={reel.caption} mentions={reel.mentions} className="reel-caption pointer-events-auto mt-2 block whitespace-pre-wrap break-words text-sm leading-5" />}
+          <p className="reel-views mt-1 text-xs text-white/70">{reel.viewCount.toLocaleString()} lượt xem</p>
+          </div>
+          <input aria-label="Tiến trình Reel" type="range" min="0" max={reel.video.durationMs} value={Math.min(currentMs, reel.video.durationMs)} onChange={(event) => { const next = Number(event.target.value); if (videoRef.current) videoRef.current.currentTime = next / 1000; setCurrentMs(next) }} className="reel-progress mt-3 w-full accent-primary pointer-events-auto max-md:mt-2" />
         </div>
       </div>
       <div className="reel-actions z-10 flex flex-col items-center gap-3">
         <ReelAction label="Thích Reel" count={reel.reactionCount} active={Boolean(reel.viewerReaction)} onClick={() => void toggleReaction()}>♡</ReelAction>
         <ReelAction label="Xem bình luận" count={commentCount} active={commentsOpen} expanded={commentsOpen} controls={commentsId} buttonRef={commentButtonRef} onClick={openComments}><svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l-2 2V11.5a8.5 8.5 0 0 1 8.5-8.5h2a8.5 8.5 0 0 1 8.5 8.5Z" /><path d="M7 9h10M7 13h7" /></svg></ReelAction>
         <ReelAction label="Chia sẻ Reel" onClick={() => setIsShareOpen(true)}>↗</ReelAction>
-        <div className="relative"><ReelAction label="Tùy chọn khác" onClick={() => setIsMoreOpen((current) => !current)}>•••</ReelAction>{isMoreOpen && <button type="button" onClick={() => void saveReel()} className="absolute bottom-0 right-12 whitespace-nowrap rounded-md border-0 bg-surface px-3 py-2 text-xs font-bold text-text shadow-lg cursor-pointer">{isSaved ? 'Bỏ lưu Reel' : 'Lưu Reel'}</button>}</div>
+        <div className="relative"><ReelAction label="Tùy chọn khác" onClick={() => setIsMoreOpen((current) => !current)}><span className="text-lg leading-none">•••</span></ReelAction>{isMoreOpen && <button type="button" onClick={() => void saveReel()} className="reel-more-menu absolute bottom-0 right-12 whitespace-nowrap rounded-md border-0 bg-surface px-3 py-2 text-xs font-bold text-text shadow-lg cursor-pointer">{isSaved ? 'Bỏ lưu Reel' : 'Lưu Reel'}</button>}</div>
+      </div>
       </div>
       </div>
       {commentsOpen && <button type="button" className="reel-comments-backdrop" aria-label={t('closeComments')} onClick={() => setIsCommentsOpen(false)} />}
       <div className="reel-comments-shell" aria-hidden={!commentsOpen} inert={!commentsOpen}>
-        <aside id={commentsId} aria-labelledby={`${commentsId}-title`} className="reel-comments flex flex-col overflow-hidden rounded-xl border border-border bg-surface text-text shadow-2xl">
-          <header className="flex shrink-0 items-center justify-between border-b border-border px-4 py-3">
+        <aside id={commentsId} aria-labelledby={`${commentsId}-title`} className="reel-comments flex flex-col overflow-hidden rounded-t-2xl border border-x-0 border-b-0 border-border bg-surface text-text shadow-2xl md:rounded-xl md:border">
+          <header className="reel-comments-header flex shrink-0 items-center justify-between border-b border-border px-4 py-3">
             <div className="flex items-center gap-2"><h2 id={`${commentsId}-title`} className="text-lg font-bold">{t('reelComments')}</h2><span className="text-sm text-text-muted">{commentCount.toLocaleString()}</span></div>
             <button type="button" onClick={() => { setIsCommentsOpen(false); commentButtonRef.current?.focus() }} aria-label={t('closeComments')} className="grid h-9 w-9 place-items-center rounded-full text-2xl text-text-muted transition-colors hover:bg-surface-2 hover:text-text focus-visible:outline-2 focus-visible:outline-primary">×</button>
           </header>

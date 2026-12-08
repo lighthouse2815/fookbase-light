@@ -16,7 +16,7 @@ export default function MainLayout() {
   }
 
   return (
-    <div className="flex flex-col min-h-screen bg-bg">
+    <div className="flex flex-col min-h-dvh bg-bg">
       {matchPath('/feed', location.pathname) && <CatClawTransition />}
       {/* Top Navbar */}
       <TopNavbar key={session.user.id} />
