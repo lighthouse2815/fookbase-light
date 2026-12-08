@@ -1,4 +1,3 @@
-using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Identity.DTOs.Requests;
 using Fookbase.Api.Modules.Identity.Services;
@@ -20,8 +19,13 @@ public sealed class RegistrationController(
         RegistrationStartRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await registrationChallengeService.StartAsync(request, cancellationToken);
-        return Results.Accepted($"/api/auth/registration/{result.ChallengeId}", ApiResponse.Success(result, HttpContext));
+        var result = await registrationChallengeService.StartAsync(
+            request,
+            cancellationToken);
+
+        return Results.Accepted(
+            $"/api/auth/registration/{result.ChallengeId}",
+            result);
     }
 
     [HttpPost("resend")]
@@ -31,8 +35,11 @@ public sealed class RegistrationController(
         RegistrationResendRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await registrationChallengeService.ResendAsync(request, cancellationToken);
-        return Results.Ok(ApiResponse.Success(result, HttpContext));
+        var result = await registrationChallengeService.ResendAsync(
+            request,
+            cancellationToken);
+
+        return Results.Ok(result);
     }
 
     [HttpPost("verify")]
@@ -46,6 +53,9 @@ public sealed class RegistrationController(
             request,
             Request.Headers.UserAgent.ToString(),
             cancellationToken);
-        return Results.Created("/api/auth/me", ApiResponse.Success(AuthenticationCookie.Present(HttpContext, result), HttpContext));
+
+        return Results.Created(
+            "/api/auth/me",
+            AuthenticationCookie.Present(HttpContext, result));
     }
 }

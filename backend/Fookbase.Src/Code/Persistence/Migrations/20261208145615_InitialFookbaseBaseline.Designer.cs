@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Fookbase.Api.Persistence.Migrations
 {
     [DbContext(typeof(FookbaseDbContext))]
-    [Migration("20261206053221_InitialFookbaseBaseline")]
+    [Migration("20261208145615_InitialFookbaseBaseline")]
     partial class InitialFookbaseBaseline
     {
         /// <inheritdoc />
@@ -138,28 +138,6 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.HasIndex("TargetType", "TargetId", "CreatedAtUtc");
 
                     b.ToTable("ModerationActions");
-                });
-
-            modelBuilder.Entity("Fookbase.Api.Modules.Admin.Entities.UserModerationState", b =>
-                {
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTimeOffset?>("DisabledAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTimeOffset?>("SuspendedUntilUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTimeOffset>("UpdatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<int>("WarningCount")
-                        .HasColumnType("integer");
-
-                    b.HasKey("UserId");
-
-                    b.ToTable("UserModerationStates");
                 });
 
             modelBuilder.Entity("Fookbase.Api.Modules.AdminAudit.Entities.AdminAuditEntry", b =>
@@ -790,6 +768,56 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.ToTable("AuthSessions");
                 });
 
+            modelBuilder.Entity("Fookbase.Api.Modules.Identity.Entities.ContactChangeChallenge", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AccountSecurityStamp")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<bool>("CurrentContactVerified")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("FailedAttemptCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("NextStartAllowedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Recipient")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<int>("StartCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("StartLimitWindowAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("TargetKind")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("TargetValue")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("ContactChangeChallenges");
+                });
+
             modelBuilder.Entity("Fookbase.Api.Modules.Identity.Entities.ExternalLoginTicket", b =>
                 {
                     b.Property<Guid>("Id")
@@ -860,16 +888,13 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.Property<DateTimeOffset?>("ConsumedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<DateTimeOffset>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
                     b.Property<DateTimeOffset>("ExpiresAtUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("FailedAttemptCount")
                         .HasColumnType("integer");
 
-                    b.Property<DateTimeOffset>("NextResendAllowedAtUtc")
+                    b.Property<DateTimeOffset>("IssuedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("PhoneNumber")
@@ -1071,6 +1096,12 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.Property<DateTimeOffset?>("LockoutEnd")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset?>("ModerationDisabledAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("ModerationUpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("NormalizedEmail")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
@@ -1091,12 +1122,20 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.Property<string>("SecurityStamp")
                         .HasColumnType("text");
 
+                    b.Property<DateTimeOffset?>("SuspendedUntilUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<bool>("TwoFactorEnabled")
                         .HasColumnType("boolean");
 
                     b.Property<string>("UserName")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
+
+                    b.Property<int>("WarningCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
 
                     b.HasKey("Id");
 
@@ -1403,6 +1442,71 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.ToTable("MessageReactions");
                 });
 
+            modelBuilder.Entity("Fookbase.Api.Modules.Mobile.Entities.PushDeliveryReceipt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("AvailableAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("CheckAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("CheckedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ExpoReceiptId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("PushDeviceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpoReceiptId")
+                        .IsUnique();
+
+                    b.HasIndex("PushDeviceId");
+
+                    b.HasIndex("CheckedAtUtc", "AvailableAtUtc");
+
+                    b.ToTable("PushDeliveryReceipts");
+                });
+
+            modelBuilder.Entity("Fookbase.Api.Modules.Mobile.Entities.PushDevice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("DisabledAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ExpoPushToken")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<DateTimeOffset>("RegisteredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpoPushToken")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "DisabledAtUtc");
+
+                    b.ToTable("PushDevices");
+                });
+
             modelBuilder.Entity("Fookbase.Api.Modules.Notifications.Entities.Notification", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1453,71 +1557,6 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.HasIndex("RecipientUserId", "ActorUserId", "Type", "EntityType", "EntityId");
 
                     b.ToTable("Notifications");
-                });
-
-            modelBuilder.Entity("Fookbase.Api.Modules.Notifications.Entities.PushDeliveryReceipt", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTimeOffset>("AvailableAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<int>("CheckAttempts")
-                        .HasColumnType("integer");
-
-                    b.Property<DateTimeOffset?>("CheckedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("ExpoReceiptId")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
-
-                    b.Property<Guid>("PushDeviceId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ExpoReceiptId")
-                        .IsUnique();
-
-                    b.HasIndex("PushDeviceId");
-
-                    b.HasIndex("CheckedAtUtc", "AvailableAtUtc");
-
-                    b.ToTable("PushDeliveryReceipts");
-                });
-
-            modelBuilder.Entity("Fookbase.Api.Modules.Notifications.Entities.PushDevice", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTimeOffset?>("DisabledAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("ExpoPushToken")
-                        .IsRequired()
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)");
-
-                    b.Property<DateTimeOffset>("RegisteredAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ExpoPushToken")
-                        .IsUnique();
-
-                    b.HasIndex("UserId", "DisabledAtUtc");
-
-                    b.ToTable("PushDevices");
                 });
 
             modelBuilder.Entity("Fookbase.Api.Modules.Notifications.Entities.SystemAnnouncement", b =>
@@ -2202,8 +2241,8 @@ namespace Fookbase.Api.Persistence.Migrations
 
                     b.Property<string>("DisplayName")
                         .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
 
                     b.Property<string>("Education")
                         .HasMaxLength(150)
@@ -2524,17 +2563,6 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.Navigation("SubjectUser");
                 });
 
-            modelBuilder.Entity("Fookbase.Api.Modules.Admin.Entities.UserModerationState", b =>
-                {
-                    b.HasOne("Fookbase.Api.Modules.Identity.Entities.User", "User")
-                        .WithOne("ModerationState")
-                        .HasForeignKey("Fookbase.Api.Modules.Admin.Entities.UserModerationState", "UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("User");
-                });
-
             modelBuilder.Entity("Fookbase.Api.Modules.Ads.Entities.AdBanner", b =>
                 {
                     b.HasOne("Fookbase.Api.Modules.Media.Entities.MediaAsset", "Media")
@@ -2831,6 +2859,17 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("Fookbase.Api.Modules.Identity.Entities.ContactChangeChallenge", b =>
+                {
+                    b.HasOne("Fookbase.Api.Modules.Identity.Entities.User", "User")
+                        .WithOne()
+                        .HasForeignKey("Fookbase.Api.Modules.Identity.Entities.ContactChangeChallenge", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("Fookbase.Api.Modules.Identity.Entities.ExternalLoginTicket", b =>
                 {
                     b.HasOne("Fookbase.Api.Modules.Identity.Entities.User", "User")
@@ -3044,6 +3083,28 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("Fookbase.Api.Modules.Mobile.Entities.PushDeliveryReceipt", b =>
+                {
+                    b.HasOne("Fookbase.Api.Modules.Mobile.Entities.PushDevice", "PushDevice")
+                        .WithMany("DeliveryReceipts")
+                        .HasForeignKey("PushDeviceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("PushDevice");
+                });
+
+            modelBuilder.Entity("Fookbase.Api.Modules.Mobile.Entities.PushDevice", b =>
+                {
+                    b.HasOne("Fookbase.Api.Modules.Identity.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("Fookbase.Api.Modules.Notifications.Entities.Notification", b =>
                 {
                     b.HasOne("Fookbase.Api.Modules.Identity.Entities.User", "ActorUser")
@@ -3060,28 +3121,6 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.Navigation("ActorUser");
 
                     b.Navigation("RecipientUser");
-                });
-
-            modelBuilder.Entity("Fookbase.Api.Modules.Notifications.Entities.PushDeliveryReceipt", b =>
-                {
-                    b.HasOne("Fookbase.Api.Modules.Notifications.Entities.PushDevice", "PushDevice")
-                        .WithMany("DeliveryReceipts")
-                        .HasForeignKey("PushDeviceId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("PushDevice");
-                });
-
-            modelBuilder.Entity("Fookbase.Api.Modules.Notifications.Entities.PushDevice", b =>
-                {
-                    b.HasOne("Fookbase.Api.Modules.Identity.Entities.User", "User")
-                        .WithMany()
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("Fookbase.Api.Modules.Pages.Entities.Page", b =>
@@ -3585,8 +3624,6 @@ namespace Fookbase.Api.Persistence.Migrations
 
             modelBuilder.Entity("Fookbase.Api.Modules.Identity.Entities.User", b =>
                 {
-                    b.Navigation("ModerationState");
-
                     b.Navigation("PrivacySettings");
 
                     b.Navigation("Profile");
@@ -3610,7 +3647,7 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.Navigation("Reactions");
                 });
 
-            modelBuilder.Entity("Fookbase.Api.Modules.Notifications.Entities.PushDevice", b =>
+            modelBuilder.Entity("Fookbase.Api.Modules.Mobile.Entities.PushDevice", b =>
                 {
                     b.Navigation("DeliveryReceipts");
                 });

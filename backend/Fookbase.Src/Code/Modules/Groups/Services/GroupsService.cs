@@ -68,10 +68,12 @@ public sealed class GroupsService(
 
     public async Task<GroupCursorPageResponse<GroupResponse>> GetMineAsync(
         Guid actorUserId,
-        string? cursorValue,
-        int limit,
+        GroupPageRequest request,
         CancellationToken cancellationToken = default)
     {
+        var cursorValue = request.Cursor;
+        var limit = request.Limit;
+
         var cursor = GroupCursor.DecodeOrNull(cursorValue);
         var query =
             from membership in groupsRepository.QueryGroupMembers()
@@ -103,10 +105,12 @@ public sealed class GroupsService(
     public async Task<GroupCursorPageResponse<GroupResponse>> DiscoverAsync(
         Guid? viewerUserId,
         string? queryText,
-        string? cursorValue,
-        int limit,
+        GroupPageRequest request,
         CancellationToken cancellationToken = default)
     {
+        var cursorValue = request.Cursor;
+        var limit = request.Limit;
+
         var cursor = GroupCursor.DecodeOrNull(cursorValue);
         var normalizedQuery = queryText?.Trim().ToLowerInvariant();
         var query = groupsRepository.QueryGroups().Where(group =>

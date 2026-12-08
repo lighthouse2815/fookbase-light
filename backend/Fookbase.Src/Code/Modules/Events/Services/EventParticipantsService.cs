@@ -1,4 +1,5 @@
 using Fookbase.Api.Modules.Events.Domain.Enums;
+using Fookbase.Api.Modules.Events.DTOs.Requests;
 using Fookbase.Api.Modules.Events.DTOs.Responses;
 using Fookbase.Api.Modules.Events.Entities;
 using Fookbase.Api.Modules.Events.Mappers;
@@ -18,11 +19,11 @@ public sealed class EventParticipantsService(
     public async Task<EventResponse> RsvpAsync(
         Guid actorUserId,
         Guid eventId,
-        string participantStatusText,
+        SetEventRsvpRequest request,
         CancellationToken cancellationToken = default)
     {
         var participantStatus = Enum.Parse<EventParticipantStatus>(
-            participantStatusText,
+            request.Status,
             true);
 
         var eventEntity = await eventsService.GetRequiredEventAsync(

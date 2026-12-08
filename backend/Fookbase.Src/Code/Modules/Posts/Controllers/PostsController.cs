@@ -21,7 +21,7 @@ public sealed class PostsController(PostsUseCase useCase) : ControllerBase
         var actorUserId = User.GetUserId();
 
         var result = await useCase.CreatePostAsync(
-            actorUserId, request.Content, request.Privacy, request.MediaIds ?? [], request.TextBackground, cancellationToken);
+            actorUserId, request, cancellationToken);
         return Results.Created($"/api/posts/{result.Id}", result);
     }
 
@@ -35,7 +35,7 @@ public sealed class PostsController(PostsUseCase useCase) : ControllerBase
         var actorUserId = User.GetUserId();
 
         var result = await useCase.UpdatePostAsync(
-            actorUserId, postId, request.Content, request.Privacy, request.MediaIds ?? [], cancellationToken);
+            actorUserId, postId, request, cancellationToken);
         return Results.Ok(result);
     }
 

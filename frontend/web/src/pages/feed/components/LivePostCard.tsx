@@ -245,6 +245,47 @@ function TrashIcon() {
   return <svg viewBox="0 0 24 24" aria-hidden="true" className="h-4.5 w-4.5 fill-none stroke-current" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M4.5 7.25h15M9.25 3.75h5.5l.75 3.5h-7l.75-3.5ZM6.5 7.25l.8 12h9.4l.8-12M10 11v4.5M14 11v4.5" /></svg>
 }
 
+function PostContent({ post, renderText }: { post: Post; renderText?: LivePostCardProps['renderText'] }) {
+  const [expandedContent, setExpandedContent] = useState<string | null>(null)
+  const [isTextBackgroundExpanded, setIsTextBackgroundExpanded] = useState(false)
+  const [hasTextBackgroundOverflow, setHasTextBackgroundOverflow] = useState(false)
+  const textBackgroundContentRef = useRef<HTMLDivElement>(null)
+  const textBackgroundClass = getPostBackgroundClass(post.textBackground)
+  const contentLines = post.content.split('\n')
+  const previewContent = Array.from(contentLines.slice(0, 5).join('\n')).slice(0, 200).join('').trimEnd()
+  const canExpandContent = previewContent.length < post.content.trimEnd().length
+  const isContentExpanded = expandedContent === post.content
+
+  useEffect(() => {
+    const content = textBackgroundContentRef.current
+    const text = content?.firstElementChild as HTMLElement | null
+    const measure = () => {
+      setIsTextBackgroundExpanded(false)
+      setHasTextBackgroundOverflow(Boolean(textBackgroundClass && text && text.scrollHeight > text.clientHeight + 1))
+    }
+    const frame = window.requestAnimationFrame(measure)
+    return () => window.cancelAnimationFrame(frame)
+  }, [post.content, textBackgroundClass])
+
+  if (textBackgroundClass) return (
+    <div className={`relative mx-3 mb-3 overflow-hidden rounded-xl text-center ${isTextBackgroundExpanded ? '' : 'aspect-square'} ${textBackgroundClass}`}>
+      <div ref={textBackgroundContentRef} className={`grid h-full place-items-center px-7 py-12 ${isTextBackgroundExpanded ? 'pb-4' : 'overflow-hidden'}`}><TextWithReferences content={post.content} mentions={post.mentions} renderText={renderText} className={`whitespace-pre-wrap break-words text-2xl font-bold leading-tight text-white sm:text-3xl ${!isTextBackgroundExpanded ? 'line-clamp-7' : ''}`} /></div>
+      {hasTextBackgroundOverflow && <div className={isTextBackgroundExpanded ? 'pb-4' : 'absolute inset-x-0 bottom-0 bg-linear-to-t from-black/45 to-transparent px-4 pb-4 pt-10'}><button type="button" onClick={() => setIsTextBackgroundExpanded((current) => !current)} aria-expanded={isTextBackgroundExpanded} className="rounded-full bg-surface px-4 py-2 text-sm font-bold text-primary shadow-lg hover:underline">{isTextBackgroundExpanded ? 'Ẩn bớt' : '… Xem thêm'}</button></div>}
+    </div>
+  )
+
+  return (
+    <div className="px-4 pb-3 pt-1">
+      <TextWithReferences content={canExpandContent && !isContentExpanded ? previewContent : post.content} mentions={post.mentions} renderText={renderText} className="whitespace-pre-wrap break-words text-[15px] leading-[1.45] text-text" />
+      {canExpandContent && <button type="button" aria-expanded={isContentExpanded}
+        onClick={() => setExpandedContent(isContentExpanded ? null : post.content)}
+        className={`${isContentExpanded ? 'mt-1 block' : 'ml-1'} text-[15px] font-semibold text-primary hover:underline`}>
+        {isContentExpanded ? 'Ẩn bớt' : '… Xem thêm'}
+      </button>}
+    </div>
+  )
+}
+
 export default function LivePostCard({
   post,
   author,
@@ -278,25 +319,23 @@ export default function LivePostCard({
   const [pendingPostAction, setPendingPostAction] = useState<string | null>(null)
   const pendingPostActionRef = useRef<string | null>(null)
   const [isShareOpen, setIsShareOpen] = useState(false)
-  const [isMediaVisible, setIsMediaVisible] = useState(false)
+  const [isMediaVisible, setIsMediaVisible] = useState(() => Boolean(initialCommentId))
   const [editingPostContent, setEditingPostContent] = useState<string | null>(null)
   const [editingPostPrivacy, setEditingPostPrivacy] = useState<string | null>(null)
-  const [expandedContent, setExpandedContent] = useState<string | null>(null)
-  const [isTextBackgroundExpanded, setIsTextBackgroundExpanded] = useState(false)
-  const [hasTextBackgroundOverflow, setHasTextBackgroundOverflow] = useState(false)
   const [editingComment, setEditingComment] = useState<Comment | null>(null)
   const [editingCommentContent, setEditingCommentContent] = useState('')
   const [commentPendingDeletion, setCommentPendingDeletion] = useState<Comment | null>(null)
   const [isPostPendingDeletion, setIsPostPendingDeletion] = useState(false)
   const [isDeleteAnimating, setIsDeleteAnimating] = useState(false)
   const postCardRef = useRef<HTMLElement>(null)
-  const textBackgroundContentRef = useRef<HTMLDivElement>(null)
   const commentsDialogRef = useRef<HTMLElement>(null)
   const photoDialogRef = useRef<HTMLDivElement>(null)
   const currentMediaIndex = getSelectedMediaIndex(media, photoSelection)
   const isPhotoOpen = currentMediaIndex >= 0
-  useDialogFocus(isCommentsDialogOpen, commentsDialogRef, () => setIsCommentsDialogOpen(false))
-  useDialogFocus(isPhotoOpen, photoDialogRef, () => setPhotoSelection(null))
+  const closeCommentsDialog = () => setIsCommentsDialogOpen(false)
+  const closePhotoViewer = () => setPhotoSelection(null)
+  useDialogFocus(isCommentsDialogOpen, commentsDialogRef, closeCommentsDialog)
+  useDialogFocus(isPhotoOpen, photoDialogRef, closePhotoViewer)
   const mountedRef = useRef(false)
   const currentDiscussionRef = useRef(discussion)
   const draftVersionRef = useRef(0)
@@ -336,22 +375,6 @@ export default function LivePostCard({
     : null
   const canEditPost = isAuthor && !profileMediaUpdateStatus
   const canEditPostPrivacy = canEditPost || Boolean(isAuthor && profileMediaUpdateStatus)
-  const textBackgroundClass = getPostBackgroundClass(post.textBackground)
-  const contentLines = post.content.split('\n')
-  const previewContent = Array.from(contentLines.slice(0, 5).join('\n')).slice(0, 200).join('').trimEnd()
-  const canExpandContent = previewContent.length < post.content.trimEnd().length
-  const isContentExpanded = expandedContent === post.content
-
-  useEffect(() => {
-    const content = textBackgroundContentRef.current
-    const text = content?.firstElementChild as HTMLElement | null
-    const measure = () => {
-      setIsTextBackgroundExpanded(false)
-      setHasTextBackgroundOverflow(Boolean(textBackgroundClass && text && text.scrollHeight > text.clientHeight + 1))
-    }
-    const frame = window.requestAnimationFrame(measure)
-    return () => window.cancelAnimationFrame(frame)
-  }, [post.content, textBackgroundClass])
 
   useEffect(() => {
     if (post.mediaIds.length === 0 || isMediaVisible) return
@@ -439,8 +462,10 @@ export default function LivePostCard({
   }
 
   const openCommentsDialog = () => {
+    postCardRef.current?.querySelectorAll('video').forEach((video) => video.pause())
     setPhotoSelection(null)
     setIsCommentsDialogOpen(true)
+    setIsMediaVisible(true)
     void discussion.loadComments()
   }
 
@@ -448,6 +473,7 @@ export default function LivePostCard({
     const index = media.findIndex((item) => item.mediaId === photo.mediaId)
     if (index < 0) return
     postCardRef.current?.querySelectorAll('video').forEach((video) => video.pause())
+    commentsDialogRef.current?.querySelectorAll('video').forEach((video) => video.pause())
     setPhotoSelection({ mediaId: photo.mediaId, index })
     void discussion.loadComments()
   }
@@ -569,26 +595,69 @@ export default function LivePostCard({
 
   const timestamp = <time dateTime={post.createdAtUtc} title={postTimestamp.absolute} aria-label={`Đăng lúc ${postTimestamp.absolute}`} className={`min-w-0 truncate rounded-sm hover:text-text focus:outline-none focus:ring-1 focus:ring-primary ${postDetailPath ? '' : 'cursor-help'}`} tabIndex={postDetailPath ? undefined : 0}>{postTimestamp.compact}</time>
 
+  const renderAttribution = (onNavigate?: () => void) => (<>
+    <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-sm font-bold text-white">
+      {authorAvatarUrl ? <img src={resolveProfileImageUrl(authorAvatarUrl)} alt="" className="w-full h-full object-cover" /> : authorName.slice(0, 2).toUpperCase()}
+    </div>
+    <div className="flex-1 min-w-0">
+      <div className="flex min-w-0 items-baseline gap-1 text-[15px] leading-5">
+        <Link to={authorDestination} onClick={onNavigate} className="max-w-[48%] shrink-0 truncate font-bold text-text no-underline hover:underline">{renderText ? renderText(authorName) : authorName}</Link>
+        {profileMediaUpdateStatus && <span className="min-w-0 truncate text-text-muted">{profileMediaUpdateStatus}</span>}
+      </div>
+      {group && <p className="truncate text-xs leading-4 text-text-muted">{t('inGroup')} <Link to={`/groups/${group.id}`} onClick={onNavigate} className="font-semibold text-primary no-underline hover:underline">{group.name}</Link></p>}
+      <p className="flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-[12px] font-medium leading-4 text-text-muted">
+        {postDetailPath ? <Link to={postDetailPath} onClick={onNavigate} className="min-w-0 truncate rounded-sm text-inherit hover:text-text hover:underline focus-visible:outline-2 focus-visible:outline-primary">{timestamp}</Link> : timestamp}
+        <span aria-hidden="true" className="text-text-light">·</span>
+        <span className="inline-flex shrink-0 items-center text-text-muted"><PrivacyIcon privacy={post.privacy} /></span>
+        {post.isPinned && post.containerType === 'profile' && <><span aria-hidden="true" className="text-text-light">·</span><span className="inline-flex shrink-0 items-center gap-1 text-primary"><PinIcon />Đã ghim</span></>}
+      </p>
+    </div>
+  </>)
+  const postContent = post.content && !profileMediaUpdateStatus && <PostContent post={post} renderText={renderText} />
+  const postMediaGrid = post.mediaIds.length > 0 && (
+    <div className="grid grid-cols-6 gap-0.5 overflow-hidden bg-surface-2">
+      {post.mediaIds.slice(0, 5).map((mediaId, index, visibleIds) => {
+        const single = visibleIds.length === 1
+        const threePerRow = visibleIds.length === 3 || (visibleIds.length === 5 && index >= 2)
+        const tileClass = single ? 'col-span-6' : threePerRow ? 'col-span-2 aspect-square' : 'col-span-3 aspect-square'
+        const remaining = index === visibleIds.length - 1 ? post.mediaIds.length - visibleIds.length : 0
+        const item = media.find(entry => entry.mediaId === mediaId)
+        if (failedMediaIds.has(mediaId)) return <div key={mediaId} data-media-error={mediaId} role="alert" className={`${tileClass} grid min-h-28 place-content-center gap-2 p-2 text-center text-xs text-text-muted`}>
+          <p>{t('postMediaFailed')}</p><button type="button" onClick={() => void loadMedia(mediaId, mediaGenerationRef.current)} className="font-semibold text-primary hover:underline">{t('retry')}</button>
+        </div>
+        if (!item) return <div key={mediaId} data-media-loading={mediaId} role="status" aria-label={t('postMediaLoading')} className={`${tileClass} min-h-28 bg-surface-2 motion-safe:animate-pulse`} />
+
+        const fail = () => setFailedMediaIds(current => new Set(current).add(mediaId))
+        if (single && item.mediaType === 'video') return (
+          <video key={mediaId} src={item.url} controls preload="metadata" onError={fail} className="col-span-6 max-h-[760px] w-full bg-black object-contain">{t('browserNoVideo')}</video>
+        )
+
+        return (
+          <button key={mediaId} type="button" onClick={() => openPhotoViewer(item)}
+            aria-label={remaining > 0 ? `Xem thêm ${remaining} tệp đính kèm` : item.mediaType === 'video' ? 'Xem video' : 'Xem ảnh'}
+            className={`${tileClass} relative block min-w-0 overflow-hidden border-0 bg-black p-0 focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-primary`}>
+            {item.mediaType === 'video' ? (
+              <video src={item.url} muted playsInline preload="metadata" onError={fail} className="pointer-events-none block h-full w-full object-cover" />
+            ) : (
+              <img src={item.url} alt={t('postAttachment')} loading="lazy" decoding="async" onError={fail}
+                className={`block w-full ${single ? 'max-h-[760px] object-contain' : 'h-full object-cover'}`} />
+            )}
+            {remaining > 0 ? (
+              <span aria-hidden="true" className="absolute inset-0 grid place-items-center bg-black/55 text-2xl font-bold text-white sm:text-4xl">+{remaining}</span>
+            ) : item.mediaType === 'video' && (
+              <span aria-hidden="true" className="absolute inset-0 grid place-items-center text-3xl text-white drop-shadow-lg">▶</span>
+            )}
+          </button>
+        )
+      })}
+    </div>
+  )
+
   return (
     <>
     <article ref={postCardRef} className="overflow-hidden rounded-2xl border border-border bg-surface shadow-sm">
       <header className="relative flex items-center gap-3 px-4 pb-2 pt-3">
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-sm font-bold text-white">
-          {authorAvatarUrl ? <img src={resolveProfileImageUrl(authorAvatarUrl)} alt="" className="w-full h-full object-cover" /> : authorName.slice(0, 2).toUpperCase()}
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="flex min-w-0 items-baseline gap-1 text-[15px] leading-5">
-            <Link to={authorDestination} className="max-w-[48%] shrink-0 truncate font-bold text-text no-underline hover:underline">{renderText ? renderText(authorName) : authorName}</Link>
-            {profileMediaUpdateStatus && <span className="min-w-0 truncate text-text-muted">{profileMediaUpdateStatus}</span>}
-          </div>
-          {group && <p className="truncate text-xs leading-4 text-text-muted">{t('inGroup')} <Link to={`/groups/${group.id}`} className="font-semibold text-primary no-underline hover:underline">{group.name}</Link></p>}
-          <p className="flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-[12px] font-medium leading-4 text-text-muted">
-            {postDetailPath ? <Link to={postDetailPath} className="min-w-0 truncate rounded-sm text-inherit hover:text-text hover:underline focus-visible:outline-2 focus-visible:outline-primary">{timestamp}</Link> : timestamp}
-            <span aria-hidden="true" className="text-text-light">·</span>
-            <span className="inline-flex shrink-0 items-center text-text-muted"><PrivacyIcon privacy={post.privacy} /></span>
-            {post.isPinned && post.containerType === 'profile' && <><span aria-hidden="true" className="text-text-light">·</span><span className="inline-flex shrink-0 items-center gap-1 text-primary"><PinIcon />Đã ghim</span></>}
-          </p>
-        </div>
+        {renderAttribution()}
         <PostActionsMenu label={t('moreOptions')} icon={<MoreIcon />}>
             {canPinPost && <button role="menuitem" type="button" disabled={Boolean(pendingPostAction)} onClick={() => { void togglePostPin() }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-text hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-60"><PinIcon />{post.isPinned ? 'Bỏ ghim bài viết' : 'Ghim bài viết'}</button>}
             <button role="menuitem" type="button" disabled={Boolean(pendingPostAction)} onClick={() => { void savePost() }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-text hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-60"><BookmarkIcon />{isSaved ? 'Bỏ lưu bài viết' : 'Lưu bài viết'}</button>
@@ -600,58 +669,8 @@ export default function LivePostCard({
         </PostActionsMenu>
       </header>
 
-      {post.content && !profileMediaUpdateStatus && (textBackgroundClass
-        ? <div className={`relative mx-3 mb-3 overflow-hidden rounded-xl text-center ${isTextBackgroundExpanded ? '' : 'aspect-square'} ${textBackgroundClass}`}>
-          <div ref={textBackgroundContentRef} className={`grid h-full place-items-center px-7 py-12 ${isTextBackgroundExpanded ? 'pb-4' : 'overflow-hidden'}`}><TextWithReferences content={post.content} mentions={post.mentions} renderText={renderText} className={`whitespace-pre-wrap break-words text-2xl font-bold leading-tight text-white sm:text-3xl ${!isTextBackgroundExpanded ? 'line-clamp-7' : ''}`} /></div>
-          {hasTextBackgroundOverflow && <div className={isTextBackgroundExpanded ? 'pb-4' : 'absolute inset-x-0 bottom-0 bg-linear-to-t from-black/45 to-transparent px-4 pb-4 pt-10'}><button type="button" onClick={() => setIsTextBackgroundExpanded((current) => !current)} aria-expanded={isTextBackgroundExpanded} className="rounded-full bg-surface px-4 py-2 text-sm font-bold text-primary shadow-lg hover:underline">{isTextBackgroundExpanded ? 'Ẩn bớt' : '… Xem thêm'}</button></div>}
-        </div>
-        : <div className="px-4 pb-3 pt-1">
-          <TextWithReferences content={canExpandContent && !isContentExpanded ? previewContent : post.content} mentions={post.mentions} renderText={renderText} className="whitespace-pre-wrap break-words text-[15px] leading-[1.45] text-text" />
-          {canExpandContent && <button type="button" aria-expanded={isContentExpanded}
-            onClick={() => setExpandedContent(isContentExpanded ? null : post.content)}
-            className={`${isContentExpanded ? 'mt-1 block' : 'ml-1'} text-[15px] font-semibold text-primary hover:underline`}>
-            {isContentExpanded ? 'Ẩn bớt' : '… Xem thêm'}
-          </button>}
-        </div>)}
-      {post.mediaIds.length > 0 && (
-        <div className="grid grid-cols-6 gap-0.5 overflow-hidden bg-surface-2">
-          {post.mediaIds.slice(0, 5).map((mediaId, index, visibleIds) => {
-            const single = visibleIds.length === 1
-            const threePerRow = visibleIds.length === 3 || (visibleIds.length === 5 && index >= 2)
-            const tileClass = single ? 'col-span-6' : threePerRow ? 'col-span-2 aspect-square' : 'col-span-3 aspect-square'
-            const remaining = index === visibleIds.length - 1 ? post.mediaIds.length - visibleIds.length : 0
-            const item = media.find(entry => entry.mediaId === mediaId)
-            if (failedMediaIds.has(mediaId)) return <div key={mediaId} data-media-error={mediaId} role="alert" className={`${tileClass} grid min-h-28 place-content-center gap-2 p-2 text-center text-xs text-text-muted`}>
-              <p>{t('postMediaFailed')}</p><button type="button" onClick={() => void loadMedia(mediaId, mediaGenerationRef.current)} className="font-semibold text-primary hover:underline">{t('retry')}</button>
-            </div>
-            if (!item) return <div key={mediaId} data-media-loading={mediaId} role="status" aria-label={t('postMediaLoading')} className={`${tileClass} min-h-28 bg-surface-2 motion-safe:animate-pulse`} />
-
-            const fail = () => setFailedMediaIds(current => new Set(current).add(mediaId))
-            if (single && item.mediaType === 'video') return (
-              <video key={mediaId} src={item.url} controls preload="metadata" onError={fail} className="col-span-6 max-h-[760px] w-full bg-black object-contain">{t('browserNoVideo')}</video>
-            )
-
-            return (
-              <button key={mediaId} type="button" onClick={() => openPhotoViewer(item)}
-                aria-label={remaining > 0 ? `Xem thêm ${remaining} tệp đính kèm` : item.mediaType === 'video' ? 'Xem video' : 'Xem ảnh'}
-                className={`${tileClass} relative block min-w-0 overflow-hidden border-0 bg-black p-0 focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-primary`}>
-                {item.mediaType === 'video' ? (
-                  <video src={item.url} muted playsInline preload="metadata" onError={fail} className="pointer-events-none block h-full w-full object-cover" />
-                ) : (
-                  <img src={item.url} alt={t('postAttachment')} loading="lazy" decoding="async" onError={fail}
-                    className={`block w-full ${single ? 'max-h-[760px] object-contain' : 'h-full object-cover'}`} />
-                )}
-                {remaining > 0 ? (
-                  <span aria-hidden="true" className="absolute inset-0 grid place-items-center bg-black/55 text-2xl font-bold text-white sm:text-4xl">+${remaining}</span>
-                ) : item.mediaType === 'video' && (
-                  <span aria-hidden="true" className="absolute inset-0 grid place-items-center text-3xl text-white drop-shadow-lg">▶</span>
-                )}
-              </button>
-            )
-          })}
-        </div>
-      )}
-
+      {postContent}
+      {postMediaGrid}
 
       <div className="mx-4 flex min-h-11 items-center justify-between gap-3 border-b border-border text-[13px] text-text-muted">
         <ReactionSummary reactionCounts={reactionCounts} onClick={() => setIsReactionDialogOpen(true)} />
@@ -670,28 +689,18 @@ export default function LivePostCard({
     </article>
     {isReactionDialogOpen && <ReactionDialog key={post.id} postId={post.id} reactionCounts={reactionCounts} onClose={() => setIsReactionDialogOpen(false)} />}
     {isCommentsDialogOpen && createPortal(
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-[2px]" role="presentation" onMouseDown={() => setIsCommentsDialogOpen(false)}>
-        <section ref={commentsDialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={`comments-dialog-${post.id}`} onMouseDown={(event) => event.stopPropagation()} className="post-discussion-enter flex h-[min(92vh,900px)] w-full max-w-[620px] flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-[2px]" role="presentation" onMouseDown={closeCommentsDialog}>
+        <section ref={commentsDialogRef} tabIndex={-1} role="dialog" aria-modal={!isPhotoOpen} aria-labelledby={`comments-dialog-${post.id}`} onMouseDown={(event) => event.stopPropagation()} className="post-discussion-enter flex h-[min(92vh,900px)] w-full max-w-[620px] flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl">
           <header className="relative flex h-13 shrink-0 items-center justify-center border-b border-border px-14">
             <h2 id={`comments-dialog-${post.id}`} className="truncate text-center text-[17px] font-bold text-text">Bài viết của {authorName}</h2>
-            <button type="button" onClick={() => setIsCommentsDialogOpen(false)} aria-label="Đóng bình luận" className="absolute right-3 grid h-9 w-9 place-items-center rounded-full border-0 bg-surface-2 text-2xl leading-none text-text-muted hover:bg-surface-hover hover:text-text">×</button>
+            <button type="button" onClick={closeCommentsDialog} aria-label="Đóng bình luận" className="absolute right-3 grid h-9 w-9 place-items-center rounded-full border-0 bg-surface-2 text-2xl leading-none text-text-muted hover:bg-surface-hover hover:text-text">×</button>
           </header>
 
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="border-b border-border">
-              {post.content && !profileMediaUpdateStatus && <div className="px-4 py-3"><TextWithReferences content={post.content} mentions={post.mentions} className="text-[15px] leading-[1.45] text-text whitespace-pre-wrap" /></div>}
-              {media.length > 0 && (
-                <div className={`grid overflow-hidden bg-black ${media.length > 1 ? 'grid-cols-2 gap-0.5' : 'grid-cols-1'}`}>
-                  {media.map((item) => item.mediaType === 'video' ? (
-                    <video key={item.mediaId} controls preload="metadata" className={`w-full bg-black object-contain ${media.length > 1 ? 'max-h-72' : 'max-h-[48vh]'}`}>
-                      <source src={item.url} type={item.contentType} />
-                      {t('browserNoVideo')}
-                    </video>
-                  ) : (
-                    <img key={item.mediaId} src={item.url} alt={t('postAttachment')} className={`w-full bg-black ${media.length > 1 ? 'h-52 object-cover' : 'max-h-[48vh] object-contain'}`} />
-                  ))}
-                </div>
-              )}
+              <div className="flex items-center gap-3 px-4 pb-2 pt-3">{renderAttribution(closeCommentsDialog)}</div>
+              {postContent}
+              {postMediaGrid}
               <div className="flex min-h-9 items-center justify-between px-4 py-2 text-[13px] text-text-muted">
                 <ReactionSummary reactionCounts={reactionCounts} onClick={() => setIsReactionDialogOpen(true)} />
                 <span>{commentCount > 0 ? `${commentCount} ${t('comments')}` : ''}</span>
@@ -721,7 +730,7 @@ export default function LivePostCard({
         if (event.key === 'ArrowLeft') { event.preventDefault(); previousMedia() }
         else if (event.key === 'ArrowRight') { event.preventDefault(); nextMedia() }
       }}>
-        <PostLightboxMedia postId={post.id} media={media} currentIndex={currentMediaIndex} onPrevious={previousMedia} onNext={nextMedia} onClose={closeDiscussion} onMediaResolved={updateMediaAccess} altText={t('postAttachment')} />
+        <PostLightboxMedia postId={post.id} media={media} currentIndex={currentMediaIndex} onPrevious={previousMedia} onNext={nextMedia} onClose={closePhotoViewer} onMediaResolved={updateMediaAccess} altText={t('postAttachment')} />
 
         <aside data-photo-sidebar className="flex h-[48vh] w-full shrink-0 flex-col border-t border-border bg-surface md:h-full md:w-[390px] md:border-l md:border-t-0">
           <header className="flex items-start gap-3 border-b border-border px-4 py-3">
@@ -733,7 +742,7 @@ export default function LivePostCard({
               <time dateTime={post.createdAtUtc} title={postTimestamp.absolute} className="text-xs text-text-muted">{postTimestamp.compact}</time>
               {post.content && !profileMediaUpdateStatus && <TextWithReferences content={post.content} mentions={post.mentions} className="mt-1 text-sm leading-5 text-text whitespace-pre-wrap" />}
             </div>
-            <button type="button" onClick={closeDiscussion} aria-label="Đóng ảnh" className="grid h-8 w-8 shrink-0 place-items-center rounded-full border-0 bg-surface-2 text-xl leading-none text-text-muted hover:bg-surface-hover hover:text-text">×</button>
+            <button type="button" onClick={closePhotoViewer} aria-label="Đóng ảnh" className="grid h-8 w-8 shrink-0 place-items-center rounded-full border-0 bg-surface-2 text-xl leading-none text-text-muted hover:bg-surface-hover hover:text-text">×</button>
           </header>
 
           <div className="flex min-h-9 items-center justify-between border-b border-border px-4 py-2 text-[13px] text-text-muted">
@@ -747,7 +756,7 @@ export default function LivePostCard({
           </div>
 
           <div data-photo-sidebar-scroll className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-            <div className="space-y-4"><DiscussionList initialCommentId={initialCommentId} comments={comments} commentAuthors={commentAuthors} currentUserId={currentUserId} isLoading={isLoadingComments} isLoadingMore={isLoadingMoreComments} error={!commentsLoaded ? commentsError : null} paginationError={commentsLoaded ? commentsError : null} hasMore={commentsHasMore} loadingLabel={t('loading')} loadMoreLabel={t('loadMoreComments')} editLabel={t('edit')} deleteLabel={t('delete')} onLoadMore={() => void loadMoreComments()} onReply={chooseReplyTarget} onEdit={(comment) => { setEditingComment(comment); setEditingCommentContent(comment.content) }} onDelete={setCommentPendingDeletion} onReact={(comment, type) => void updateCommentReaction(comment, type)} onRemoveReaction={(comment) => void updateCommentReaction(comment)} reactingCommentId={null} busyCommentIds={busyCommentIds} onRetryLoad={() => void discussion.loadComments()} /></div>
+            <div className="space-y-4"><DiscussionList initialCommentId={initialCommentId} commentAnchorPrefix={isCommentsDialogOpen ? 'photo-comment-' : undefined} comments={comments} commentAuthors={commentAuthors} currentUserId={currentUserId} isLoading={isLoadingComments} isLoadingMore={isLoadingMoreComments} error={!commentsLoaded ? commentsError : null} paginationError={commentsLoaded ? commentsError : null} hasMore={commentsHasMore} loadingLabel={t('loading')} loadMoreLabel={t('loadMoreComments')} editLabel={t('edit')} deleteLabel={t('delete')} onLoadMore={() => void loadMoreComments()} onReply={chooseReplyTarget} onEdit={(comment) => { setEditingComment(comment); setEditingCommentContent(comment.content) }} onDelete={setCommentPendingDeletion} onReact={(comment, type) => void updateCommentReaction(comment, type)} onRemoveReaction={(comment) => void updateCommentReaction(comment)} reactingCommentId={null} busyCommentIds={busyCommentIds} onRetryLoad={() => void discussion.loadComments()} /></div>
           </div>
           <CommentComposer currentUserProfile={currentUserProfile} currentUserName={currentUserName} value={commentText} placeholder={replyTargetName ? `Trả lời ${replyTargetName}` : t('writeComment')} sendLabel={t('send')} isSubmitting={commentSubmitting} replyingToName={replyTargetName} onCancelReply={() => chooseReplyTarget(null)} onChange={(event) => changeCommentText(event.target.value)} onSubmit={(event) => void createComment(event)} />
         </aside>

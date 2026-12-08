@@ -1,5 +1,6 @@
 using Fookbase.Api.Modules.Admin.Mappers;
 using Fookbase.Api.Modules.Admin.Repositories;
+using Fookbase.Api.Modules.Admin.DTOs.Requests;
 using Fookbase.Api.Modules.Admin.DTOs.Responses;
 using Fookbase.Api.Shared.ErrorHandling;
 using Fookbase.Api.Modules.Identity.DTOs.Responses;
@@ -24,11 +25,13 @@ public sealed class AdministrationService(
         adminRepository.CountActiveUsersAsync(cancellationToken);
 
     public async Task<PagedResponse<AdminUserResponse>> SearchUsersAsync(
-        string? query,
-        int offset,
-        int limit,
+        AdminUserPageRequest request,
         CancellationToken cancellationToken = default)
     {
+        var query = request.Query;
+        var offset = request.Offset;
+        var limit = request.Limit;
+
         var normalizedQuery = query?.Trim().ToLowerInvariant();
         var users = adminRepository.QueryUsers();
         if (!string.IsNullOrWhiteSpace(normalizedQuery))
@@ -46,9 +49,6 @@ public sealed class AdministrationService(
             .Take(limit)
             .ToListAsync(cancellationToken);
         var userIds = items.Select(user => user.Id).ToArray();
-        var moderationStates = userIds.Length == 0
-            ? new Dictionary<Guid, Fookbase.Api.Modules.Admin.Entities.UserModerationState>()
-            : await adminRepository.LoadModerationStatesAsync(userIds, cancellationToken);
         var rolesByUserId = userIds.Length == 0
             ? new Dictionary<Guid, string[]>()
             : (await (
@@ -70,8 +70,7 @@ public sealed class AdministrationService(
             .Select(user => AdminMapper.ToUserResponse(
                 user,
                 rolesByUserId.GetValueOrDefault(user.Id, []),
-                profiles.GetValueOrDefault(user.Id)?.AvatarUrl ?? ProfileImageUrls.DefaultAvatar(),
-                moderationStates.GetValueOrDefault(user.Id)))
+                profiles.GetValueOrDefault(user.Id)?.AvatarUrl ?? ProfileImageUrls.DefaultAvatar()))
             .ToArray();
 
         return new PagedResponse<AdminUserResponse>(responses, offset, limit, total);
@@ -80,9 +79,11 @@ public sealed class AdministrationService(
     public async Task<AdminUserResponse> UpdateUserStatusAsync(
         Guid actorUserId,
         Guid userId,
-        bool isActive,
+        UpdateUserStatusRequest request,
         CancellationToken cancellationToken = default)
     {
+        var isActive = request.IsActive!.Value;
+
         if (actorUserId == userId)
         {
             throw new BusinessException(ErrorCode.ADMIN_ACTION_FORBIDDEN with { Message = "Quản trị viên không thể thay đổi trạng thái tài khoản của chính mình." });

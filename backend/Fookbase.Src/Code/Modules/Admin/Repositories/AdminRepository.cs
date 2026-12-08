@@ -19,20 +19,11 @@ public sealed class AdminRepository(FookbaseDbContextProvider fookbaseDbContextP
 {
     private readonly FookbaseDbContext dbContext = fookbaseDbContextProvider.Context;
 
-    internal Task<UserModerationState?> FindModerationStateAsync(Guid userId, CancellationToken cancellationToken) =>
-        dbContext.UserModerationStates.AsNoTracking().SingleOrDefaultAsync(item => item.UserId == userId, cancellationToken);
-
     internal Task<int> CountUsersAsync(CancellationToken cancellationToken) =>
         dbContext.Users.CountAsync(cancellationToken);
 
     internal Task<int> CountActiveUsersAsync(CancellationToken cancellationToken) =>
         dbContext.Users.CountAsync(user => user.IsActive, cancellationToken);
-
-    internal Task<Dictionary<Guid, UserModerationState>> LoadModerationStatesAsync(
-        Guid[] userIds,
-        CancellationToken cancellationToken) =>
-        dbContext.UserModerationStates.AsNoTracking().Where(state => userIds.Contains(state.UserId))
-            .ToDictionaryAsync(state => state.UserId, cancellationToken);
 
     internal IQueryable<User> QueryUsers() =>
         dbContext.Users.AsNoTracking();
@@ -101,9 +92,6 @@ public sealed class AdminRepository(FookbaseDbContextProvider fookbaseDbContextP
     internal IQueryable<ModerationAction> QueryUserModerationHistory(Guid userId) =>
         dbContext.ModerationActions.AsNoTracking().Where(action => action.SubjectUserId == userId);
 
-    internal Task<UserModerationState?> FindModerationStateForUpdateAsync(Guid userId, CancellationToken cancellationToken) =>
-        dbContext.UserModerationStates.SingleOrDefaultAsync(item => item.UserId == userId, cancellationToken);
-
     internal Task<Guid?> FindUserSubjectIdAsync(ContentReport report, CancellationToken cancellationToken) =>
         dbContext.Users.AsNoTracking().Where(user => user.Id == report.TargetId).Select(user => (Guid?)user.Id).SingleOrDefaultAsync(cancellationToken);
 
@@ -115,14 +103,6 @@ public sealed class AdminRepository(FookbaseDbContextProvider fookbaseDbContextP
 
     internal Task<string?> FindReportedPostContentAsync(ContentReport report, CancellationToken cancellationToken) =>
         dbContext.Posts.AsNoTracking().Where(post => post.Id == report.TargetId).Select(post => post.Content).SingleOrDefaultAsync(cancellationToken);
-
-    internal Task<int> RevokeUserSessionsAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken) =>
-        dbContext.AuthSessions.Where(session => session.UserId == userId && session.RevokedAtUtc == null && session.ExpiresAtUtc > now)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(session => session.RevokedAtUtc, now), cancellationToken);
-
-    internal Task<int> RevokeUserRefreshTokensAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken) =>
-        dbContext.RefreshTokens.Where(token => token.UserId == userId && token.RevokedAt == null && token.ExpiresAt > now)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(token => token.RevokedAt, now), cancellationToken);
 
     internal IQueryable<ContentReport> QueryContentReports() =>
         dbContext.ContentReports.AsNoTracking();
@@ -188,7 +168,4 @@ public sealed class AdminRepository(FookbaseDbContextProvider fookbaseDbContextP
     internal IQueryable<ModerationAction> QueryTargetModerationHistory(ReportTargetType targetType, Guid targetId) =>
         dbContext.ModerationActions.AsNoTracking()
             .Where(action => action.TargetType == targetType && action.TargetId == targetId);
-
-    internal void AddUserModerationState(UserModerationState item) =>
-        dbContext.UserModerationStates.Add(item);
 }

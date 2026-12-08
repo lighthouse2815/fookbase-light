@@ -45,12 +45,12 @@ public sealed class UserProfileController(UserProfileService profileService) : C
     public async Task<IResult> UpdateAvatarAsync(
         UpdateUserProfileImageRequest request,
         CancellationToken cancellationToken) =>
-        Results.Ok(await profileService.UpdateAvatarAsync(User.GetUserId(), request.MediaId, cancellationToken));
+        Results.Ok(await profileService.UpdateAvatarAsync(User.GetUserId(), request, cancellationToken));
 
     [HttpPatch("me/cover")]
     [Authorize]
     public async Task<IResult> UpdateCoverAsync(
         UpdateUserProfileImageRequest request,
         CancellationToken cancellationToken) =>
-        Results.Ok(await profileService.UpdateCoverAsync(User.GetUserId(), request.MediaId, cancellationToken));
+        Results.Ok(await profileService.UpdateCoverAsync(User.GetUserId(), request, cancellationToken));
 }

@@ -33,16 +33,12 @@ public sealed class EmailOptions
             string.IsNullOrWhiteSpace(Username) || string.IsNullOrWhiteSpace(Password) ||
             string.IsNullOrWhiteSpace(FrontendBaseUrl))
         {
-            throw new InvalidOperationException("SMTP email configuration is incomplete.");
+            throw new InvalidOperationException("Cấu hình SMTP chưa đầy đủ hoặc cổng SMTP nằm ngoài khoảng 1–65535.");
         }
 
-        try
+        if (!MailAddress.TryCreate(FromAddress, out _))
         {
-            _ = new MailAddress(FromAddress);
-        }
-        catch (FormatException exception)
-        {
-            throw new InvalidOperationException("Email:FromAddress must be a valid email address.", exception);
+            throw new InvalidOperationException("Địa chỉ email người gửi (Email:FromAddress) không hợp lệ.");
         }
     }
 }

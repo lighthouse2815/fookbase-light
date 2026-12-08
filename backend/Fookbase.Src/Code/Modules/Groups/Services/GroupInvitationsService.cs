@@ -19,10 +19,12 @@ public sealed class GroupInvitationsService(
 {
     public async Task<GroupCursorPageResponse<GroupInviteResponse>> GetMyInvitesAsync(
         Guid actorUserId,
-        string? cursorValue,
-        int limit,
+        GroupPageRequest request,
         CancellationToken cancellationToken = default)
     {
+        var cursorValue = request.Cursor;
+        var limit = request.Limit;
+
         var cursor = GroupCursor.DecodeOrNull(cursorValue);
         var query =
             from invite in groupsRepository.QueryGroupInvites()

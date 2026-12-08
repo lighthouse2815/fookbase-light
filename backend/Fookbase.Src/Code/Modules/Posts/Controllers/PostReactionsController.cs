@@ -35,7 +35,7 @@ public sealed class PostReactionsController(PostsUseCase useCase) : ControllerBa
         var actorUserId = User.GetUserId();
 
         var result = await useCase.SetReactionAsync(
-            actorUserId, postId, request.Type, cancellationToken);
+            actorUserId, postId, request, cancellationToken);
         return Results.Ok(result);
     }
 

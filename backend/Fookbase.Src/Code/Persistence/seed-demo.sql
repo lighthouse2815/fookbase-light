@@ -2023,6 +2023,7 @@ BEGIN
         FROM jsonb_to_recordset(seed_data -> 'groups') AS fixture(id uuid)
         JOIN "Groups" AS seed_group ON seed_group."Id" = fixture.id
         JOIN "GroupMembers" AS member ON member."GroupId" = seed_group."Id"
+        JOIN jsonb_to_recordset(accounts) AS account(id uuid) ON account.id = member."UserId"
         WHERE seed_group."DeletedAtUtc" IS NULL
         GROUP BY seed_group."Id"
     )
@@ -2070,6 +2071,7 @@ BEGIN
                 md5(post."Id"::text || ':' || member."UserId"::text), member."UserId") AS position
         FROM seed_posts AS post
         JOIN "GroupMembers" AS member ON member."GroupId" = post."ContainerId"
+        JOIN jsonb_to_recordset(accounts) AS account(id uuid) ON account.id = member."UserId"
         WHERE member."UserId" <> post."AuthorUserId"
     ), added_comments AS (
         INSERT INTO "Comments" ("Id", "PostId", "AuthorUserId", "Content", "CreatedAtUtc")

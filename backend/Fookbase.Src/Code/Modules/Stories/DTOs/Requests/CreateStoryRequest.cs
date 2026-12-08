@@ -12,4 +12,4 @@ public sealed record CreateStoryRequest(
     string? Caption,
 
     [Required(ErrorMessage = "Bạn cần chọn quyền riêng tư cho tin.")]
-    string? Privacy);
+    string Privacy);

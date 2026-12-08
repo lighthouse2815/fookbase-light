@@ -1,4 +1,3 @@
-using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.AdminAudit.Common;
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Identity.DTOs.Requests;
@@ -11,9 +10,7 @@ namespace Fookbase.Api.Modules.Identity.Controllers;
 
 [ApiController]
 [Route("api/auth")]
-public sealed class TwoFactorController(
-    AuthenticationService authenticationService,
-    AccountSecurityService accountSecurityService) : ControllerBase
+public sealed class TwoFactorController(TwoFactorService twoFactorService) : ControllerBase
 {
     [HttpPost("2fa/verify")]
     [AllowAnonymous]
@@ -22,9 +19,12 @@ public sealed class TwoFactorController(
         TwoFactorVerifyRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await authenticationService.VerifyTwoFactorAsync(
-            request, Request.Headers.UserAgent.ToString(), cancellationToken);
-        return Results.Ok(ApiResponse.Success(AuthenticationCookie.Present(HttpContext, result), HttpContext));
+        var result = await twoFactorService.VerifyTwoFactorAsync(
+            request,
+            Request.Headers.UserAgent.ToString(),
+            cancellationToken);
+
+        return Results.Ok(AuthenticationCookie.Present(HttpContext, result));
     }
 
     [HttpGet("security")]
@@ -33,8 +33,12 @@ public sealed class TwoFactorController(
         CancellationToken cancellationToken)
     {
         var userId = User.GetUserId();
-        var result = await accountSecurityService.GetSecurityAsync(userId, cancellationToken);
-        return Results.Ok(ApiResponse.Success(result, HttpContext));
+
+        var result = await twoFactorService.GetSecurityAsync(
+            userId,
+            cancellationToken);
+
+        return Results.Ok(result);
     }
 
     [HttpPost("2fa/setup")]
@@ -45,8 +49,12 @@ public sealed class TwoFactorController(
         CancellationToken cancellationToken)
     {
         var userId = User.GetUserId();
-        var result = await accountSecurityService.SetupTwoFactorAsync(userId, cancellationToken);
-        return Results.Ok(ApiResponse.Success(result, HttpContext));
+
+        var result = await twoFactorService.SetupTwoFactorAsync(
+            userId,
+            cancellationToken);
+
+        return Results.Ok(result);
     }
 
     [HttpPost("2fa/enable")]
@@ -58,8 +66,13 @@ public sealed class TwoFactorController(
         CancellationToken cancellationToken)
     {
         var userId = User.GetUserId();
-        var result = await accountSecurityService.EnableTwoFactorAsync(userId, request.Code, cancellationToken);
-        return Results.Ok(ApiResponse.Success(result, HttpContext));
+
+        var result = await twoFactorService.EnableTwoFactorAsync(
+            userId,
+            request,
+            cancellationToken);
+
+        return Results.Ok(result);
     }
 
     [HttpPost("2fa/disable")]
@@ -71,9 +84,15 @@ public sealed class TwoFactorController(
         CancellationToken cancellationToken)
     {
         var userId = User.GetUserId();
-        await accountSecurityService.DisableTwoFactorAsync(userId, request.CurrentPassword, cancellationToken);
+
+        await twoFactorService.DisableTwoFactorAsync(
+            userId,
+            request,
+            cancellationToken);
+
         AuthenticationCookie.Clear(HttpContext);
-        return Results.Ok(ApiResponse.Success(HttpContext));
+
+        return Results.NoContent();
     }
 
     [HttpPost("2fa/recovery-codes/regenerate")]
@@ -84,7 +103,11 @@ public sealed class TwoFactorController(
         CancellationToken cancellationToken)
     {
         var userId = User.GetUserId();
-        var result = await accountSecurityService.RegenerateRecoveryCodesAsync(userId, cancellationToken);
-        return Results.Ok(ApiResponse.Success(result, HttpContext));
+
+        var result = await twoFactorService.RegenerateRecoveryCodesAsync(
+            userId,
+            cancellationToken);
+
+        return Results.Ok(result);
     }
 }

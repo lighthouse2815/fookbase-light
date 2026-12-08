@@ -53,7 +53,6 @@ public sealed class FookbaseDbContext(DbContextOptions<FookbaseDbContext> option
     internal DbSet<AdminDailyStats> AdminDailyStats => Set<AdminDailyStats>();
     public DbSet<ModerationAction> ModerationActions => Set<ModerationAction>();
     public DbSet<AdminAuditEntry> AdminAuditEntries => Set<AdminAuditEntry>();
-    public DbSet<UserModerationState> UserModerationStates => Set<UserModerationState>();
 
     public DbSet<AdBanner> AdBanners => Set<AdBanner>();
     public DbSet<AdProposal> AdProposals => Set<AdProposal>();

@@ -9,6 +9,7 @@ using Fookbase.Api.Modules.Admin.DTOs.Responses;
 using Fookbase.Api.Modules.Admin.Entities;
 using Fookbase.Api.Shared.ErrorHandling;
 using Fookbase.Api.Modules.Identity.Entities;
+using Fookbase.Api.Modules.Identity.Services;
 using Fookbase.Api.Modules.Notifications.Services;
 using Fookbase.Api.Modules.Posts.Services;
 using Microsoft.AspNetCore.Identity;
@@ -18,6 +19,7 @@ namespace Fookbase.Api.Modules.Admin.Services;
 
 public sealed class ModerationService(
     AdminRepository adminRepository,
+    AuthSessionService authSessionService,
     FookbaseUnitOfWork fookbaseUnitOfWork,
     UserManager<User> userManager,
     PostsService postsService,
@@ -39,9 +41,13 @@ public sealed class ModerationService(
             report, preview, subjectUserId, actions, count);
     }
 
-    public async Task<ModerationQueuePageResponse> GetQueueAsync(string? status, string? targetType,
-        string? cursorValue, int limit, CancellationToken cancellationToken = default)
+    public async Task<ModerationQueuePageResponse> GetQueueAsync(AdminReportPageRequest request, CancellationToken cancellationToken = default)
     {
+        var status = request.Status;
+        var targetType = request.TargetType;
+        var cursorValue = request.Cursor;
+        var limit = request.Limit;
+
         var cursor = TimestampCursor.DecodeOrNull(cursorValue);
         ContentReportStatus? parsedStatus = string.IsNullOrWhiteSpace(status) ? null : Enum.Parse<ContentReportStatus>(status, true);
         ReportTargetType? parsedTarget = string.IsNullOrWhiteSpace(targetType) ? null : Enum.Parse<ReportTargetType>(targetType, true);
@@ -79,8 +85,11 @@ public sealed class ModerationService(
     }
 
     public async Task<ModerationActionResponse> DismissReportAsync(Guid moderatorUserId, Guid reportId,
-        string? reason, string? internalNote, CancellationToken cancellationToken = default)
+        DismissReportRequest request, CancellationToken cancellationToken = default)
     {
+        var reason = request.Reason;
+        var internalNote = request.InternalNote;
+
         var report = await adminRepository.FindReportForUpdateAsync(reportId, cancellationToken);
         if (report is null) throw new BusinessException(ErrorCode.MODERATION_REPORT_NOT_FOUND);
         var existing = await adminRepository.FindDismissActionAsync(reportId, cancellationToken);
@@ -97,8 +106,11 @@ public sealed class ModerationService(
     }
 
     public async Task<ModerationActionResponse> RemoveReportedContentAsync(Guid moderatorUserId, Guid reportId,
-        string? reason, string? internalNote, CancellationToken cancellationToken = default)
+        ModerationReasonRequest request, CancellationToken cancellationToken = default)
     {
+        var reason = request.Reason;
+        var internalNote = request.InternalNote;
+
         var report = await adminRepository.FindReportForUpdateAsync(reportId, cancellationToken);
         if (report is null) throw new BusinessException(ErrorCode.MODERATION_REPORT_NOT_FOUND);
         if (report.TargetType != ReportTargetType.POST) throw new BusinessException(ErrorCode.MODERATION_VALIDATION_FAILED with { Message = "Thao tác này chỉ áp dụng cho bài viết bị báo cáo." });
@@ -121,8 +133,11 @@ public sealed class ModerationService(
     }
 
     public async Task<ModerationActionResponse> WarnReportedUserAsync(Guid moderatorUserId, Guid reportId,
-        string? reason, string? internalNote, CancellationToken cancellationToken = default)
+        ModerationReasonRequest request, CancellationToken cancellationToken = default)
     {
+        var reason = request.Reason;
+        var internalNote = request.InternalNote;
+
         var report = await adminRepository.FindReportForUpdateAsync(reportId, cancellationToken);
         if (report is null) throw new BusinessException(ErrorCode.MODERATION_REPORT_NOT_FOUND);
         var subjectUserId = await GetSubjectUserIdAsync(report, cancellationToken)
@@ -131,69 +146,69 @@ public sealed class ModerationService(
     }
 
     public async Task<ModerationActionResponse> WarnUserAsync(Guid moderatorUserId, Guid userId,
-        string? reason, string? internalNote, CancellationToken cancellationToken = default) =>
-        await WarnUserAsync(moderatorUserId, userId, null, reason, internalNote, cancellationToken);
+        ModerationReasonRequest request, CancellationToken cancellationToken = default) =>
+        await WarnUserAsync(moderatorUserId, userId, null, request.Reason, request.InternalNote, cancellationToken);
 
     public async Task<ModerationActionResponse> SuspendReportedUserAsync(Guid moderatorUserId, Guid reportId,
         SuspendUserRequest request, CancellationToken cancellationToken)
     {
         var detail = await GetReportAsync(reportId, cancellationToken);
         var userId = detail.SubjectUserId ?? throw new BusinessException(ErrorCode.NOT_FOUND);
-        return await SuspendUserAsync(moderatorUserId, userId, request.Reason, request.DurationHours,
-            request.SuspendedUntilUtc, request.InternalNote, cancellationToken);
+        return await SuspendUserAsync(moderatorUserId, userId, request, cancellationToken);
     }
 
     public async Task<ModerationActionResponse> SuspendUserAsync(Guid moderatorUserId, Guid userId,
-        string? reason, int? durationHours, DateTimeOffset? suspendedUntilUtc, string? internalNote, CancellationToken cancellationToken = default)
+        SuspendUserRequest request, CancellationToken cancellationToken = default)
     {
+        var reason = request.Reason;
+        var durationHours = request.DurationHours;
+        var suspendedUntilUtc = request.SuspendedUntilUtc;
+        var internalNote = request.InternalNote;
+
         if (moderatorUserId == userId) throw new BusinessException(ErrorCode.MODERATION_ACTION_FORBIDDEN with { Message = "Quản trị viên không thể đình chỉ tài khoản của chính mình." });
         var user = await userManager.FindByIdAsync(userId.ToString());
         if (user is null) throw new BusinessException(ErrorCode.MODERATION_USER_NOT_FOUND);
         var now = DateTimeOffset.UtcNow;
         var until = suspendedUntilUtc ?? now.AddHours(durationHours!.Value);
-        var state = await GetOrCreateStateAsync(userId, now, cancellationToken);
-        state.Suspend(until, now);
+        user.Suspend(until, now);
         var action = new ModerationAction(null, moderatorUserId, userId, ReportTargetType.USER, userId,
             ModerationActionType.SUSPEND_USER, reason ?? "Account temporarily suspended.", internalNote, now, until);
-        await adminRepository.InsertAsync(action, cancellationToken: cancellationToken);
-        await RevokeAllSessionsAsync(userId, now, cancellationToken);
-        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
-        return AdminMapper.ToActionResponse(action);
+        return await SaveRestrictionAsync(action, userId, now, cancellationToken);
     }
 
     public async Task<ModerationActionResponse> DisableUserAsync(Guid moderatorUserId, Guid userId,
-        string? reason, string? internalNote, CancellationToken cancellationToken = default)
+        ModerationReasonRequest request, CancellationToken cancellationToken = default)
     {
+        var reason = request.Reason;
+        var internalNote = request.InternalNote;
+
         if (moderatorUserId == userId) throw new BusinessException(ErrorCode.MODERATION_ACTION_FORBIDDEN with { Message = "Quản trị viên không thể vô hiệu hóa tài khoản của chính mình." });
         var user = await userManager.FindByIdAsync(userId.ToString());
         if (user is null) throw new BusinessException(ErrorCode.MODERATION_USER_NOT_FOUND);
         var now = DateTimeOffset.UtcNow;
-        var state = await GetOrCreateStateAsync(userId, now, cancellationToken);
-        state.Disable(now);
+        user.DisableByModeration(now);
         var action = new ModerationAction(null, moderatorUserId, userId, ReportTargetType.USER, userId,
             ModerationActionType.DISABLE_USER, reason ?? "Account disabled.", internalNote, now);
-        await adminRepository.InsertAsync(action, cancellationToken: cancellationToken);
-        await RevokeAllSessionsAsync(userId, now, cancellationToken);
-        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
-        return AdminMapper.ToActionResponse(action);
+        return await SaveRestrictionAsync(action, userId, now, cancellationToken);
     }
 
     public async Task<ModerationActionResponse> UnsuspendUserAsync(Guid moderatorUserId, Guid userId,
-        string? reason, string? internalNote, CancellationToken cancellationToken = default) =>
-        await ReverseAccountActionAsync(moderatorUserId, userId, false, reason, internalNote, cancellationToken);
+        ModerationReasonRequest request, CancellationToken cancellationToken = default) =>
+        await ReverseAccountActionAsync(moderatorUserId, userId, false, request.Reason, request.InternalNote, cancellationToken);
 
     public async Task<ModerationActionResponse> EnableUserAsync(Guid moderatorUserId, Guid userId,
-        string? reason, string? internalNote, CancellationToken cancellationToken = default) =>
-        await ReverseAccountActionAsync(moderatorUserId, userId, true, reason, internalNote, cancellationToken);
+        ModerationReasonRequest request, CancellationToken cancellationToken = default) =>
+        await ReverseAccountActionAsync(moderatorUserId, userId, true, request.Reason, request.InternalNote, cancellationToken);
 
     public async Task<UserModerationStateResponse> GetStateAsync(Guid userId, CancellationToken cancellationToken = default)
     {
-        var state = await adminRepository.FindModerationStateAsync(userId, cancellationToken);
-        return AdminMapper.ToUserStateResponse(state ?? new UserModerationState(userId, DateTimeOffset.UtcNow));
+        var user = await adminRepository.QueryUsers().SingleOrDefaultAsync(user => user.Id == userId, cancellationToken);
+        return new UserModerationStateResponse(userId, user?.WarningCount ?? 0, user?.SuspendedUntilUtc,
+            user?.ModerationDisabledAtUtc, user?.ModerationUpdatedAtUtc ?? DateTimeOffset.UtcNow);
     }
 
-    public Task<ModerationActionPageResponse> GetHistoryAsync(Guid userId, string? cursorValue, int limit, CancellationToken cancellationToken = default) =>
-        LoadHistoryAsync(adminRepository.QueryUserModerationHistory(userId), cursorValue, limit, cancellationToken);
+    public Task<ModerationActionPageResponse> GetHistoryAsync(Guid userId, ModerationHistoryRequest request, CancellationToken cancellationToken = default) =>
+        LoadHistoryAsync(adminRepository.QueryUserModerationHistory(userId), request.Cursor, request.Limit, cancellationToken);
 
     internal static async Task<ModerationActionPageResponse> LoadHistoryAsync(
         IQueryable<ModerationAction> query, string? cursorValue, int limit, CancellationToken cancellationToken)
@@ -208,10 +223,10 @@ public sealed class ModerationService(
     private async Task<ModerationActionResponse> WarnUserAsync(Guid moderatorUserId, Guid userId, ContentReport? report,
         string? reason, string? internalNote, CancellationToken cancellationToken)
     {
-        if (await userManager.FindByIdAsync(userId.ToString()) is null) throw new BusinessException(ErrorCode.MODERATION_USER_NOT_FOUND);
+        var user = await userManager.FindByIdAsync(userId.ToString())
+            ?? throw new BusinessException(ErrorCode.MODERATION_USER_NOT_FOUND);
         var now = DateTimeOffset.UtcNow;
-        var state = await GetOrCreateStateAsync(userId, now, cancellationToken);
-        state.Warn(now);
+        user.Warn(now);
         report?.UpdateStatus(ContentReportStatus.REVIEWED, now);
         var targetType = report?.TargetType ?? ReportTargetType.USER;
         var targetId = report?.TargetId ?? userId;
@@ -219,7 +234,7 @@ public sealed class ModerationService(
             ModerationActionType.WARN_USER, reason ?? "Account warning.", internalNote, now);
         await adminRepository.InsertAsync(action, cancellationToken: cancellationToken);
         var notification = await notificationService.QueueAsync(userId, null, NotificationType.ACCOUNT_WARNING, null, null, cancellationToken);
-        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
+        await SaveAccountModerationAsync(cancellationToken);
         if (notification is not null) await notificationService.PublishAsync(notification, cancellationToken);
         return AdminMapper.ToActionResponse(action);
     }
@@ -228,25 +243,39 @@ public sealed class ModerationService(
         string? reason, string? internalNote, CancellationToken cancellationToken)
     {
         if (moderatorUserId == userId) throw new BusinessException(ErrorCode.MODERATION_ACTION_FORBIDDEN with { Message = "Quản trị viên không thể thay đổi trạng thái kiểm duyệt của chính mình." });
-        if (await userManager.FindByIdAsync(userId.ToString()) is null) throw new BusinessException(ErrorCode.MODERATION_USER_NOT_FOUND);
+        var user = await userManager.FindByIdAsync(userId.ToString())
+            ?? throw new BusinessException(ErrorCode.MODERATION_USER_NOT_FOUND);
         var now = DateTimeOffset.UtcNow;
-        var state = await GetOrCreateStateAsync(userId, now, cancellationToken);
-        if (enable) state.Enable(now); else state.Unsuspend(now);
+        if (enable) user.ClearModerationDisable(now); else user.Unsuspend(now);
         var action = new ModerationAction(null, moderatorUserId, userId, ReportTargetType.USER, userId,
             enable ? ModerationActionType.ENABLE_USER : ModerationActionType.UNSUSPEND_USER,
             reason ?? (enable ? "Account enabled." : "Account suspension cleared."), internalNote, now);
         await adminRepository.InsertAsync(action, cancellationToken: cancellationToken);
-        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
+        await SaveAccountModerationAsync(cancellationToken);
         return AdminMapper.ToActionResponse(action);
     }
 
-    private async Task<UserModerationState> GetOrCreateStateAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<ModerationActionResponse> SaveRestrictionAsync(
+        ModerationAction action, Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var state = await adminRepository.FindModerationStateForUpdateAsync(userId, cancellationToken);
-        if (state is not null) return state;
-        state = new UserModerationState(userId, now);
-        adminRepository.AddUserModerationState(state);
-        return state;
+        await using var transaction = await fookbaseUnitOfWork.BeginTransactionAsync(cancellationToken);
+        await adminRepository.InsertAsync(action, cancellationToken: cancellationToken);
+        await SaveAccountModerationAsync(cancellationToken);
+        await authSessionService.RevokeAllSessionsAsync(userId, now, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return AdminMapper.ToActionResponse(action);
+    }
+
+    private async Task SaveAccountModerationAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            throw new BusinessException(ErrorCode.ACCOUNT_UPDATE_CONFLICT, innerException: exception);
+        }
     }
 
     private async Task<Guid?> GetSubjectUserIdAsync(ContentReport report, CancellationToken cancellationToken) => report.TargetType switch
@@ -270,11 +299,5 @@ public sealed class ModerationService(
             return await adminRepository.FindReportedUsernameAsync(report, cancellationToken);
         if (report.TargetType != ReportTargetType.POST) return null;
         return await adminRepository.FindReportedPostContentAsync(report, cancellationToken);
-    }
-
-    private async Task RevokeAllSessionsAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        await adminRepository.RevokeUserSessionsAsync(userId, now, cancellationToken);
-        await adminRepository.RevokeUserRefreshTokensAsync(userId, now, cancellationToken);
     }
 }

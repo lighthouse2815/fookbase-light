@@ -43,9 +43,8 @@ public sealed class SystemAnnouncementsRepository(FookbaseDbContext dbContext)
             WITH recipients AS MATERIALIZED (
                 SELECT account."Id"
                 FROM "AspNetUsers" AS account
-                LEFT JOIN "UserModerationStates" AS moderation ON moderation."UserId" = account."Id"
-                WHERE account."IsActive" AND moderation."DisabledAtUtc" IS NULL
-                    AND (moderation."SuspendedUntilUtc" IS NULL OR moderation."SuspendedUntilUtc" <= {now})
+                WHERE account."IsActive" AND account."ModerationDisabledAtUtc" IS NULL
+                    AND (account."SuspendedUntilUtc" IS NULL OR account."SuspendedUntilUtc" <= {now})
             ), announcement AS (
                 INSERT INTO "SystemAnnouncements"
                     ("Id", "Title", "Body", "SenderUserId", "SenderUsername", "RecipientCount", "CreatedAtUtc")

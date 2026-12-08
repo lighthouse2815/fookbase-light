@@ -19,7 +19,7 @@ public sealed class UserProfile : Entity
     public User User { get; private set; } = null!;
 
     [Required]
-    [MaxLength(20)]
+    [MaxLength(50)]
     public string DisplayName { get; private set; } = string.Empty;
 
     [MaxLength(500)]

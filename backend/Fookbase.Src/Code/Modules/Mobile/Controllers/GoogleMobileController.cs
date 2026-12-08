@@ -1,5 +1,4 @@
 using Fookbase.Api.Shared.ErrorHandling;
-using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Identity.Services;
 using Fookbase.Api.Modules.Mobile.Config;
@@ -94,24 +93,12 @@ public sealed class GoogleMobileController(
         GoogleMobileCompletionRequest request,
         CancellationToken cancellationToken)
     {
-        var mobileClient = request.Client ?? GoogleMobileOptions.DefaultClient;
-        if (!options.IsClientEnabled(mobileClient))
-        {
-            return Results.NotFound();
-        }
-        var code = flow.Unprotect(request.Code, request.Verifier);
-        if (code is null)
-        {
-            throw new BusinessException(ErrorCode.INVALID_MOBILE_GOOGLE_LOGIN);
-        }
-        var result = await service.ExchangeAsync(
-            code,
-            mobileClient,
-            request.DateOfBirth,
-            request.Gender,
+        var result = await flow.ExchangeAsync(
+            request,
             Request.Headers.UserAgent.ToString(),
             cancellationToken);
-        return Results.Ok(ApiResponse.Success(result, HttpContext));
+
+        return result is null ? Results.NotFound() : Results.Ok(result);
     }
 
     [HttpPost("link")]
@@ -121,22 +108,11 @@ public sealed class GoogleMobileController(
         GoogleMobileCompletionRequest request,
         CancellationToken cancellationToken)
     {
-        var mobileClient = request.Client ?? GoogleMobileOptions.DefaultClient;
-        if (!options.IsClientEnabled(mobileClient))
-        {
-            return Results.NotFound();
-        }
-        var code = flow.Unprotect(request.Code, request.Verifier);
-        if (code is null)
-        {
-            throw new BusinessException(ErrorCode.INVALID_MOBILE_GOOGLE_LOGIN);
-        }
-        var result = await service.LinkExistingAsync(
-            code,
-            mobileClient,
-            request.Password ?? string.Empty,
+        var result = await flow.LinkAsync(
+            request,
             Request.Headers.UserAgent.ToString(),
             cancellationToken);
-        return Results.Ok(ApiResponse.Success(result, HttpContext));
+
+        return result is null ? Results.NotFound() : Results.Ok(result);
     }
 }

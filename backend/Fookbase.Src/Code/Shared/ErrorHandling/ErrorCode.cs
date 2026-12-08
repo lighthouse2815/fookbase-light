@@ -68,6 +68,18 @@ public sealed record ErrorCode(string Code, string Message, ApplicationErrorType
         nameof(INVALID_CREDENTIALS),
         "Thông tin đăng nhập không hợp lệ.",
         ApplicationErrorType.UNAUTHORIZED);
+    public static readonly ErrorCode ACCOUNT_INACTIVE = new(
+        nameof(ACCOUNT_INACTIVE),
+        "Tài khoản đã bị vô hiệu hóa.",
+        ApplicationErrorType.FORBIDDEN);
+    public static readonly ErrorCode ACCOUNT_LOCKED_OUT = new(
+        nameof(ACCOUNT_LOCKED_OUT),
+        "Tài khoản đang bị khóa đăng nhập. Vui lòng thử lại sau.",
+        ApplicationErrorType.FORBIDDEN);
+    public static readonly ErrorCode ACCOUNT_MODERATION_RESTRICTED = new(
+        nameof(ACCOUNT_MODERATION_RESTRICTED),
+        "Tài khoản đang bị hạn chế đăng nhập do quyết định kiểm duyệt.",
+        ApplicationErrorType.FORBIDDEN);
     public static readonly ErrorCode INVALID_PAGINATION = new(
         nameof(INVALID_PAGINATION),
         "Tham số phân trang không hợp lệ.",
@@ -84,6 +96,10 @@ public sealed record ErrorCode(string Code, string Message, ApplicationErrorType
         nameof(INVALID_USERNAME),
         "Tên người dùng không hợp lệ.",
         ApplicationErrorType.VALIDATION);
+    public static readonly ErrorCode USERNAME_UNCHANGED = new(
+        nameof(USERNAME_UNCHANGED),
+        "Tên người dùng mới phải khác tên hiện tại.",
+        ApplicationErrorType.VALIDATION);
     public static readonly ErrorCode ACCOUNT_UPDATE_CONFLICT = new(
         nameof(ACCOUNT_UPDATE_CONFLICT),
         "Thông tin tài khoản vừa thay đổi. Vui lòng thử lại.",
@@ -96,14 +112,18 @@ public sealed record ErrorCode(string Code, string Message, ApplicationErrorType
         nameof(CONTACT_UNCHANGED),
         "Thông tin liên hệ mới phải khác thông tin hiện tại.",
         ApplicationErrorType.VALIDATION);
+    public static readonly ErrorCode CONTACT_KIND_MISMATCH = new(
+        nameof(CONTACT_KIND_MISMATCH),
+        "Email hoặc số điện thoại đã nhập không khớp với loại thông tin liên hệ cần thay đổi.",
+        ApplicationErrorType.VALIDATION);
+    public static readonly ErrorCode UNSUPPORTED_CONTACT_KIND = new(
+        nameof(UNSUPPORTED_CONTACT_KIND),
+        "Chỉ hỗ trợ gửi đến email hoặc số điện thoại.",
+        ApplicationErrorType.VALIDATION);
     public static readonly ErrorCode INVALID_CONTACT_CHANGE_CODE = new(
         nameof(INVALID_CONTACT_CHANGE_CODE),
         "Mã xác minh đổi thông tin liên hệ không hợp lệ hoặc đã hết hạn.",
         ApplicationErrorType.VALIDATION);
-    public static readonly ErrorCode INVALID_EXTERNAL_LOGIN = new(
-        nameof(INVALID_EXTERNAL_LOGIN),
-        "Không thể đăng nhập qua nhà cung cấp bên ngoài.",
-        ApplicationErrorType.UNAUTHORIZED);
     public static readonly ErrorCode GOOGLE_UNAVAILABLE = new(
         "google_unavailable",
         "Đăng nhập bằng Google hiện không khả dụng.",
@@ -168,10 +188,6 @@ public sealed record ErrorCode(string Code, string Message, ApplicationErrorType
         nameof(SESSION_NOT_FOUND),
         "Không tìm thấy phiên đăng nhập.",
         ApplicationErrorType.NOT_FOUND);
-    public static readonly ErrorCode EMAIL_NOT_LINKED = new(
-        nameof(EMAIL_NOT_LINKED),
-        "Tài khoản chưa có địa chỉ email để xác minh.",
-        ApplicationErrorType.VALIDATION);
     public static readonly ErrorCode EMAIL_UNAVAILABLE = new(
         nameof(EMAIL_UNAVAILABLE),
         "Dịch vụ gửi email chưa được cấu hình hoặc đang tạm ngừng.",
@@ -208,10 +224,6 @@ public sealed record ErrorCode(string Code, string Message, ApplicationErrorType
         "invalid_registration_code",
         "Mã xác minh không hợp lệ hoặc đã hết hạn.",
         ApplicationErrorType.UNAUTHORIZED);
-    public static readonly ErrorCode INVALID_VERIFICATION_LINK = new(
-        nameof(INVALID_VERIFICATION_LINK),
-        "Liên kết xác minh email không hợp lệ hoặc đã hết hạn.",
-        ApplicationErrorType.VALIDATION);
     public static readonly ErrorCode INVALID_PASSWORD_RESET = new(
         nameof(INVALID_PASSWORD_RESET),
         "Yêu cầu đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.",
@@ -233,9 +245,9 @@ public sealed record ErrorCode(string Code, string Message, ApplicationErrorType
         nameof(PROFILE_INACTIVE),
         "Tài khoản này đã bị vô hiệu hóa.",
         ApplicationErrorType.FORBIDDEN);
-    public static readonly ErrorCode PROFILE_BIRTH_DATE_IN_FUTURE = new(
-        nameof(PROFILE_BIRTH_DATE_IN_FUTURE),
-        "Ngày sinh không được nằm trong tương lai.",
+    public static readonly ErrorCode PROFILE_MINIMUM_AGE_NOT_MET = new(
+        nameof(PROFILE_MINIMUM_AGE_NOT_MET),
+        "Ngày sinh phải tương ứng với độ tuổi từ 13 trở lên.",
         ApplicationErrorType.VALIDATION);
     public static readonly ErrorCode INVALID_PRIVACY_SETTING = new(
         nameof(INVALID_PRIVACY_SETTING),

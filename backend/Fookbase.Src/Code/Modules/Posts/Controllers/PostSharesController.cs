@@ -22,9 +22,7 @@ public sealed class PostSharesController(PostSharesService postSharesService) : 
         var result = await postSharesService.SharePostAsync(
             actorUserId,
             postId,
-            request.DestinationType,
-            request.DestinationId,
-            request.Caption,
+            request,
             cancellationToken);
         return Results.Created($"/api/posts/{postId}/shares/{result.Id}", result);
     }

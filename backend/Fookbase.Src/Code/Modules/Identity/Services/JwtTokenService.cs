@@ -8,7 +8,7 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace Fookbase.Api.Modules.Identity.Services;
 
-public sealed class JwtTokenService(JwtOptions options)
+public sealed class JwtTokenService(JwtOptions jwtOptions)
 {
     public AccessTokenResult CreateAccessToken(
         User user,
@@ -16,31 +16,38 @@ public sealed class JwtTokenService(JwtOptions options)
         DateTimeOffset now,
         Guid sessionId)
     {
-        var expiresAt = now.AddMinutes(options.AccessTokenExpirationMinutes);
+        var expiresAt = now.AddMinutes(jwtOptions.AccessTokenExpirationMinutes);
+
         var claims = new List<Claim>
         {
             new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
             new Claim(JwtRegisteredClaimNames.UniqueName, user.UserName!),
-            new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
-            ,new Claim("sid", sessionId.ToString())
+            new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+            new Claim("sid", sessionId.ToString())
         };
-        if (!string.IsNullOrWhiteSpace(user.Email))
+
+        if (user.Email is not null)
         {
             claims.Add(new Claim(JwtRegisteredClaimNames.Email, user.Email));
         }
-        else if (!string.IsNullOrWhiteSpace(user.PhoneNumber))
+
+        else if (user.PhoneNumber is not null)
         {
             claims.Add(new Claim(ClaimTypes.MobilePhone, user.PhoneNumber));
         }
+
         claims.AddRange(roles.Select(role => new Claim(ClaimTypes.Role, role)));
+
         var signingKey = new SymmetricSecurityKey(
-            Encoding.UTF8.GetBytes(options.SigningKey));
+            Encoding.UTF8.GetBytes(jwtOptions.SigningKey));
+
         var credentials = new SigningCredentials(
             signingKey,
             SecurityAlgorithms.HmacSha256);
+
         var token = new JwtSecurityToken(
-            issuer: options.Issuer,
-            audience: options.Audience,
+            issuer: jwtOptions.Issuer,
+            audience: jwtOptions.Audience,
             claims: claims,
             notBefore: now.UtcDateTime,
             expires: expiresAt.UtcDateTime,
@@ -51,16 +58,20 @@ public sealed class JwtTokenService(JwtOptions options)
             expiresAt);
     }
 
-    public RefreshTokenResult CreateRefreshToken(Guid userId, Guid sessionId, DateTimeOffset now)
+    public RefreshTokenResult CreateRefreshToken(
+        Guid userId,
+        Guid sessionId,
+        DateTimeOffset now)
     {
         var rawToken = Base64UrlEncoder.Encode(RandomNumberGenerator.GetBytes(64));
+
         var refreshToken = new RefreshToken(
             Guid.NewGuid(),
             userId,
             HashRefreshToken(rawToken),
             sessionId,
             now,
-            now.AddDays(options.RefreshTokenExpirationDays));
+            now.AddDays(jwtOptions.RefreshTokenExpirationDays));
 
         return new RefreshTokenResult(rawToken, refreshToken);
     }
@@ -69,6 +80,10 @@ public sealed class JwtTokenService(JwtOptions options)
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawToken)));
 }
 
-public sealed record AccessTokenResult(string Token, DateTimeOffset ExpiresAt);
+public sealed record AccessTokenResult(
+    string Token,
+    DateTimeOffset ExpiresAt);
 
-public sealed record RefreshTokenResult(string RawToken, RefreshToken RefreshToken);
+public sealed record RefreshTokenResult(
+    string RawToken,
+    RefreshToken RefreshToken);

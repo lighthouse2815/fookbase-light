@@ -6763,7 +6763,7 @@
   "purpose": "Identity quản lý tài khoản, xác minh danh tính và cấp phiên truy cập cho Fookbase Light. Module hỗ trợ email hoặc số điện thoại, đăng nhập Google và xác thực hai bước.",
   "scope": "Đặc tả phản ánh các API và service đang có. Tạo hồ sơ và quyền riêng tư gọi sang Users; trạng thái đình chỉ hoặc cấm tài khoản được kiểm tra qua Admin. Role và claim dùng ASP.NET Core Identity; API quản trị thuộc module Admin.",
   "groups": [
-    {"id": "onboarding", "name": "Gia nhập và khôi phục", "description": "Đăng ký, gửi lại OTP, xác minh email và lấy lại quyền truy cập tài khoản."},
+    {"id": "onboarding", "name": "Gia nhập và khôi phục", "description": "Đăng ký, gửi lại OTP và lấy lại quyền truy cập tài khoản."},
     {"id": "authentication", "name": "Đăng nhập và duy trì phiên", "description": "Đăng nhập bằng mật khẩu hoặc Google, hoàn tất 2FA, gia hạn và kết thúc phiên."},
     {"id": "security", "name": "Bảo mật tài khoản", "description": "Các chức năng yêu cầu đăng nhập: đổi mật khẩu, quản lý phiên, cấu hình 2FA và xem trạng thái tài khoản."}
   ],
@@ -6807,16 +6807,6 @@
       "sources": ["Controllers/RegistrationController.cs", "Services/OtpService.cs", "Domain/Entities/RegistrationChallenge.cs"]
     },
     {
-      "id": "UC-ID-03", "name": "Xác minh email", "group": "onboarding", "support": ["contact"],
-      "goal": "Xác nhận quyền sở hữu email của tài khoản hiện có.",
-      "actor": "Chủ tài khoản yêu cầu gửi liên kết; người giữ liên kết hợp lệ hoàn tất xác minh", "preconditions": "Yêu cầu gửi email cần đăng nhập bằng tài khoản hoạt động có email; hoàn tất xác minh cần email và token hợp lệ.",
-      "steps": ["Chủ tài khoản yêu cầu email/verification.", "Hệ thống tạo token xác minh bằng UserManager và gửi liên kết qua email.", "Người dùng mở liên kết và gửi email cùng token đến email/verify; hệ thống xác nhận email."],
-      "alternatives": ["Email đã xác minh: yêu cầu gửi lại kết thúc thành công mà không gửi email mới.", "Dịch vụ email không khả dụng hoặc gửi thất bại: trả lỗi.", "Token hoặc email không hợp lệ, tài khoản không tồn tại hoặc không hoạt động: từ chối xác minh."],
-      "postconditions": "EmailConfirmed của tài khoản được cập nhật khi token hợp lệ.",
-      "endpoints": ["POST /api/auth/email/verification", "POST /api/auth/email/verify"], "tables": ["AspNetUsers"],
-      "sources": ["Controllers/EmailVerificationController.cs", "Services/AccountSecurityService.cs"]
-    },
-    {
       "id": "UC-ID-04", "name": "Đăng nhập bằng mật khẩu", "group": "authentication",
       "goal": "Xác thực bằng email hoặc số điện thoại và mật khẩu.",
       "actor": "Khách có tài khoản", "preconditions": "Tài khoản tồn tại, đang hoạt động, không bị khóa tạm thời và không bị đình chỉ hoặc cấm bởi Admin.",
@@ -6856,7 +6846,7 @@
       "alternatives": ["Challenge không hợp lệ, hết hạn, đã dùng hoặc tài khoản không khả dụng: từ chối.", "Mã TOTP hoặc mã dự phòng không hợp lệ: trả lỗi và chưa cấp phiên.", "Liên kết Google đang chờ thất bại: không hoàn tất đăng nhập."],
       "postconditions": "Challenge đã sử dụng; phiên đăng nhập được cấp. Mã dự phòng đã sử dụng không dùng lại được.",
       "endpoints": ["POST /api/auth/2fa/verify"], "tables": ["AspNetUsers", "AspNetUserTokens", "AspNetUserLogins", "TwoFactorLoginChallenges", "AuthSessions", "RefreshTokens"],
-      "sources": ["Controllers/TwoFactorController.cs", "Services/AuthenticationService.cs", "Domain/Entities/TwoFactorLoginChallenge.cs"]
+      "sources": ["Controllers/TwoFactorController.cs", "Services/TwoFactorService.cs", "Domain/Entities/TwoFactorLoginChallenge.cs"]
     },
     {
       "id": "UC-ID-08", "name": "Gia hạn đăng nhập", "group": "authentication",
@@ -6916,7 +6906,7 @@
       "alternatives": ["Không tạo được key, mã TOTP sai hoặc bật 2FA thất bại: trả lỗi.", "Gọi setup lần nữa tạo lại key; cần dùng key mới để lấy mã xác minh."],
       "postconditions": "2FA được bật; lần đăng nhập tiếp theo cần hoàn tất UC-ID-07. Mã dự phòng do UserManager quản lý.",
       "endpoints": ["POST /api/auth/2fa/setup", "POST /api/auth/2fa/enable"], "tables": ["AspNetUsers", "AspNetUserTokens"],
-      "sources": ["Controllers/TwoFactorController.cs", "Services/AccountSecurityService.cs"]
+      "sources": ["Controllers/TwoFactorController.cs", "Services/TwoFactorService.cs"]
     },
     {
       "id": "UC-ID-14", "name": "Tắt xác thực hai bước", "group": "security",
@@ -6926,7 +6916,7 @@
       "alternatives": ["Thiếu hoặc sai mật khẩu: từ chối.", "Tài khoản chỉ có Google và chưa có mật khẩu không đáp ứng được kiểm tra mật khẩu hiện tại."],
       "postconditions": "2FA được tắt; các phiên đang hoạt động bị thu hồi. Không cấp phiên thay thế trong thao tác này.",
       "endpoints": ["POST /api/auth/2fa/disable"], "tables": ["AspNetUsers", "AspNetUserTokens", "AuthSessions", "RefreshTokens"],
-      "sources": ["Controllers/TwoFactorController.cs", "Services/AccountSecurityService.cs"]
+      "sources": ["Controllers/TwoFactorController.cs", "Services/TwoFactorService.cs"]
     },
     {
       "id": "UC-ID-15", "name": "Tạo lại mã dự phòng", "group": "security",
@@ -6936,7 +6926,7 @@
       "alternatives": ["Tài khoản không hoạt động hoặc chưa bật 2FA: trả lỗi two_factor_not_enabled."],
       "postconditions": "Bộ mã mới thay thế bộ mã cũ; từng mã chỉ sử dụng một lần khi xác minh 2FA.",
       "endpoints": ["POST /api/auth/2fa/recovery-codes/regenerate"], "tables": ["AspNetUsers", "AspNetUserTokens"],
-      "sources": ["Controllers/TwoFactorController.cs", "Services/AccountSecurityService.cs"]
+      "sources": ["Controllers/TwoFactorController.cs", "Services/TwoFactorService.cs"]
     },
     {
       "id": "UC-ID-16", "name": "Xem tài khoản và bảo mật", "group": "security",
@@ -6946,7 +6936,7 @@
       "alternatives": ["Chưa xác thực hoặc tài khoản không hoạt động: từ chối truy cập."],
       "postconditions": "Trả thông tin hiện tại của chính tài khoản; thao tác chỉ đọc.",
       "endpoints": ["GET /api/auth/me", "GET /api/auth/security"], "tables": ["AspNetUsers", "AspNetRoles", "AspNetUserRoles", "AspNetUserTokens", "AuthSessions"],
-      "sources": ["Controllers/AuthenticationController.cs", "Controllers/TwoFactorController.cs", "Services/AuthenticationService.cs", "Services/AccountSecurityService.cs"]
+      "sources": ["Controllers/AuthenticationController.cs", "Controllers/TwoFactorController.cs", "Services/UserAccountService.cs", "Services/TwoFactorService.cs"]
     }
   ]
 }

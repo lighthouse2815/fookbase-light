@@ -21,18 +21,18 @@ public sealed class SmsOptions
 
         if (string.IsNullOrWhiteSpace(AccessToken))
         {
-            throw new InvalidOperationException("Sms:AccessToken is required when SMS is enabled.");
+            throw new InvalidOperationException("Phải cấu hình mã truy cập (Sms:AccessToken) khi bật gửi SMS.");
         }
 
         if (Provider != IdentityModuleConstants.SmsProviders.Traccar)
         {
-            throw new InvalidOperationException("Sms:Provider must be Traccar when SMS is enabled.");
+            throw new InvalidOperationException("Nhà cung cấp SMS (Sms:Provider) phải là Traccar khi bật gửi SMS.");
         }
 
         if (!Uri.TryCreate(BaseUrl, UriKind.Absolute, out var uri) ||
             uri.Scheme != Uri.UriSchemeHttps || string.IsNullOrWhiteSpace(uri.Host))
         {
-            throw new InvalidOperationException("Sms:BaseUrl must be an absolute HTTPS URL when SMS is enabled.");
+            throw new InvalidOperationException("Địa chỉ dịch vụ SMS (Sms:BaseUrl) phải là URL HTTPS tuyệt đối khi bật gửi SMS.");
         }
     }
 }

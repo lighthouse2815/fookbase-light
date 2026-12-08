@@ -35,7 +35,7 @@ public sealed class AdminController(
         [FromQuery] AdminUserPageRequest request,
         CancellationToken cancellationToken)
     {
-        var response = await administrationService.SearchUsersAsync(request.Query, request.Offset, request.Limit, cancellationToken);
+        var response = await administrationService.SearchUsersAsync(request, cancellationToken);
         return Results.Ok(response);
     }
 
@@ -47,24 +47,15 @@ public sealed class AdminController(
         CancellationToken cancellationToken)
     {
         var response = await administrationService.UpdateUserStatusAsync(
-            User.GetUserId(), userId, request.IsActive!.Value, cancellationToken);
+            User.GetUserId(), userId, request, cancellationToken);
         return Results.Ok(response);
     }
 
     [HttpGet("reports")]
     public async Task<IResult> GetReportsAsync(
         [FromQuery] AdminReportPageRequest request,
-        CancellationToken cancellationToken)
-    {
-        if (!string.IsNullOrWhiteSpace(request.Cursor) || !string.IsNullOrWhiteSpace(request.TargetType))
-        {
-            var queue = await moderationService.GetQueueAsync(request.Status, request.TargetType, request.Cursor, request.Limit, cancellationToken);
-            return Results.Ok(queue);
-        }
-
-        var response = await reportsService.GetReportsAsync(request.Status, request.Offset, request.Limit, cancellationToken);
-        return Results.Ok(response);
-    }
+        CancellationToken cancellationToken) =>
+        Results.Ok(await administrationUseCase.GetReportsAsync(request, cancellationToken));
 
     [HttpPatch("reports/{reportId:guid}/status")]
     [AdminAudit]
@@ -73,7 +64,7 @@ public sealed class AdminController(
         UpdateReportStatusRequest request,
         CancellationToken cancellationToken)
     {
-        var response = await reportsService.UpdateReportStatusAsync(reportId, request.Status, cancellationToken);
+        var response = await reportsService.UpdateReportStatusAsync(reportId, request, cancellationToken);
         return Results.Ok(response);
     }
 
@@ -92,7 +83,7 @@ public sealed class AdminController(
         CancellationToken cancellationToken)
     {
         var response = await moderationService.DismissReportAsync(
-            User.GetUserId(), reportId, request.Reason, request.InternalNote, cancellationToken);
+            User.GetUserId(), reportId, request, cancellationToken);
         return Results.Ok(response);
     }
 
@@ -104,7 +95,7 @@ public sealed class AdminController(
         CancellationToken cancellationToken)
     {
         var response = await moderationService.RemoveReportedContentAsync(
-            User.GetUserId(), reportId, request.Reason, request.InternalNote, cancellationToken);
+            User.GetUserId(), reportId, request, cancellationToken);
         return Results.Ok(response);
     }
 
@@ -116,7 +107,7 @@ public sealed class AdminController(
         CancellationToken cancellationToken)
     {
         var response = await moderationService.WarnReportedUserAsync(
-            User.GetUserId(), reportId, request.Reason, request.InternalNote, cancellationToken);
+            User.GetUserId(), reportId, request, cancellationToken);
         return Results.Ok(response);
     }
 
@@ -154,7 +145,7 @@ public sealed class AdminController(
         [FromQuery] ModerationHistoryRequest request,
         CancellationToken cancellationToken)
     {
-        var response = await moderationService.GetHistoryAsync(userId, request.Cursor, request.Limit, cancellationToken);
+        var response = await moderationService.GetHistoryAsync(userId, request, cancellationToken);
         return Results.Ok(response);
     }
 
@@ -166,7 +157,7 @@ public sealed class AdminController(
         CancellationToken cancellationToken)
     {
         var response = await moderationService.WarnUserAsync(
-            User.GetUserId(), userId, request.Reason, request.InternalNote, cancellationToken);
+            User.GetUserId(), userId, request, cancellationToken);
         return Results.Ok(response);
     }
 
@@ -178,7 +169,7 @@ public sealed class AdminController(
         CancellationToken cancellationToken)
     {
         var response = await moderationService.SuspendUserAsync(User.GetUserId(), userId,
-            request.Reason, request.DurationHours, request.SuspendedUntilUtc, request.InternalNote, cancellationToken);
+            request, cancellationToken);
         return Results.Ok(response);
     }
 
@@ -190,7 +181,7 @@ public sealed class AdminController(
         CancellationToken cancellationToken)
     {
         var response = await moderationService.UnsuspendUserAsync(
-            User.GetUserId(), userId, request.Reason, request.InternalNote, cancellationToken);
+            User.GetUserId(), userId, request, cancellationToken);
         return Results.Ok(response);
     }
 
@@ -202,7 +193,7 @@ public sealed class AdminController(
         CancellationToken cancellationToken)
     {
         var response = await moderationService.DisableUserAsync(
-            User.GetUserId(), userId, request.Reason, request.InternalNote, cancellationToken);
+            User.GetUserId(), userId, request, cancellationToken);
         return Results.Ok(response);
     }
 
@@ -214,7 +205,7 @@ public sealed class AdminController(
         CancellationToken cancellationToken)
     {
         var response = await moderationService.EnableUserAsync(
-            User.GetUserId(), userId, request.Reason, request.InternalNote, cancellationToken);
+            User.GetUserId(), userId, request, cancellationToken);
         return Results.Ok(response);
     }
 

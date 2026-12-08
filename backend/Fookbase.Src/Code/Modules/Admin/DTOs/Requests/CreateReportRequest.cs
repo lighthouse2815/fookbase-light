@@ -8,7 +8,7 @@ namespace Fookbase.Api.Modules.Admin.DTOs.Requests;
 public sealed record CreateReportRequest(
     [Required(ErrorMessage = "Lý do báo cáo là bắt buộc.")]
     [OptionalEnumValue<ReportReason>(ErrorMessage = "Lý do báo cáo không hợp lệ.")]
-    string? Reason,
+    string Reason,
 
     [TrimmedStringLength(500, ErrorMessage = "Chi tiết báo cáo không được vượt quá {1} ký tự.")]
     string? Details);

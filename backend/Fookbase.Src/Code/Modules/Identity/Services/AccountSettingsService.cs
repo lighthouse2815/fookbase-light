@@ -1,11 +1,9 @@
-using System.Security.Cryptography;
-using System.Text;
-using Fookbase.Api.Modules.Identity.Abstractions;
 using Fookbase.Api.Modules.Identity.Common;
-using Fookbase.Api.Modules.Identity.Config;
-using Fookbase.Api.Modules.Identity.Domain.Enums;
+using Fookbase.Api.Modules.Identity.DTOs.Requests;
 using Fookbase.Api.Modules.Identity.DTOs.Responses;
+using Fookbase.Api.Modules.Identity.Domain.Enums;
 using Fookbase.Api.Modules.Identity.Entities;
+using Fookbase.Api.Modules.Identity.Mappers;
 using Fookbase.Api.Modules.Identity.Repositories;
 using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.AspNetCore.Identity;
@@ -16,117 +14,165 @@ namespace Fookbase.Api.Modules.Identity.Services;
 
 public sealed class AccountSettingsService(
     UserManager<User> userManager,
+    UserAccountService userAccountService,
     AuthenticationService authenticationService,
-    IdentityChallengesRepository repository,
-    FookbaseUnitOfWork unitOfWork,
-    IContactOtpSender contactOtpSender,
-    JwtOptions jwtOptions,
-    TimeProvider timeProvider,
-    ILogger<AccountSettingsService> logger)
+    UserRepository userRepository,
+    ContactChangeChallengeService contactChangeChallengeService,
+    FookbaseUnitOfWork fookbaseUnitOfWork,
+    ContactSenderService contactSenderService)
 {
     public async Task<AuthenticatedUserResponse> ChangeUsernameAsync(
-        Guid userId, string username, CancellationToken cancellationToken)
+        Guid userId,
+        ChangeUsernameRequest request,
+        CancellationToken cancellationToken)
     {
-        username = username.Trim();
-        if (!LoginIdentifierAttribute.IsSupportedUsername(username) || EmailOrPhoneNumberAttribute.IsValidIdentifier(username))
+        var username = request.Username.Trim();
+
+        var user = await userAccountService.GetActiveUserAsync(userId);
+
+        if (user.UserName == username)
         {
-            throw new BusinessException(ErrorCode.INVALID_USERNAME);
+            throw new BusinessException(ErrorCode.USERNAME_UNCHANGED);
         }
 
-        var user = await authenticationService.GetActiveUserAsync(userId);
-        if (user.UserName != username)
-        {
-            await SaveIdentityAsync(() => userManager.SetUserNameAsync(user, username));
-        }
+        await SaveIdentityAsync(() => userManager.SetUserNameAsync(user, username));
 
-        return await authenticationService.GetCurrentUserAsync(userId, cancellationToken);
+        return UserAccountMapper.ToUserResponse(
+            user,
+            await authenticationService.GetRolesAsync(user));
     }
 
-    public async Task<ContactChangeResponse> StartContactChangeAsync(
-        Guid userId, ContactKind targetKind, string? value, CancellationToken cancellationToken)
-    {
-        var target = value is null ? new ContactIdentifier(targetKind, string.Empty) : ContactIdentifier.Parse(value);
-        if (target.Kind != targetKind) throw new BusinessException(ErrorCode.INVALID_REQUEST);
+    public Task<ContactChangeResponse> StartEmailChangeAsync(
+        Guid userId,
+        StartEmailChangeRequest request,
+        CancellationToken cancellationToken) =>
+        StartContactChangeAsync(
+            userId,
+            ContactKind.EMAIL,
+            request.Email,
+            cancellationToken);
 
-        using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        await repository.LockAccountAsync(userId, cancellationToken);
-        var user = await authenticationService.GetActiveUserAsync(userId);
+    public Task<ContactChangeResponse> StartPhoneChangeAsync(
+        Guid userId,
+        StartPhoneChangeRequest request,
+        CancellationToken cancellationToken) =>
+        StartContactChangeAsync(
+            userId,
+            ContactKind.PHONE,
+            request.PhoneNumber,
+            cancellationToken);
+
+    public Task<ContactChangeResponse> StartContactRemovalAsync(
+        Guid userId,
+        ContactKind contactKind,
+        CancellationToken cancellationToken) =>
+        StartContactChangeAsync(
+            userId,
+            contactKind,
+            null,
+            cancellationToken);
+
+    private async Task<ContactChangeResponse> StartContactChangeAsync(
+        Guid userId,
+        ContactKind targetKind,
+        string? value,
+        CancellationToken cancellationToken)
+    {
+        var target = value is null
+            ? new ContactIdentifier(targetKind, string.Empty)
+            : ContactIdentifier.Parse(value);
+
+        if (target.Kind != targetKind)
+            throw new BusinessException(ErrorCode.CONTACT_KIND_MISMATCH);
+
+        await using var transaction = await fookbaseUnitOfWork.BeginTransactionAsync(cancellationToken);
+        await userRepository.LockAccountAsync(userId, cancellationToken);
+        var user = await userAccountService.GetActiveUserAsync(userId);
+
         var existingValue = targetKind == ContactKind.EMAIL ? user.Email : user.PhoneNumber;
         var removing = value is null;
-        var requiresCurrent = !removing && !string.IsNullOrWhiteSpace(existingValue);
-        var recipient = removing ? GetRemovalContact(user, targetKind)
-            : requiresCurrent ? GetVerificationContact(user, targetKind)
-                ?? throw new BusinessException(ErrorCode.VERIFIED_CONTACT_REQUIRED) : target;
-        if (!removing) await EnsureContactAvailableAsync(user, target, cancellationToken);
+        var requiresCurrent = !removing && existingValue is not null;
 
-        var challenge = await repository.FindContactChangeAsync(userId, cancellationToken);
-        if (challenge is null)
-        {
-            challenge = new ContactChangeChallenge(userId);
-            repository.AddContactChange(challenge);
-        }
+        var recipient = removing
+            ? GetRemovalContact(user, targetKind)
+            : requiresCurrent
+            ? GetVerificationContact(user, targetKind) ?? throw new BusinessException(ErrorCode.VERIFIED_CONTACT_REQUIRED)
+            : target;
 
-        var challengeId = Guid.NewGuid();
-        var code = OtpService.CreateCode();
-        var now = timeProvider.GetUtcNow();
-        var codeHash = HashCode(challengeId, recipient, destination: !requiresCurrent, code);
-        if (!challenge.TryStart(challengeId, target, user.SecurityStamp, codeHash, !requiresCurrent, now))
-        {
-            throw new BusinessException(ErrorCode.RATE_LIMIT_EXCEEDED);
-        }
+        if (!removing)
+            await EnsureContactAvailableAsync(
+                user,
+                target,
+                cancellationToken);
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        var (challenge, code) = await contactChangeChallengeService.StartAsync(
+            user, target, recipient, readyToConfirm: !requiresCurrent, cancellationToken);
+
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return await SendCodeAsync(challenge, recipient, code, cancellationToken);
+
+        await contactSenderService.SendOtpAsync(
+            recipient,
+            code,
+            cancellationToken);
+
+        return ContactChangeChallengeMapper.ToContactChangeResponse(
+            challenge,
+            recipient.Kind);
     }
 
     public async Task<ContactChangeResponse> VerifyCurrentContactAsync(
-        Guid userId, Guid challengeId, string code, CancellationToken cancellationToken)
+        Guid userId,
+        VerifyContactChangeRequest request,
+        CancellationToken cancellationToken)
     {
-        using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        await repository.LockAccountAsync(userId, cancellationToken);
-        var user = await authenticationService.GetActiveUserAsync(userId);
-        var challenge = await GetChallengeAsync(user, challengeId, currentContactVerified: false, cancellationToken);
+        var code = request.Code;
+
+        await using var transaction = await fookbaseUnitOfWork.BeginTransactionAsync(cancellationToken);
+        await userRepository.LockAccountAsync(userId, cancellationToken);
+        var user = await userAccountService.GetActiveUserAsync(userId);
+
+        var challenge = await contactChangeChallengeService.GetChallengeAsync(
+            user,
+            currentContactVerified: false,
+            cancellationToken);
+
         var currentContact = GetVerificationContact(user, challenge.TargetKind)
             ?? throw new BusinessException(ErrorCode.INVALID_CONTACT_CHANGE_CODE);
 
-        if (!MatchesCode(challenge, currentContact, code))
+        if (!contactChangeChallengeService.TryConsumeCode(challenge, currentContact, code))
         {
-            challenge.RejectCode();
-            await unitOfWork.SaveChangesAsync(cancellationToken);
+            await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             throw new BusinessException(ErrorCode.INVALID_CONTACT_CHANGE_CODE);
         }
 
         var target = new ContactIdentifier(challenge.TargetKind, challenge.TargetValue);
         await EnsureContactAvailableAsync(user, target, cancellationToken);
-        string targetCode;
-        do
-        {
-            targetCode = OtpService.CreateCode();
-        } while (targetCode == code);
-
-        challenge.VerifyCurrentContact(HashCode(challengeId, target, destination: true, targetCode), timeProvider.GetUtcNow());
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        var targetCode = contactChangeChallengeService.IssueTargetCode(challenge, target, code);
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return await SendCodeAsync(challenge, target, targetCode, cancellationToken);
+        await contactSenderService.SendOtpAsync(target, targetCode, cancellationToken);
+        return ContactChangeChallengeMapper.ToContactChangeResponse(challenge, target.Kind);
     }
 
     public async Task<AuthenticatedUserResponse> ConfirmContactChangeAsync(
-        Guid userId, Guid challengeId, string code, CancellationToken cancellationToken)
+        Guid userId, VerifyContactChangeRequest request, CancellationToken cancellationToken)
     {
-        using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        await repository.LockAccountAsync(userId, cancellationToken);
-        var user = await authenticationService.GetActiveUserAsync(userId);
-        var challenge = await GetChallengeAsync(user, challengeId, currentContactVerified: true, cancellationToken);
+        var code = request.Code;
+
+        await using var transaction = await fookbaseUnitOfWork.BeginTransactionAsync(cancellationToken);
+        await userRepository.LockAccountAsync(userId, cancellationToken);
+        var user = await userAccountService.GetActiveUserAsync(userId);
+        var challenge = await contactChangeChallengeService.GetChallengeAsync(
+            user, currentContactVerified: true, cancellationToken);
         var target = new ContactIdentifier(challenge.TargetKind, challenge.TargetValue);
 
         var removing = target.Value.Length == 0;
         var recipient = removing ? GetRemovalContact(user, target.Kind) : target;
-        if (!MatchesCode(challenge, recipient, code))
+        if (!contactChangeChallengeService.TryConsumeCode(challenge, recipient, code))
         {
-            challenge.RejectCode();
-            await unitOfWork.SaveChangesAsync(cancellationToken);
+            await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             throw new BusinessException(ErrorCode.INVALID_CONTACT_CHANGE_CODE);
         }
@@ -143,82 +189,65 @@ public sealed class AccountSettingsService(
             user.PhoneNumberConfirmed = !removing;
         }
 
-        challenge.Complete(timeProvider.GetUtcNow());
+        challenge.Complete(DateTimeOffset.UtcNow);
         await SaveIdentityAsync(() => userManager.UpdateSecurityStampAsync(user));
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return await authenticationService.GetCurrentUserAsync(userId, cancellationToken);
+        return await userAccountService.GetCurrentUserAsync(userId, cancellationToken);
     }
 
-    private async Task<ContactChangeChallenge> GetChallengeAsync(
-        User user, Guid challengeId, bool currentContactVerified, CancellationToken cancellationToken)
+    private async Task EnsureContactAvailableAsync(
+        User user,
+        ContactIdentifier target,
+        CancellationToken cancellationToken)
     {
-        var challenge = await repository.FindContactChangeAsync(user.Id, cancellationToken);
-        return challenge is not null &&
-            challenge.IsUsable(challengeId, user.SecurityStamp, currentContactVerified, timeProvider.GetUtcNow())
-            ? challenge
-            : throw new BusinessException(ErrorCode.INVALID_CONTACT_CHANGE_CODE);
-    }
+        var currentValue = target.Kind == ContactKind.EMAIL
+            ? user.Email
+            : user.PhoneNumber;
 
-    private async Task EnsureContactAvailableAsync(User user, ContactIdentifier target, CancellationToken cancellationToken)
-    {
-        var currentValue = target.Kind == ContactKind.EMAIL ? user.Email : user.PhoneNumber;
-        if (!string.IsNullOrWhiteSpace(currentValue) && ContactIdentifier.Parse(currentValue) == target)
-        {
+        if (currentValue is not null && ContactIdentifier.Parse(currentValue) == target)
             throw new BusinessException(ErrorCode.CONTACT_UNCHANGED);
-        }
 
-        var existing = await authenticationService.FindByIdentifierAsync(target, cancellationToken);
+        var existing = await userRepository.FindByIdentifierAsync(
+            target,
+            cancellationToken);
+
         if (existing is not null && existing.Id != user.Id)
-        {
             throw new BusinessException(ErrorCode.DUPLICATE_CONTACT);
-        }
     }
 
+    // Xác minh liên hệ còn lại trước khi gỡ.
     private static ContactIdentifier GetRemovalContact(User user, ContactKind kind)
     {
-        var existingValue = kind == ContactKind.EMAIL ? user.Email : user.PhoneNumber;
-        if (string.IsNullOrWhiteSpace(existingValue)) throw new BusinessException(ErrorCode.CONTACT_UNCHANGED);
+        var existingValue = kind == ContactKind.EMAIL
+            ? user.Email
+            : user.PhoneNumber;
+
+        if (existingValue is null)
+            throw new BusinessException(ErrorCode.CONTACT_UNCHANGED);
+
         var remaining = GetVerificationContact(user, kind);
-        if (remaining is null || remaining.Kind == kind) throw new BusinessException(ErrorCode.VERIFIED_CONTACT_REQUIRED);
+
+        if (remaining is null || remaining.Kind == kind)
+            throw new BusinessException(ErrorCode.VERIFIED_CONTACT_REQUIRED);
+
         return remaining;
     }
 
     private static ContactIdentifier? GetVerificationContact(User user, ContactKind targetKind)
     {
-        var email = user.EmailConfirmed && !string.IsNullOrWhiteSpace(user.Email) ? ContactIdentifier.Parse(user.Email) : null;
-        var phone = user.PhoneNumberConfirmed && !string.IsNullOrWhiteSpace(user.PhoneNumber)
+        var email = user.EmailConfirmed && user.Email is not null
+            ? ContactIdentifier.Parse(user.Email)
+            : null;
+
+        var phone = user.PhoneNumberConfirmed && user.PhoneNumber is not null
             ? ContactIdentifier.Parse(user.PhoneNumber)
             : null;
-        return targetKind == ContactKind.EMAIL ? phone ?? email : email ?? phone;
+
+        return targetKind == ContactKind.EMAIL
+            ? phone ?? email
+            : email ?? phone;
     }
-
-    private async Task<ContactChangeResponse> SendCodeAsync(
-        ContactChangeChallenge challenge, ContactIdentifier contact, string code, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await contactOtpSender.SendAsync(contact, code, cancellationToken);
-        }
-        catch (Exception exception) when (exception is not BusinessException and not OperationCanceledException)
-        {
-            logger.LogWarning(exception, "Unable to send a contact change code through {ContactKind}.", contact.Kind);
-            throw new BusinessException(contact.Kind == ContactKind.EMAIL
-                ? ErrorCode.EMAIL_DELIVERY_UNAVAILABLE
-                : ErrorCode.SMS_DELIVERY_UNAVAILABLE);
-        }
-
-        return new ContactChangeResponse(
-            challenge.ChallengeId, contact.Kind == ContactKind.EMAIL ? "email" : "sms", challenge.ExpiresAtUtc, !challenge.CurrentContactVerified);
-    }
-
-    private bool MatchesCode(ContactChangeChallenge challenge, ContactIdentifier contact, string code) =>
-        OtpService.IsValidCode(code) && CryptographicOperations.FixedTimeEquals(challenge.CodeHash,
-            HashCode(challenge.ChallengeId, contact, challenge.CurrentContactVerified, code));
-
-    private byte[] HashCode(Guid challengeId, ContactIdentifier contact, bool destination, string code) =>
-        HMACSHA256.HashData(Encoding.UTF8.GetBytes(jwtOptions.SigningKey),
-            Encoding.UTF8.GetBytes($"contact-change:{challengeId:N}:{destination}:{contact.Kind}:{contact.Value}:{code}"));
 
     private static async Task SaveIdentityAsync(Func<Task<IdentityResult>> save)
     {

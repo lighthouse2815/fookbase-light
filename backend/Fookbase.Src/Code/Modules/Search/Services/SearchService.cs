@@ -13,6 +13,7 @@ using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Posts.Repositories;
 using Fookbase.Api.Modules.Posts.Services;
 using Fookbase.Api.Modules.Search.Domain.Enums;
+using Fookbase.Api.Modules.Search.DTOs.Requests;
 using Fookbase.Api.Modules.Search.DTOs.Responses;
 using Fookbase.Api.Modules.Profile.Repositories;
 using Fookbase.Api.Shared.ErrorHandling;
@@ -62,12 +63,14 @@ public sealed class SearchService(
 
     public async Task<GlobalSearchResponse> SearchAsync(
         Guid viewerUserId,
-        string? queryValue,
-        string? typeValue,
-        string? cursorValue,
-        int limit,
+        SearchRequest request,
         CancellationToken cancellationToken = default)
     {
+        var queryValue = request.Query;
+        var typeValue = request.Type;
+        var cursorValue = request.Cursor;
+        var limit = request.Limit;
+
         var query = NormalizeQuery(queryValue);
         var type = ParseType(typeValue);
         ValidateLimit(limit, MaximumPageSize);
@@ -119,10 +122,12 @@ public sealed class SearchService(
 
     public async Task<SearchSuggestionsResponse> GetSuggestionsAsync(
         Guid viewerUserId,
-        string? queryValue,
-        int limit,
+        SearchSuggestionsRequest request,
         CancellationToken cancellationToken = default)
     {
+        var queryValue = request.Query;
+        var limit = request.Limit;
+
         var query = NormalizeQuery(queryValue);
         ValidateLimit(limit, DefaultSuggestionLimit);
 

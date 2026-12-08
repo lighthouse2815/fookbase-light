@@ -22,7 +22,7 @@ public sealed class PushTokensController(PushNotificationService pushNotificatio
             return Results.Unauthorized();
         }
 
-        await pushNotificationService.RegisterDeviceAsync(userId, request.Token, cancellationToken);
+        await pushNotificationService.RegisterDeviceAsync(userId, request, cancellationToken);
         return Results.NoContent();
     }
 
@@ -37,7 +37,7 @@ public sealed class PushTokensController(PushNotificationService pushNotificatio
             return Results.Unauthorized();
         }
 
-        await pushNotificationService.UnregisterDeviceAsync(userId, request.Token, cancellationToken);
+        await pushNotificationService.UnregisterDeviceAsync(userId, request, cancellationToken);
         return Results.NoContent();
     }
 }

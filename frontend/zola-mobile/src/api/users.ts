@@ -1,8 +1,6 @@
 import { apiRequest } from './client'
 import { getApiBaseUrl } from '../config/env'
 
-export const maximumDisplayNameLength = 20
-
 interface Birthday {
   month: number
   day: number

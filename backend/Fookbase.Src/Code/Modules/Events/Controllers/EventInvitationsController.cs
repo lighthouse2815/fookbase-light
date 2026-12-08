@@ -21,7 +21,7 @@ public sealed class EventInvitationsController(EventInvitationsService eventInvi
         var eventInvitationResponse = await eventInvitationsService.InviteAsync(
             User.GetUserId(),
             eventId,
-            createEventInvitationRequest.UserId,
+            createEventInvitationRequest,
             cancellationToken);
 
         return Results.Created(

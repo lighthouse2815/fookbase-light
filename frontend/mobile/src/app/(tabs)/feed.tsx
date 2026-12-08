@@ -3,13 +3,13 @@ import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-n
 import { router } from 'expo-router';
 import { Image } from 'expo-image';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiRequest } from '../../api/client';
+import { ApiError, apiRequest } from '../../api/client';
 import { feedApi } from '../../api/feed';
 import type { MediaReadUrl } from '../../api/media';
 import { storiesApi, type Story } from '../../api/stories';
 import { resolveProfileImageUrl, usersApi } from '../../api/users';
 import { useAuth } from '../../auth/AuthProvider';
-import { Avatar, Card, ErrorNotice, Icon, IconButton, Label, Loading, PostAction, styles, useTheme } from '../../components/ui';
+import { Avatar, Card, ErrorNotice, Icon, IconButton, Label, Loading, styles, useTheme } from '../../components/ui';
 import { PostCard } from '../../components/PostCard';
 import { SponsoredBanner } from '../../components/SponsoredBanner';
 
@@ -52,9 +52,54 @@ function FeedHeader({ mode, onModeChange, userId }: { mode: 'home' | 'following'
 export default function FeedScreen() {
   const cache = useQueryClient();
   const { session } = useAuth(); const t = useTheme(); const [mode, setMode] = useState<'home' | 'following'>('home');
-  const query = useInfiniteQuery({ queryKey: ['feed', session?.user.id, mode], initialPageParam: undefined as string | undefined, queryFn: ({ pageParam, signal }) => mode === 'home' ? feedApi.getHome(pageParam, 20, { signal }) : feedApi.getFollowing(pageParam, 20, { signal }), getNextPageParam: page => page.nextCursor ?? undefined });
+  const query = useInfiniteQuery({
+    queryKey: ['feed', session?.user.id, mode],
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam, signal }) => {
+      const request = mode === 'home' ? feedApi.getHome : feedApi.getFollowing;
+      let page = await request(pageParam, 20, { signal });
+      // An empty page leaves the list length unchanged and may not trigger onEndReached again.
+      while (page.items.length === 0 && page.nextCursor) {
+        page = await request(page.nextCursor, 20, { signal });
+      }
+      return page;
+    },
+    getNextPageParam: page => page.nextCursor ?? undefined,
+  });
   const items = query.data?.pages.flatMap(p => p.items) ?? [];
-  return <FlatList style={{ backgroundColor: t.bg }} contentContainerStyle={feedStyles.list} data={items} keyExtractor={p => p.id} renderItem={({ item }) => <View style={feedStyles.postWrap}>{item.share && <View style={feedStyles.shareLine}><Icon name="share" color={t.success} size={15} /><Text style={{ color: t.muted, fontSize: 12 }}>{item.share.actor.displayName} đã chia sẻ</Text></View>}<PostCard post={item.contentType === 'share' && item.share ? item.share.originalPost : { ...item, authorUserId: item.author.userId, displayAuthor: item.displayAuthor, contentType: item.contentType === 'reel' ? 'reel' : 'standardPost' }} /></View>} ListHeaderComponent={<FeedHeader mode={mode} onModeChange={setMode} userId={session?.user.id ?? ''} />} ListEmptyComponent={query.isPending ? <Loading /> : query.error ? null : <View style={feedStyles.empty}><Icon name="sparkle" color={t.accent} size={25} /><Label title style={{ fontSize: 18 }}>Bảng tin đang chờ tia sáng đầu tiên</Label><Text style={{ color: t.muted, textAlign: 'center', lineHeight: 21 }}>Kết nối thêm bạn bè hoặc viết một điều nhỏ để bắt đầu.</Text></View>} ListFooterComponent={query.error ? <ErrorNotice error={query.error} retry={() => void query.refetch()} /> : query.hasNextPage ? <View style={{ paddingHorizontal: 16 }}><PostAction title={query.isFetchingNextPage ? 'Đang tải…' : 'Xem thêm bài viết'} icon="arrow" disabled={query.isFetchingNextPage} onPress={() => void query.fetchNextPage()} /></View> : <Text style={{ color: t.subtle, textAlign: 'center', paddingVertical: 20, fontSize: 12 }}>Bạn đã chạm đáy của dòng thời gian ✦</Text>} refreshing={query.isRefetching} onRefresh={() => { void query.refetch(); void cache.invalidateQueries({ queryKey: ['ads-banner', session?.user.id] }); }} />;
+  const canLoadMore = query.hasNextPage && !query.isFetching && !query.isError;
+  const loadMore = () => void query.fetchNextPage({ cancelRefetch: false });
+  const retry = () => {
+    if (query.isFetchNextPageError && !(query.error instanceof ApiError && query.error.status === 400)) {
+      loadMore();
+    } else {
+      void query.refetch({ cancelRefetch: false });
+    }
+  };
+
+  return <FlatList
+    style={{ backgroundColor: t.bg }}
+    contentContainerStyle={feedStyles.list}
+    data={items}
+    keyExtractor={p => p.id}
+    renderItem={({ item }) => (
+      <View style={feedStyles.postWrap}>
+        {item.share && <View style={feedStyles.shareLine}><Icon name="share" color={t.success} size={15} /><Text style={{ color: t.muted, fontSize: 12 }}>{item.share.actor.displayName} đã chia sẻ</Text></View>}
+        <PostCard post={item.contentType === 'share' && item.share ? item.share.originalPost : { ...item, authorUserId: item.author.userId, displayAuthor: item.displayAuthor, contentType: item.contentType === 'reel' ? 'reel' : 'standardPost' }} />
+      </View>
+    )}
+    ListHeaderComponent={<FeedHeader mode={mode} onModeChange={setMode} userId={session?.user.id ?? ''} />}
+    ListEmptyComponent={query.isPending ? <Loading /> : query.error ? null : <View style={feedStyles.empty}><Icon name="sparkle" color={t.accent} size={25} /><Label title style={{ fontSize: 18 }}>Bảng tin đang chờ tia sáng đầu tiên</Label><Text style={{ color: t.muted, textAlign: 'center', lineHeight: 21 }}>Kết nối thêm bạn bè hoặc viết một điều nhỏ để bắt đầu.</Text></View>}
+    ListFooterComponent={
+      query.isFetchingNextPage ? <Loading /> :
+      query.error ? <ErrorNotice error={query.error} retry={retry} /> :
+      !query.isPending && !query.hasNextPage ? <Text style={{ color: t.subtle, textAlign: 'center', paddingVertical: 20, fontSize: 12 }}>Bạn đã chạm đáy của dòng thời gian ✦</Text> : null
+    }
+    onEndReached={canLoadMore ? loadMore : undefined}
+    onEndReachedThreshold={1}
+    refreshing={query.isRefetching}
+    onRefresh={() => { void query.refetch(); void cache.invalidateQueries({ queryKey: ['ads-banner', session?.user.id] }); }}
+  />;
 }
 
 const feedStyles = StyleSheet.create({

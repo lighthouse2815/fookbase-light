@@ -16,14 +16,11 @@ public sealed class MessagesController(
 {
     [HttpPost("conversations/{userId:guid}")]
     public Task<IResult> StartDirectLegacyAsync(Guid userId, CancellationToken cancellationToken) =>
-        StartDirectCoreAsync(userId, cancellationToken);
+        StartDirectAsync(new CreateDirectConversationRequest(userId), cancellationToken);
 
     [HttpPost("conversations/direct")]
-    public Task<IResult> StartDirectAsync(CreateDirectConversationRequest request, CancellationToken cancellationToken) =>
-        StartDirectCoreAsync(request.UserId, cancellationToken);
-
-    private async Task<IResult> StartDirectCoreAsync(Guid userId, CancellationToken cancellationToken) =>
-        Results.Ok(await conversationsService.GetOrCreateDirectConversationAsync(User.GetUserId(), userId, cancellationToken));
+    public async Task<IResult> StartDirectAsync(CreateDirectConversationRequest request, CancellationToken cancellationToken) =>
+        Results.Ok(await conversationsService.GetOrCreateDirectConversationAsync(User.GetUserId(), request, cancellationToken));
 
     [HttpPost("conversations/group")]
     public async Task<IResult> CreateGroupAsync(CreateGroupConversationRequest request, CancellationToken cancellationToken)
@@ -46,7 +43,7 @@ public sealed class MessagesController(
 
     [HttpGet("conversations/{conversationId:guid}/messages")]
     public async Task<IResult> GetMessagesAsync(Guid conversationId, [FromQuery] MessageHistoryRequest request, CancellationToken cancellationToken) =>
-        Results.Ok(await messagesService.GetMessagesAsync(User.GetUserId(), conversationId, request.Before, request.Limit, cancellationToken));
+        Results.Ok(await messagesService.GetMessagesAsync(User.GetUserId(), conversationId, request, cancellationToken));
 
     [HttpPost("conversations/{conversationId:guid}/messages")]
     public async Task<IResult> SendMessageAsync(Guid conversationId, SendMessageRequest request, CancellationToken cancellationToken)
@@ -57,7 +54,7 @@ public sealed class MessagesController(
 
     [HttpGet("conversations/{conversationId:guid}/search")]
     public async Task<IResult> SearchMessagesAsync(Guid conversationId, [FromQuery] MessageSearchRequest request, CancellationToken cancellationToken) =>
-        Results.Ok(await messagesService.SearchMessagesAsync(User.GetUserId(), conversationId, request.Query, cancellationToken));
+        Results.Ok(await messagesService.SearchMessagesAsync(User.GetUserId(), conversationId, request, cancellationToken));
 
     [HttpPost("conversations/{conversationId:guid}/read")]
     public async Task<IResult> MarkConversationReadAsync(Guid conversationId, MarkConversationReadRequest request, CancellationToken cancellationToken)
@@ -126,5 +123,5 @@ public sealed class MessagesController(
 
     [HttpGet("notifications")]
     public async Task<IResult> GetUnreadNotificationsAsync([FromQuery] MessageNotificationPageRequest request, CancellationToken cancellationToken) =>
-        Results.Ok(await messagesService.GetUnreadNotificationsAsync(User.GetUserId(), request.Offset, request.Limit, cancellationToken));
+        Results.Ok(await messagesService.GetUnreadNotificationsAsync(User.GetUserId(), request, cancellationToken));
 }

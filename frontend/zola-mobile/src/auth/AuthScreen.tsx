@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { authApi } from '../api/auth';
-import { maximumDisplayNameLength } from '../api/users';
 import { saveSession } from './session';
 import { Button, Card, ErrorNotice, Field, Icon, Label, Screen, styles, useTheme } from '../components/ui';
 import { beginGoogleLogin, completeGoogleLogin, isGoogleCallback, type GoogleCompletionDetails, type GooglePrompt } from './google';
@@ -44,6 +43,9 @@ export function AuthScreen() {
     const listener = Linking.addEventListener('url', ({ url }) => handle(url));
     return () => listener.remove();
   }, []);
+  const isResetting = mode === 'reset';
+  const isPhoneResetting = isResetting && !identifier.includes('@');
+  const needsEmailResetToken = isResetting && !isPhoneResetting;
   async function submit() {
     setError(null); setBusy(true);
     try {
@@ -54,16 +56,24 @@ export function AuthScreen() {
         const value = await authApi.login({ identifier, password });
         if ('twoFactorRequired' in value) setChallenge({ kind: '2fa', value: value.challenge }); else await saveSession(value);
       } else if (mode === 'register') {
-        if (firstName.trim().length + lastName.trim().length + 1 > maximumDisplayNameLength) {
-          setError(new Error('Họ và tên tối đa 20 ký tự, tính cả dấu cách.'));
-          return;
-        }
         const value = await authApi.startRegistration({ firstName, lastName, dateOfBirth: birthday, gender: 'preferNotToSay', contact: identifier, password });
         setChallenge({ kind: 'registration', value: value.challengeId });
       } else if (mode === 'forgot') {
-        await authApi.requestPasswordReset(identifier); setMode('reset'); setNotice('Kiểm tra email hoặc SMS để lấy mã đặt lại mật khẩu.');
+        await authApi.requestPasswordReset(identifier);
+        const isEmail = identifier.includes('@');
+        setPassword('');
+        setCode('');
+        setMode('reset');
+        setNotice(isEmail ? 'Kiểm tra email để lấy token đặt lại mật khẩu.' : 'Nhập mã xác minh gửi qua SMS.');
       } else {
-        await authApi.resetPassword(identifier.includes('@') ? { identifier, token: code, password, confirmPassword: password } : { identifier, code, password, confirmPassword: password });
+        await authApi.resetPassword({
+          identifier,
+          password,
+          confirmPassword: password,
+          ...(isPhoneResetting ? { code } : { token: code }),
+        });
+        setPassword('');
+        setCode('');
         setMode('login'); setNotice('Đã đổi mật khẩu. Bạn có thể đăng nhập.');
       }
     } catch (e) { setError(e); } finally { setBusy(false); }
@@ -84,10 +94,11 @@ export function AuthScreen() {
     setCode('');
   };
   const isLogin = mode === 'login' && !challenge && !googlePrompt;
-  const submitTitle = isGoogleRegistering ? 'Tạo tài khoản' : challenge ? 'Xác minh' : mode === 'login' ? 'Đăng nhập' : 'Tiếp tục';
+  const submitTitle = isGoogleRegistering ? 'Tạo tài khoản' : challenge ? 'Xác minh' : mode === 'login' ? 'Đăng nhập' : isResetting ? 'Đặt lại mật khẩu' : 'Tiếp tục';
   const isSubmitDisabled = busy || (googlePrompt
     ? (isGoogleRegistering ? !birthday.trim() || !gender : !password)
-    : challenge ? !code.trim() : !identifier.trim() || (mode !== 'forgot' && !password));
+    : challenge ? !code.trim() : !identifier.trim() || (mode !== 'forgot' && !password) ||
+        (isPhoneResetting && code.length !== 6) || (needsEmailResetToken && !code.trim()));
   return <Screen>
     <View style={authStyles.hero}>
       <View style={[authStyles.brandMark, { backgroundColor: t.primary }]}><Text style={authStyles.brandLetter}>f</Text></View>
@@ -123,10 +134,11 @@ export function AuthScreen() {
           </View>
         </View>
       </> : <>
-        {!challenge && <Field label="Email, số điện thoại hoặc tên đăng nhập" autoCapitalize="none" value={identifier} onChangeText={setIdentifier} autoComplete="username" />}
-        {mode === 'register' && !challenge && <><Field label="Tên" maxLength={maximumDisplayNameLength} value={firstName} onChangeText={setFirstName} /><Field label="Họ" maxLength={maximumDisplayNameLength} value={lastName} onChangeText={setLastName} /><Field label="Ngày sinh (YYYY-MM-DD)" value={birthday} onChangeText={setBirthday} /></>}
-        {(challenge || mode === 'reset') && <Field label="Mã xác minh hoặc token khôi phục" value={code} onChangeText={setCode} autoCapitalize="none" autoComplete="one-time-code" />}
-        {!challenge && mode !== 'forgot' && <><Field label="Mật khẩu" value={password} onChangeText={setPassword} secureTextEntry={!visible} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} /><Button title={visible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'} secondary compact onPress={() => setVisible(!visible)} /></>}
+        {!challenge && <Field label="Email, số điện thoại hoặc tên đăng nhập" autoCapitalize="none" value={identifier} onChangeText={setIdentifier} autoComplete="username" editable={!isResetting && !busy} />}
+        {mode === 'register' && !challenge && <><Field label="Tên" maxLength={20} value={firstName} onChangeText={setFirstName} /><Field label="Họ" maxLength={20} value={lastName} onChangeText={setLastName} /><Field label="Ngày sinh (YYYY-MM-DD)" value={birthday} onChangeText={setBirthday} /></>}
+        {isPhoneResetting ? <Field label="Mã OTP" value={code} onChangeText={value => setCode(value.replace(/[^0-9]/g, ''))} keyboardType="number-pad" maxLength={6} autoComplete="one-time-code" /> :
+          (challenge || needsEmailResetToken) && <Field label={needsEmailResetToken ? 'Token đặt lại mật khẩu' : 'Mã xác minh'} value={code} onChangeText={setCode} autoCapitalize="none" autoComplete="one-time-code" />}
+        {!challenge && mode !== 'forgot' && <><Field label={isResetting ? 'Mật khẩu mới' : 'Mật khẩu'} value={password} onChangeText={setPassword} secureTextEntry={!visible} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} /><Button title={visible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'} secondary compact onPress={() => setVisible(!visible)} /></>}
       </>}
       {error ? <ErrorNotice error={error} /> : null}
       <Button title={busy ? 'Đang xử lý…' : submitTitle} icon={<Icon name="arrow" color="#fff" size={19} />} onPress={() => void submit()} disabled={isSubmitDisabled} />

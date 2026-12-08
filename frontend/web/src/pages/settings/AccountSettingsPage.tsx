@@ -12,7 +12,7 @@ const accountFields = ['username', 'email', 'phoneNumber'] as const
 type AccountField = typeof accountFields[number]
 
 const fields = {
-  username: { label: 'username', edit: 'changeUsername', type: 'text', autoComplete: 'username', maxLength: 256 },
+  username: { label: 'username', edit: 'changeUsername', type: 'text', autoComplete: 'username', maxLength: 50 },
   email: { label: 'emailAddress', edit: 'changeEmail', type: 'email', autoComplete: 'email', maxLength: 256 },
   phoneNumber: { label: 'phoneNumber', edit: 'changePhoneNumber', type: 'tel', autoComplete: 'tel', maxLength: 32 },
 } as const
@@ -49,11 +49,11 @@ function AccountEditDialog({ field, previousValue, removing, onClose, onSaved }:
     setError(null)
     try {
       if (step?.phase === 'current') {
-        const challenge = await authApi.verifyCurrentContact(step.challenge.challengeId, code)
+        const challenge = await authApi.verifyCurrentContact(code)
         setStep({ phase: 'destination', challenge })
         setCode('')
       } else if (step) {
-        await onSaved(await authApi.confirmContactChange(step.challenge.challengeId, code))
+        await onSaved(await authApi.confirmContactChange(code))
       } else if (field === 'username') {
         await onSaved(await authApi.changeUsername(target))
       } else {

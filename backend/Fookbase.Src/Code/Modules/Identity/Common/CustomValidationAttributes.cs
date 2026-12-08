@@ -7,9 +7,12 @@ namespace Fookbase.Api.Modules.Identity.Common;
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter)]
 public sealed class EmailOrPhoneNumberAttribute : ValidationAttribute
 {
+    private const string PhoneSeparators = @"(?>[.\s()\-]*)";
+    internal const string VietnameseMobilePattern = PhoneSeparators + "(?:0|(?:\\+" + PhoneSeparators + ")?8"
+        + PhoneSeparators + "4)" + PhoneSeparators + "[35789](?:" + PhoneSeparators + @"\d){8}" + PhoneSeparators;
+
     private static readonly EmailAddressAttribute EmailValidator = new();
-    private static readonly Regex NonPhoneCharacters = new("[.\\s()\\-]", RegexOptions.Compiled);
-    private static readonly Regex VietnameseMobile = new("^0(?:3|5|7|8|9)\\d{8}$", RegexOptions.Compiled);
+    private static readonly Regex VietnameseMobile = new(@"\A" + VietnameseMobilePattern + @"\z", RegexOptions.Compiled);
 
     public EmailOrPhoneNumberAttribute()
         : base("Email hoặc số điện thoại không hợp lệ.")
@@ -24,37 +27,8 @@ public sealed class EmailOrPhoneNumberAttribute : ValidationAttribute
     internal static bool IsValidIdentifier(string identifier)
     {
         var trimmed = identifier.Trim();
-        if (EmailValidator.IsValid(trimmed)) return true;
-
-        var digits = NonPhoneCharacters.Replace(trimmed, string.Empty);
-        if (digits.StartsWith("+84", StringComparison.Ordinal))
-        {
-            digits = $"0{digits[3..]}";
-        }
-        else if (digits.StartsWith("84", StringComparison.Ordinal))
-        {
-            digits = $"0{digits[2..]}";
-        }
-
-        return VietnameseMobile.IsMatch(digits);
+        return EmailValidator.IsValid(trimmed) || VietnameseMobile.IsMatch(trimmed);
     }
-}
-
-[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter)]
-public sealed class LoginIdentifierAttribute()
-    : ValidationAttribute("Tên người dùng, email hoặc số điện thoại không hợp lệ.")
-{
-    public override bool IsValid(object? value)
-    {
-        if (value is null) return true;
-        if (value is not string identifier) return false;
-        var trimmed = identifier.Trim();
-        return trimmed.Length == 0 || EmailOrPhoneNumberAttribute.IsValidIdentifier(trimmed) || IsSupportedUsername(trimmed);
-    }
-
-    internal static bool IsSupportedUsername(string username) =>
-        username.Length is > 0 and <= 256 && username.All(character =>
-            char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-' or '+');
 }
 
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter)]

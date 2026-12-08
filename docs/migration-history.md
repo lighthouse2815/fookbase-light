@@ -10,9 +10,11 @@ Hệ thống chỉ có một nguồn migration cho runtime:
 backend/Fookbase.Src/Code/Persistence/Migrations/
 ```
 
-`FookbaseDbContext` bắt đầu từ migration `20261206053221_InitialFookbaseBaseline`.
+`FookbaseDbContext` bắt đầu từ migration `20261208145615_InitialFookbaseBaseline`.
 Migration tạo schema theo model hiện tại, cài extension `citext` và `pg_trgm`, tạo
 bảy index tìm kiếm và các trigger thống kê, rồi khởi tạo role `User` và `Admin`.
+Nạp bộ dữ liệu demo bằng `backend/Fookbase.Src/Code/Persistence/seed-demo.sql`
+sau khi áp dụng migration nếu cần dữ liệu mẫu.
 
 ## Database mới
 
@@ -23,8 +25,17 @@ tạo một database mới và đặt `POSTGRES_DB` trong `.env` trỏ đến da
 
 ## Database hiện có
 
-Baseline yêu cầu database trống. Với database còn dữ liệu từ bộ migration cũ,
-cần kế hoạch chuyển dữ liệu riêng trước khi triển khai phiên bản này.
+Baseline tạo schema trên database trống. Với database đã áp dụng baseline ngày
+06/12/2026 và migration `AddAccountContactChangeChallenges`, dùng script
+`scripts/upgrade-fookbase-december-baseline.sql` để nâng cấp bản sao trước khi
+chuyển API sang image mới. Script áp dụng phần còn thiếu của chuỗi migration
+trong một giao dịch và ghi lại lịch sử theo baseline mới.
+
+Trong thời gian bảo trì, dừng API cũ để ngừng ghi, sao lưu PostgreSQL bằng
+`pg_dump -Fc`, rồi khôi phục bản sao bằng `pg_restore` vào một database riêng.
+Chạy script bằng `psql -X -v ON_ERROR_STOP=1 -d <database-ban-sao> -f scripts/upgrade-fookbase-december-baseline.sql`.
+Kiểm tra số lượng bản ghi và `/health/ready` của image mới trên bản sao trước khi
+đổi database cho API production. Giữ database nguồn và bản sao lưu để phục hồi.
 
 ### Quy trình lưu trữ cho baseline trước đây
 

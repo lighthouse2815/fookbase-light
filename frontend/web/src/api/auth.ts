@@ -58,7 +58,6 @@ export interface RegistrationChallenge {
 }
 
 export interface ContactChangeChallenge {
-  challengeId: string
   verificationChannel: 'email' | 'sms'
   requiresCurrentVerification: boolean
   expiresAtUtc: string
@@ -152,17 +151,10 @@ export const authApi = {
     apiRequest<ContactChangeChallenge>('/api/auth/account/phone/change', { method: 'POST', ...jsonBody({ phoneNumber }) }),
   startContactRemoval: (field: 'email' | 'phone') =>
     apiRequest<ContactChangeChallenge>(`/api/auth/account/${field}/remove`, { method: 'POST' }),
-  verifyCurrentContact: (challengeId: string, code: string) =>
-    apiRequest<ContactChangeChallenge>(`/api/auth/account/contact-change/${challengeId}/verify-current`, { method: 'POST', ...jsonBody({ code }) }),
-  confirmContactChange: (challengeId: string, code: string) =>
-    apiRequest<AuthenticatedUser>(`/api/auth/account/contact-change/${challengeId}/confirm`, { method: 'POST', ...jsonBody({ code }) }),
-  verifyEmail: (email: string, token: string) =>
-    apiRequest<void>('/api/auth/email/verify', {
-      method: 'POST',
-      ...jsonBody({ email, token }),
-    }),
-  resendEmailVerification: () =>
-    apiRequest<void>('/api/auth/email/verification', { method: 'POST' }),
+  verifyCurrentContact: (code: string) =>
+    apiRequest<ContactChangeChallenge>('/api/auth/account/contact-change/verify-current', { method: 'POST', ...jsonBody({ code }) }),
+  confirmContactChange: (code: string) =>
+    apiRequest<AuthenticatedUser>('/api/auth/account/contact-change/confirm', { method: 'POST', ...jsonBody({ code }) }),
   sessions: () => apiRequest<AuthSessionInfo[]>('/api/auth/sessions'),
   revokeSession: (sessionId: string) => apiRequest<void>(`/api/auth/sessions/${sessionId}`, { method: 'DELETE' }),
   revokeOtherSessions: () => apiRequest<void>('/api/auth/sessions/revoke-others', { method: 'POST' }),

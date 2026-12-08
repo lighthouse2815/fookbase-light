@@ -109,15 +109,15 @@ public sealed class UserProfileService(
 
     public Task<UserProfileResponse> UpdateAvatarAsync(
         Guid userId,
-        Guid mediaId,
+        UpdateUserProfileImageRequest request,
         CancellationToken cancellationToken = default) =>
-        UpdateProfileImageAsync(userId, mediaId, isAvatar: true, cancellationToken);
+        UpdateProfileImageAsync(userId, request.MediaId, isAvatar: true, cancellationToken);
 
     public Task<UserProfileResponse> UpdateCoverAsync(
         Guid userId,
-        Guid mediaId,
+        UpdateUserProfileImageRequest request,
         CancellationToken cancellationToken = default) =>
-        UpdateProfileImageAsync(userId, mediaId, isAvatar: false, cancellationToken);
+        UpdateProfileImageAsync(userId, request.MediaId, isAvatar: false, cancellationToken);
 
     private async Task<UserProfileResponse> UpdateProfileImageAsync(
         Guid userId,

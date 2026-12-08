@@ -11,13 +11,11 @@ namespace Fookbase.Api.Modules.Admin.Mappers;
 internal static partial class AdminMapper
 {
     internal static AdminUserResponse ToUserResponse(
-        User user, IReadOnlyList<string> roles, string avatarUrl, UserModerationState? state = null) =>
-        MapUser(user, user.Email!, user.UserName!, roles, state?.WarningCount ?? 0, state?.SuspendedUntilUtc,
-            state?.DisabledAtUtc, avatarUrl);
+        User user, IReadOnlyList<string> roles, string avatarUrl) =>
+        MapUser(user, user.Email!, user.UserName!, roles, avatarUrl);
 
     private static partial AdminUserResponse MapUser(
-        User user, string email, string username, IReadOnlyList<string> roles, int warningCount,
-        DateTimeOffset? suspendedUntilUtc, DateTimeOffset? moderationDisabledAtUtc, string? avatarUrl);
+        User user, string email, string username, IReadOnlyList<string> roles, string? avatarUrl);
 
     internal static partial ContentReportResponse ToReportResponse(ContentReport report);
 
@@ -31,8 +29,6 @@ internal static partial class AdminMapper
         ContentReport report, string? targetPreview, Guid? subjectUserId, int reportCount);
 
     internal static partial ModerationActionResponse ToActionResponse(ModerationAction action);
-
-    internal static partial UserModerationStateResponse ToUserStateResponse(UserModerationState state);
 
     private static string MapTargetType(ReportTargetType value) => value.ToString().ToLowerInvariant();
 

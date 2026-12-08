@@ -4,4 +4,4 @@ public sealed record BrowserAuthenticationResponse(
     AuthenticatedUserResponse User,
     string AccessToken,
     DateTimeOffset AccessTokenExpiresAt,
-    DateTimeOffset RefreshTokenExpiresAt);
+    DateTimeOffset RefreshTokenExpiresAt) : LoginResponse;

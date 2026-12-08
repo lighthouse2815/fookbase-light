@@ -20,7 +20,7 @@ public sealed class CommentsController(PostsUseCase useCase) : ControllerBase
         var actorUserId = User.GetUserId();
 
         var result = await useCase.CreateCommentAsync(
-            actorUserId, postId, request.ParentCommentId, request.Content, cancellationToken);
+            actorUserId, postId, request, cancellationToken);
         return Results.Created($"/api/posts/comments/{result.Id}", result);
     }
 
@@ -34,7 +34,7 @@ public sealed class CommentsController(PostsUseCase useCase) : ControllerBase
         var actorUserId = User.GetUserId();
 
         var result = await useCase.UpdateCommentAsync(
-            actorUserId, commentId, request.Content, cancellationToken);
+            actorUserId, commentId, request, cancellationToken);
         return Results.Ok(result);
     }
 
@@ -73,7 +73,7 @@ public sealed class CommentsController(PostsUseCase useCase) : ControllerBase
         var actorUserId = User.GetUserId();
 
         var result = await useCase.SetCommentReactionAsync(
-            actorUserId, commentId, request.Type, cancellationToken);
+            actorUserId, commentId, request, cancellationToken);
         return Results.Ok(result);
     }
 

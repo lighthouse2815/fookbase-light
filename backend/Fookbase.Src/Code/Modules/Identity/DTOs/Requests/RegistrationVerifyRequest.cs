@@ -10,4 +10,4 @@ public sealed record RegistrationVerifyRequest(
 
     [Required(ErrorMessage = "Mã OTP là bắt buộc.")]
     [RegularExpression("[0-9]{6}", ErrorMessage = "Mã OTP phải gồm 6 chữ số.")]
-    string? Code);
+    string Code);

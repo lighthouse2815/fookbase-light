@@ -18,8 +18,7 @@ public sealed class ReelsController(ReelsService reelsService) : ControllerBase
         CreateReelRequest request,
         CancellationToken cancellationToken)
     {
-        var reel = await reelsService.CreateAsync(User.GetUserId(), request.Caption, request.Privacy,
-            request.VideoMediaId, cancellationToken);
+        var reel = await reelsService.CreateAsync(User.GetUserId(), request, cancellationToken);
         return Results.Created($"/api/reels/{reel.Id}", reel);
     }
 
@@ -28,7 +27,7 @@ public sealed class ReelsController(ReelsService reelsService) : ControllerBase
         [FromQuery] ReelFeedRequest request,
         CancellationToken cancellationToken)
     {
-        var feed = await reelsService.GetFeedAsync(User.GetUserId(), request.Mode, request.Cursor, request.Limit, cancellationToken);
+        var feed = await reelsService.GetFeedAsync(User.GetUserId(), request, cancellationToken);
         return Results.Ok(feed);
     }
 
@@ -62,8 +61,7 @@ public sealed class ReelsController(ReelsService reelsService) : ControllerBase
         CreateReelViewRequest request,
         CancellationToken cancellationToken)
     {
-        await reelsService.RecordViewAsync(User.GetUserId(), reelId, request.WatchDurationMs,
-            request.Completed, request.Replayed, cancellationToken);
+        await reelsService.RecordViewAsync(User.GetUserId(), reelId, request, cancellationToken);
         return Results.NoContent();
     }
 

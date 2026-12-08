@@ -85,10 +85,12 @@ public sealed class GroupMembershipService(
     public async Task<GroupCursorPageResponse<GroupMemberResponse>> GetMembersAsync(
         Guid groupId,
         Guid? viewerUserId,
-        string? cursorValue,
-        int limit,
+        GroupPageRequest request,
         CancellationToken cancellationToken = default)
     {
+        var cursorValue = request.Cursor;
+        var limit = request.Limit;
+
         var group = await groupsRepository.FindActiveGroupAsync(groupId, cancellationToken);
         if (group is null ||
             !await groupPostAccessService.CanViewGroupAsync(group, viewerUserId, cancellationToken))
@@ -204,10 +206,12 @@ public sealed class GroupMembershipService(
     public async Task<GroupCursorPageResponse<GroupJoinRequestResponse>> GetJoinRequestsAsync(
         Guid actorUserId,
         Guid groupId,
-        string? cursorValue,
-        int limit,
+        GroupPageRequest request,
         CancellationToken cancellationToken = default)
     {
+        var cursorValue = request.Cursor;
+        var limit = request.Limit;
+
         if (!await groupPostAccessService.CanModerateGroupAsync(actorUserId, groupId, cancellationToken))
         {
             throw new BusinessException(ErrorCode.GROUP_FORBIDDEN);

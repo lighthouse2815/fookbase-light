@@ -4,6 +4,7 @@ using Fookbase.Api.Modules.Notifications.Domain.Enums;
 using Fookbase.Api.Modules.Notifications.Services;
 using Fookbase.Api.Modules.Pages.Services;
 using Fookbase.Api.Modules.Posts.Domain.Enums;
+using Fookbase.Api.Modules.Posts.DTOs.Requests;
 using Fookbase.Api.Modules.Posts.DTOs.Responses;
 using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Posts.Repositories;
@@ -26,11 +27,13 @@ public sealed class PostSharesService(
     public async Task<PostShareResponse> SharePostAsync(
         Guid actorUserId,
         Guid originalPostId,
-        string? destinationTypeValue,
-        Guid destinationId,
-        string? caption,
+        CreatePostShareRequest request,
         CancellationToken cancellationToken = default)
     {
+        var destinationTypeValue = request.DestinationType;
+        var destinationId = request.DestinationId;
+        var caption = request.Caption;
+
         if (!Enum.TryParse<PostShareDestinationType>(destinationTypeValue, true, out var destinationType) ||
             !Enum.IsDefined(destinationType) || destinationId == Guid.Empty)
         {

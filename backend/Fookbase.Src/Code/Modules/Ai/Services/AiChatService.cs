@@ -21,7 +21,7 @@ public sealed class AiChatService(
             throw new BusinessException(ErrorCode.AI_CHAT_DISABLED);
         }
 
-        var input = BuildInput(request.History, request.Message!.Trim());
+        var input = BuildInput(request.History, request.Message.Trim());
         var providers = aiChatOptions.GetConfiguredProviders();
         if (providers.Count == 0)
         {

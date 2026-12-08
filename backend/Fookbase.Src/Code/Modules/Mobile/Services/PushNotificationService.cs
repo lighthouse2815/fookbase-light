@@ -15,8 +15,10 @@ public sealed class PushNotificationService(
     TimeProvider timeProvider,
     ILogger<PushNotificationService> logger)
 {
-    public async Task RegisterDeviceAsync(Guid userId, string token, CancellationToken cancellationToken = default)
+    public async Task RegisterDeviceAsync(Guid userId, PushTokenRequest request, CancellationToken cancellationToken = default)
     {
+        var token = request.Token;
+
         var now = timeProvider.GetUtcNow();
         var device = await repository.FindDeviceAsync(token, cancellationToken);
         if (device is null)
@@ -31,8 +33,10 @@ public sealed class PushNotificationService(
         await unitOfWork.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task UnregisterDeviceAsync(Guid userId, string token, CancellationToken cancellationToken = default)
+    public async Task UnregisterDeviceAsync(Guid userId, PushTokenRequest request, CancellationToken cancellationToken = default)
     {
+        var token = request.Token;
+
         var device = await repository.FindDeviceForUserAsync(userId, token, cancellationToken);
         if (device is null)
         {

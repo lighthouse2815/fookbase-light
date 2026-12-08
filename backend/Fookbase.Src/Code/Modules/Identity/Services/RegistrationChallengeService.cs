@@ -1,5 +1,3 @@
-using Fookbase.Api.Modules.Identity.Mappers;
-using Fookbase.Api.Modules.Identity.Repositories;
 using System.Globalization;
 using System.Text;
 using Fookbase.Api.Modules.Identity.Common;
@@ -7,71 +5,141 @@ using Fookbase.Api.Modules.Identity.DTOs.Requests;
 using Fookbase.Api.Modules.Identity.DTOs.Responses;
 using Fookbase.Api.Modules.Identity.Domain.Enums;
 using Fookbase.Api.Modules.Identity.Entities;
-using Fookbase.Api.Modules.Profile.Domain.Enums;
-using Fookbase.Api.Modules.Profile.Services;
+using Fookbase.Api.Modules.Identity.Mappers;
+using Fookbase.Api.Modules.Identity.Repositories;
 using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
 
 namespace Fookbase.Api.Modules.Identity.Services;
 
 public sealed class RegistrationChallengeService(
     UserManager<User> userManager,
-    IdentityChallengesRepository repository,
-    FookbaseUnitOfWork unitOfWork,
-    OtpService otpService,
-    UserProfileService userProfileService,
-    UserPrivacySettingsService privacySettingsService,
-    AuthenticationService authenticationService,
-    TimeProvider timeProvider)
+    UserRepository userRepository,
+    UserAccountService userAccountService,
+    FookbaseUnitOfWork fookbaseUnitOfWork,
+    RegistrationChallengeRepository registrationChallengeRepository,
+    ContactSenderService contactSenderService,
+    AuthenticationService authenticationService)
 {
-    private const string DisplayNameTooLong = "Họ và tên tối đa 20 ký tự, tính cả dấu cách.";
-
     public async Task<RegistrationChallengeResponse> StartAsync(
         RegistrationStartRequest request,
         CancellationToken cancellationToken = default)
     {
-        var input = await ValidateStartAsync(request, cancellationToken);
-        var now = timeProvider.GetUtcNow();
-        var candidate = new User(Guid.NewGuid(), input.Contact.Kind == ContactKind.EMAIL ? input.Contact.Value : null, "pending", now);
-        var passwordHash = userManager.PasswordHasher.HashPassword(candidate, request.Password!);
-        var challenge = await otpService.StartRegistrationAsync(
-            input.Contact, passwordHash, input.FirstName, input.LastName, input.DateOfBirth, input.Gender, now, cancellationToken);
+        var contact = ContactIdentifier.Parse(request.Contact);
 
-        return IdentityMapper.ToRegistrationResponse(challenge);
+        if (await userRepository.ContactExistsAsync(contact, cancellationToken))
+        {
+            throw new BusinessException(ErrorCode.DUPLICATE_CONTACT);
+        }
+
+        var passwordHash = userManager.PasswordHasher.HashPassword(
+            new User(
+                Guid.NewGuid(),
+                null,
+                "pending",
+                DateTimeOffset.UtcNow),
+            request.Password);
+
+        var firstName = request.FirstName.Trim();
+        var lastName = request.LastName.Trim();
+        var dateOfBirth = request.DateOfBirth!.Value;
+        var gender = request.Gender!.Value;
+        var code = OtpCode.Create();
+        var codeHash = OtpCode.Hash(code);
+
+        var challenge = await registrationChallengeRepository.FindAsync(
+            item => item.Contact == contact.Value,
+            includeDetails: false,
+            cancellationToken: cancellationToken);
+
+        if (challenge is null)
+        {
+            challenge = new RegistrationChallenge(
+                contact,
+                codeHash,
+                passwordHash,
+                firstName,
+                lastName,
+                dateOfBirth,
+                gender,
+                DateTimeOffset.UtcNow);
+
+            await registrationChallengeRepository.InsertAsync(
+                challenge,
+                cancellationToken: cancellationToken);
+        }
+        else if (!challenge.TryRestart(codeHash, passwordHash, firstName, lastName, dateOfBirth, gender, DateTimeOffset.UtcNow))
+        {
+            throw new BusinessException(ErrorCode.REGISTRATION_SEND_LIMIT);
+        }
+
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
+
+        await contactSenderService.SendOtpAsync(contact, code, cancellationToken);
+
+        return RegistrationChallengeMapper.ToRegistrationResponse(challenge);
     }
 
     public async Task<RegistrationChallengeResponse> ResendAsync(
         RegistrationResendRequest request,
-        CancellationToken cancellationToken = default) =>
-        IdentityMapper.ToRegistrationResponse(await otpService.ResendRegistrationAsync(request.ChallengeId, cancellationToken));
+        CancellationToken cancellationToken = default)
+    {
+        var challenge = await registrationChallengeRepository.FindAsync(
+            item => item.Id == request.ChallengeId,
+            includeDetails: false,
+            cancellationToken: cancellationToken)
+            ?? throw new BusinessException(ErrorCode.INVALID_REGISTRATION_CODE);
+
+        var now = DateTimeOffset.UtcNow;
+        var code = OtpCode.Create();
+
+        if (!challenge.TryResend(OtpCode.Hash(code), now))
+        {
+            throw new BusinessException(ErrorCode.REGISTRATION_RESEND_UNAVAILABLE);
+        }
+
+        await contactSenderService.SendOtpAsync(
+            new ContactIdentifier(challenge.ContactKind, challenge.Contact),
+            code,
+            cancellationToken);
+
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
+
+        return RegistrationChallengeMapper.ToRegistrationResponse(challenge);
+    }
 
     public async Task<AuthenticationResponse> VerifyAsync(
         RegistrationVerifyRequest request,
         string? userAgent,
         CancellationToken cancellationToken = default)
     {
-        var (challenge, now) = await otpService.VerifyRegistrationAsync(request.ChallengeId, request.Code, cancellationToken);
+        var codeHash = OtpCode.Hash(request.Code);
+
+        var (challenge, now) = await VerifyRegistrationCodeAsync(
+            request.ChallengeId,
+            codeHash,
+            cancellationToken);
+
         var displayName = $"{challenge.FirstName} {challenge.LastName}";
-        if (displayName.Length > 20)
+
+        await using var transaction = await fookbaseUnitOfWork.BeginTransactionAsync(cancellationToken);
+
+        if (!challenge.TryConsumeAt(now))
         {
-            throw new BusinessException(ErrorCode.VALIDATION_FAILED, new Dictionary<string, string[]>
-            {
-                ["lastName"] = [DisplayNameTooLong + " Hãy đăng ký lại với tên ngắn hơn."]
-            });
+            throw new BusinessException(ErrorCode.INVALID_REGISTRATION_CODE);
         }
 
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        await otpService.ConsumeRegistrationAsync(challenge, request.Code!, now, cancellationToken);
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
 
-        var contact = new ContactIdentifier(challenge.ContactKind, challenge.Contact);
-        if (await ContactExistsAsync(contact, cancellationToken))
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            throw new BusinessException(ErrorCode.DUPLICATE_CONTACT);
-        }
+        var contact = new ContactIdentifier(
+            challenge.ContactKind,
+            challenge.Contact);
 
-        var username = await GenerateUsernameAsync(challenge.FirstName, challenge.LastName, cancellationToken);
+        var username = await GenerateUsernameAsync(
+            challenge.FirstName,
+            challenge.LastName,
+            cancellationToken);
+
         var user = new User(
             Guid.NewGuid(),
             contact.Kind == ContactKind.EMAIL ? contact.Value : null,
@@ -83,88 +151,68 @@ public sealed class RegistrationChallengeService(
             PhoneNumber = contact.Kind == ContactKind.PHONE ? contact.Value : null,
             PhoneNumberConfirmed = contact.Kind == ContactKind.PHONE
         };
-        var create = await authenticationService.CreateUserWithDefaultRoleAsync(user);
-        if (!create.Succeeded)
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            throw new BusinessException(ErrorCode.REGISTRATION_CREATION_FAILED, create.Errors
-                .GroupBy(error => error.Code)
-                .ToDictionary(group => group.Key, group => group.Select(error => error.Description).ToArray()));
-        }
 
-        await userProfileService.EnsureCreatedAsync(
-            user.Id,
+        await userAccountService.CreateUserAsync(
+            user,
             challenge.DateOfBirth,
             challenge.Gender,
             displayName,
             cancellationToken);
-        await privacySettingsService.EnsureCreatedAsync(user.Id, cancellationToken);
-        var issued = await authenticationService.IssueSessionAsync(user, userAgent, cancellationToken);
+
+        var issued = await authenticationService.IssueSessionAsync(
+            user,
+            userAgent,
+            cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);
+
         return issued;
     }
 
-    private async Task<StartInput> ValidateStartAsync(
-        RegistrationStartRequest request,
+    private async Task<(RegistrationChallenge Challenge, DateTimeOffset VerifiedAtUtc)> VerifyRegistrationCodeAsync(
+        Guid challengeId,
+        string codeHash,
         CancellationToken cancellationToken)
     {
-        var errors = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
-        var contact = ContactIdentifier.Parse(request.Contact!);
-        var firstName = request.FirstName?.Trim() ?? string.Empty;
-        var lastName = request.LastName?.Trim() ?? string.Empty;
-        if (firstName.Length == 0) errors["firstName"] = ["Tên là bắt buộc."];
-        if (lastName.Length == 0) errors["lastName"] = ["Họ là bắt buộc."];
-        if (firstName.Length > 0 && lastName.Length > 0 &&
-            firstName.Length + lastName.Length + 1 > 20)
-        {
-            errors["lastName"] = [DisplayNameTooLong];
-        }
-        if (request.DateOfBirth is null || !IdentityInputValidator.IsOldEnoughToRegister(request.DateOfBirth.Value, timeProvider.GetUtcNow()))
-        {
-            errors["dateOfBirth"] = [$"Bạn phải đủ {IdentityModuleConstants.Challenges.MinimumRegistrationAge} tuổi để đăng ký."];
-        }
-        if (!IdentityInputValidator.TryParseGender(request.Gender, out var gender)) errors["gender"] = ["Giới tính không hợp lệ."];
-        if (string.IsNullOrWhiteSpace(request.Password)) errors["password"] = ["Mật khẩu là bắt buộc."];
+        var challenge = await registrationChallengeRepository.FindAsync(
+            item => item.Id == challengeId,
+            includeDetails: false,
+            cancellationToken: cancellationToken);
 
-        if (errors.Count > 0)
+        var now = DateTimeOffset.UtcNow;
+
+        if (challenge is null || !challenge.IsUsableAt(now))
         {
-            throw new BusinessException(ErrorCode.VALIDATION_FAILED, errors);
+            throw new BusinessException(ErrorCode.INVALID_REGISTRATION_CODE);
         }
 
-        var candidate = new User(Guid.NewGuid(), contact.Kind == ContactKind.EMAIL ? contact.Value : null, "pending", timeProvider.GetUtcNow());
-        foreach (var validator in userManager.PasswordValidators)
+        if (!OtpCode.MatchesHash(challenge.CodeHash, codeHash))
         {
-            var result = await validator.ValidateAsync(userManager, candidate, request.Password!);
-            if (!result.Succeeded)
-            {
-                errors["password"] = result.Errors.Select(error => error.Description).ToArray();
-                break;
-            }
+            challenge.RegisterFailedAttempt(now);
+            await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
+            throw new BusinessException(ErrorCode.INVALID_REGISTRATION_CODE);
         }
 
-        if (errors.Count > 0) throw new BusinessException(ErrorCode.VALIDATION_FAILED, errors);
-        if (await ContactExistsAsync(contact, cancellationToken))
-        {
-            throw new BusinessException(ErrorCode.DUPLICATE_CONTACT);
-        }
-
-        return new StartInput(
-            contact,
-            firstName,
-            lastName,
-            request.DateOfBirth!.Value,
-            gender);
+        return (challenge, now);
     }
 
-    private async Task<bool> ContactExistsAsync(ContactIdentifier contact, CancellationToken cancellationToken) =>
-        contact.Kind == ContactKind.EMAIL
-            ? await userManager.FindByEmailAsync(contact.Value) is not null
-            : await repository.ContactExistsAsync(contact, cancellationToken);
-
-    private async Task<string> GenerateUsernameAsync(string firstName, string lastName, CancellationToken cancellationToken)
+    private async Task<string> GenerateUsernameAsync(
+        string firstName,
+        string lastName,
+        CancellationToken cancellationToken)
     {
-        var baseUsername = SanitizeUsername($"{firstName}.{lastName}");
+        var normalizedName = $"{firstName}.{lastName}".Normalize(NormalizationForm.FormD);
+        var builder = new StringBuilder();
+        foreach (var character in normalizedName)
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(character) == UnicodeCategory.NonSpacingMark) continue;
+            if (char.IsAsciiLetterOrDigit(character)) builder.Append(char.ToLowerInvariant(character));
+            else if (builder.Length > 0 && builder[^1] != '.') builder.Append('.');
+        }
+
+        var baseUsername = builder.ToString().Trim('.');
+        if (baseUsername.Length < 3) baseUsername = "user";
+
         for (var suffix = 1; ; suffix++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -173,25 +221,4 @@ public sealed class RegistrationChallengeService(
             if (await userManager.FindByNameAsync(candidate) is null) return candidate;
         }
     }
-
-    private static string SanitizeUsername(string value)
-    {
-        var builder = new StringBuilder();
-        foreach (var character in value.Normalize(NormalizationForm.FormD))
-        {
-            if (CharUnicodeInfo.GetUnicodeCategory(character) == UnicodeCategory.NonSpacingMark) continue;
-            if (char.IsAsciiLetterOrDigit(character)) builder.Append(char.ToLowerInvariant(character));
-            else if (builder.Length > 0 && builder[^1] != '.') builder.Append('.');
-        }
-
-        var result = builder.ToString().Trim('.');
-        return result.Length < 3 ? "user" : result[..Math.Min(32, result.Length)];
-    }
-
-    private sealed record StartInput(
-        ContactIdentifier Contact,
-        string FirstName,
-        string LastName,
-        DateOnly DateOfBirth,
-        Gender Gender);
 }

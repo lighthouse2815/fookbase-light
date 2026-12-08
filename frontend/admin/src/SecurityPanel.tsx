@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { CircleQuestionMark, Laptop, Smartphone, Tablet } from 'lucide-react'
+import { getSessionDevice } from '../../shared/sessionDevice.mts'
+import AdminConfirmDialog from './AdminConfirmDialog'
 import { authApi, type AuthenticationResponse, type AuthSessionInfo, type SecurityState, type TwoFactorSetup } from './api/auth'
 import { ApiError } from './api/client'
 import { usePreferences } from './preferences'
@@ -7,6 +10,21 @@ const inputClass = 'w-full rounded-lg border border-border bg-surface-2 px-3 py-
 const buttonClass = 'rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white disabled:opacity-60'
 const secondaryClass = 'rounded-lg border border-border bg-surface-2 px-3 py-2 text-sm font-semibold disabled:opacity-60'
 const dangerClass = 'rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-sm font-semibold text-danger disabled:opacity-60'
+const sessionDeviceIcons = {
+  computerDevice: Laptop,
+  phoneDevice: Smartphone,
+  tabletDevice: Tablet,
+  unknownDevice: CircleQuestionMark,
+}
+
+interface SecurityConfirmation {
+  section: 'twoFactor' | 'sessions'
+  title: string
+  description: string
+  target?: string
+  submit: () => Promise<void>
+  success?: string
+}
 
 export default function SecurityPanel({ onSessionChanged, onSessionEnded }: {
   onSessionChanged: (session: AuthenticationResponse) => void
@@ -29,6 +47,7 @@ export default function SecurityPanel({ onSessionChanged, onSessionEnded }: {
   const [loadFailed, setLoadFailed] = useState(false)
   const [busySection, setBusySection] = useState<'password' | 'twoFactor' | 'sessions' | null>(null)
   const [feedback, setFeedback] = useState<{ section: 'password' | 'twoFactor' | 'sessions'; text: string; error: boolean } | null>(null)
+  const [confirmation, setConfirmation] = useState<SecurityConfirmation | null>(null)
   const working = useRef(false)
 
   useEffect(() => {
@@ -51,22 +70,29 @@ export default function SecurityPanel({ onSessionChanged, onSessionEnded }: {
   }
 
   const run = async (section: NonNullable<typeof busySection>, work: () => Promise<void>, success?: string) => {
-    if (working.current) return
+    if (working.current) return false
     working.current = true
     setBusySection(section)
     setFeedback(null)
     try {
       await work()
       if (success) setFeedback({ section, text: success, error: false })
+      return true
     } catch (error) {
       setFeedback({ section, text: error instanceof ApiError ? error.message : t('securityActionFailed'), error: true })
+      return false
     } finally {
       working.current = false
       setBusySection(null)
     }
   }
 
-  const sectionFeedback = (section: NonNullable<typeof busySection>) => feedback?.section === section && (
+  const openConfirmation = (action: SecurityConfirmation) => {
+    setFeedback(null)
+    setConfirmation(action)
+  }
+
+  const sectionFeedback = (section: NonNullable<typeof busySection>) => feedback?.section === section && confirmation?.section !== section && (
     <p role={feedback.error ? 'alert' : 'status'} className={`text-sm ${feedback.error ? 'text-danger' : 'text-secondary'}`}>
       {feedback.text}
     </p>
@@ -148,13 +174,14 @@ export default function SecurityPanel({ onSessionChanged, onSessionEnded }: {
       {security?.twoFactorEnabled && <>
         <p className="text-sm text-text-muted">{t('recoveryCodesRemaining').replace('{count}', security.recoveryCodesRemaining.toLocaleString(language))}</p>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={secondaryClass} disabled={busy || recoveryCodes.length > 0} onClick={() => {
-            if (!window.confirm(t('regenerateRecoveryConfirm'))) return
-            void run('twoFactor', async () => {
-              setRecoveryCodes((await authApi.regenerateRecoveryCodes()).recoveryCodes)
-              reload()
-            })
-          }}>{t('regenerateRecoveryCodes')}</button>
+          <button type="button" aria-haspopup="dialog" className={secondaryClass} disabled={busy || recoveryCodes.length > 0}
+            onClick={() => openConfirmation({ section: 'twoFactor', title: t('regenerateRecoveryCodes'),
+              description: t('regenerateRecoveryConfirm'), submit: async () => {
+                setRecoveryCodes((await authApi.regenerateRecoveryCodes()).recoveryCodes)
+                reload()
+              } })}>
+            {t('regenerateRecoveryCodes')}
+          </button>
           {security.hasPassword && !disablingTwoFactor && <button type="button" className={dangerClass} disabled={busy}
             onClick={() => setDisablingTwoFactor(true)}>{t('disableTwoFactor')}</button>}
         </div>
@@ -189,29 +216,51 @@ export default function SecurityPanel({ onSessionChanged, onSessionEnded }: {
     <section className="management-panel grid gap-3 p-4 sm:p-5" aria-labelledby="admin-sessions-title">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="admin-sessions-title" className="font-heading text-lg font-bold">{t('activeSessions')}</h2>
-        {hasOtherSessions && <button type="button" className={dangerClass} disabled={busy} onClick={() => {
-          if (window.confirm(t('revokeOtherSessionsConfirm'))) {
-            void run('sessions', async () => { await authApi.revokeOtherSessions(); reload() }, t('sessionsRevoked'))
-          }
-        }}>{t('revokeOtherSessions')}</button>}
+        {hasOtherSessions && <button type="button" aria-haspopup="dialog" className={dangerClass} disabled={busy}
+          onClick={() => openConfirmation({ section: 'sessions', title: t('revokeOtherSessions'), description: t('revokeOtherSessionsConfirm'),
+            submit: async () => { await authApi.revokeOtherSessions(); reload() }, success: t('sessionsRevoked') })}>
+          {t('revokeOtherSessions')}
+        </button>}
       </div>
       {sessions?.length === 0 && <p className="text-sm text-text-muted">{t('noSessions')}</p>}
       {sessions && sessions.length > 0 && <ul className="divide-y divide-border">
-        {sessions.map((session) => <li key={session.sessionId} className="flex flex-wrap items-start justify-between gap-2 py-3">
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold [overflow-wrap:anywhere]">{session.device || t('unknownDevice')}</p>
-            {session.isCurrent && <p className="text-xs font-semibold text-secondary">{t('currentSession')}</p>}
-            <p className="mt-1 text-xs text-text-muted">{t('sessionLastActive')} · <time dateTime={session.lastSeenAtUtc}>{date.format(new Date(session.lastSeenAtUtc))}</time></p>
-            <p className="text-xs text-text-muted">{t('sessionExpires')} · <time dateTime={session.expiresAtUtc}>{date.format(new Date(session.expiresAtUtc))}</time></p>
-          </div>
-          {!session.isCurrent && <button type="button" className={dangerClass} disabled={busy} onClick={() => {
-            if (window.confirm(t('revokeSessionConfirm'))) {
-              void run('sessions', async () => { await authApi.revokeSession(session.sessionId); reload() }, t('sessionRevoked'))
-            }
-          }}>{t('revokeSession')}</button>}
-        </li>)}
+        {sessions.map((session) => {
+          const { type: deviceType, browser, operatingSystem } = getSessionDevice(session.device)
+          const DeviceIcon = sessionDeviceIcons[deviceType]
+          const clientLabel = `${browser ?? t('unknownBrowser')} · ${operatingSystem ?? t('unknownOperatingSystem')}`
+          const sessionLabel = `${t(deviceType)} · ${clientLabel}`
+
+          return <li key={session.sessionId} className="flex flex-wrap items-start gap-3 py-3">
+            <span className={`grid size-10 shrink-0 place-items-center rounded-lg ${session.isCurrent ? 'bg-primary/15 text-primary' : 'bg-surface-2 text-text-muted'}`}>
+              <DeviceIcon size={20} aria-hidden="true" />
+            </span>
+            <div className="min-w-0 flex-1 basis-40">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm font-semibold" title={session.device ?? undefined}>{t(deviceType)}</p>
+                {session.isCurrent && <span className="text-xs font-semibold text-secondary">{t('currentSession')}</span>}
+              </div>
+              <p className="mt-1 text-sm text-text-muted">{clientLabel}</p>
+              <p className="mt-1 text-xs text-text-muted">{t('sessionLastActive')} · <time dateTime={session.lastSeenAtUtc}>{date.format(new Date(session.lastSeenAtUtc))}</time></p>
+              <p className="text-xs text-text-muted">{t('sessionExpires')} · <time dateTime={session.expiresAtUtc}>{date.format(new Date(session.expiresAtUtc))}</time></p>
+            </div>
+            {!session.isCurrent && <button type="button" aria-haspopup="dialog" aria-label={`${t('revokeSession')} · ${sessionLabel}`} className={`ml-auto ${dangerClass}`} disabled={busy}
+              onClick={() => openConfirmation({ section: 'sessions', title: t('revokeSession'), description: t('revokeSessionConfirm'),
+                target: sessionLabel,
+                submit: async () => { await authApi.revokeSession(session.sessionId); reload() }, success: t('sessionRevoked') })}>
+              {t('revokeSession')}
+            </button>}
+          </li>
+        })}
       </ul>}
       {sectionFeedback('sessions')}
     </section>
+    {confirmation && <AdminConfirmDialog title={confirmation.title} description={confirmation.description}
+      target={confirmation.target} tone={confirmation.section === 'sessions' ? 'danger' : 'warning'}
+      saving={busySection !== null} error={feedback?.section === confirmation.section && feedback.error ? feedback.text : null}
+      onClose={() => setConfirmation(null)} onConfirm={() => {
+        void run(confirmation.section, confirmation.submit, confirmation.success).then((succeeded) => {
+          if (succeeded) setConfirmation(null)
+        })
+      }} />}
   </div>
 }

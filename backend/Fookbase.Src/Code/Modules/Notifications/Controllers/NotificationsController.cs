@@ -30,9 +30,7 @@ public sealed class NotificationsController(NotificationService notificationServ
 
         return Results.Ok(await notificationService.GetNotificationsAsync(
             userId,
-            request.Before,
-            request.Limit,
-            request.EntityType,
+            request,
             cancellationToken));
     }
 

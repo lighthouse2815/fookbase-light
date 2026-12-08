@@ -21,7 +21,7 @@ public sealed class EventParticipantsController(EventParticipantsService eventPa
         var eventResponse = await eventParticipantsService.RsvpAsync(
             User.GetUserId(),
             eventId,
-            setEventRsvpRequest.Status,
+            setEventRsvpRequest,
             cancellationToken);
 
         return Results.Ok(eventResponse);

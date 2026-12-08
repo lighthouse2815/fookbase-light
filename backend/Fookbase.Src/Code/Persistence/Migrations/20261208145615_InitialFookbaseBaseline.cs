@@ -81,6 +81,10 @@ namespace Fookbase.Api.Persistence.Migrations
                     Id = table.Column<Guid>(type: "uuid", nullable: false),
                     CreatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                     IsActive = table.Column<bool>(type: "boolean", nullable: false),
+                    WarningCount = table.Column<int>(type: "integer", nullable: false, defaultValue: 0),
+                    SuspendedUntilUtc = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    ModerationDisabledAtUtc = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    ModerationUpdatedAtUtc = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                     UserName = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: true),
                     NormalizedUserName = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: true),
                     Email = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: true),
@@ -338,6 +342,34 @@ namespace Fookbase.Api.Persistence.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "ContactChangeChallenges",
+                columns: table => new
+                {
+                    UserId = table.Column<Guid>(type: "uuid", nullable: false),
+                    TargetKind = table.Column<int>(type: "integer", nullable: false),
+                    TargetValue = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: false),
+                    AccountSecurityStamp = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: true),
+                    Recipient = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: false),
+                    CodeHash = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                    FailedAttemptCount = table.Column<int>(type: "integer", nullable: false),
+                    CurrentContactVerified = table.Column<bool>(type: "boolean", nullable: false),
+                    ExpiresAtUtc = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    NextStartAllowedAtUtc = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    StartLimitWindowAtUtc = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    StartCount = table.Column<int>(type: "integer", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_ContactChangeChallenges", x => x.UserId);
+                    table.ForeignKey(
+                        name: "FK_ContactChangeChallenges_AspNetUsers_UserId",
+                        column: x => x.UserId,
+                        principalTable: "AspNetUsers",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "ContentReports",
                 columns: table => new
                 {
@@ -488,13 +520,12 @@ namespace Fookbase.Api.Persistence.Migrations
                     UserId = table.Column<Guid>(type: "uuid", nullable: false),
                     PhoneNumber = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: false),
                     CodeHash = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
-                    SendCount = table.Column<int>(type: "integer", nullable: false),
-                    FailedAttemptCount = table.Column<int>(type: "integer", nullable: false),
-                    CreatedAtUtc = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    IssuedAtUtc = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                     ExpiresAtUtc = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
-                    NextResendAllowedAtUtc = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
-                    SendLimitWindowStartedAtUtc = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
-                    ConsumedAtUtc = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
+                    ConsumedAtUtc = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    FailedAttemptCount = table.Column<int>(type: "integer", nullable: false),
+                    SendCount = table.Column<int>(type: "integer", nullable: false),
+                    SendLimitWindowStartedAtUtc = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
                 },
                 constraints: table =>
                 {
@@ -628,27 +659,6 @@ namespace Fookbase.Api.Persistence.Migrations
                         principalTable: "AspNetUsers",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Restrict);
-                });
-
-            migrationBuilder.CreateTable(
-                name: "UserModerationStates",
-                columns: table => new
-                {
-                    UserId = table.Column<Guid>(type: "uuid", nullable: false),
-                    WarningCount = table.Column<int>(type: "integer", nullable: false),
-                    SuspendedUntilUtc = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
-                    DisabledAtUtc = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
-                    UpdatedAtUtc = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_UserModerationStates", x => x.UserId);
-                    table.ForeignKey(
-                        name: "FK_UserModerationStates_AspNetUsers_UserId",
-                        column: x => x.UserId,
-                        principalTable: "AspNetUsers",
-                        principalColumn: "Id",
-                        onDelete: ReferentialAction.Cascade);
                 });
 
             migrationBuilder.CreateTable(
@@ -894,7 +904,7 @@ namespace Fookbase.Api.Persistence.Migrations
                 columns: table => new
                 {
                     UserId = table.Column<Guid>(type: "uuid", nullable: false),
-                    DisplayName = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
+                    DisplayName = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: false),
                     Bio = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
                     AvatarMediaId = table.Column<Guid>(type: "uuid", nullable: true),
                     CoverMediaId = table.Column<Guid>(type: "uuid", nullable: true),
@@ -2801,6 +2811,9 @@ namespace Fookbase.Api.Persistence.Migrations
                 name: "CommentReactions");
 
             migrationBuilder.DropTable(
+                name: "ContactChangeChallenges");
+
+            migrationBuilder.DropTable(
                 name: "ConversationParticipants");
 
             migrationBuilder.DropTable(
@@ -2904,9 +2917,6 @@ namespace Fookbase.Api.Persistence.Migrations
 
             migrationBuilder.DropTable(
                 name: "UserFollows");
-
-            migrationBuilder.DropTable(
-                name: "UserModerationStates");
 
             migrationBuilder.DropTable(
                 name: "UserPrivacySettings");

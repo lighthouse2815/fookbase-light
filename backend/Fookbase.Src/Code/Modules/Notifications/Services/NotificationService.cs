@@ -4,6 +4,7 @@ using Fookbase.Api.Modules.Notifications.Domain.Enums;
 using Fookbase.Api.Modules.Profile.Repositories;
 using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Notifications.Common;
+using Fookbase.Api.Modules.Notifications.DTOs.Requests;
 using Fookbase.Api.Modules.Notifications.DTOs.Responses;
 using Fookbase.Api.Modules.Notifications.Entities;
 using Fookbase.Api.Modules.Notifications.Hubs;
@@ -123,11 +124,13 @@ public sealed class NotificationService(
 
     public async Task<NotificationPageResponse> GetNotificationsAsync(
         Guid recipientUserId,
-        string? before,
-        int limit,
-        NotificationEntityType? entityType,
+        NotificationPageRequest request,
         CancellationToken cancellationToken = default)
     {
+        var before = request.Before;
+        var limit = request.Limit;
+        var entityType = request.EntityType;
+
         var cursor = string.IsNullOrWhiteSpace(before)
             ? (NotificationCursor?)null
             : NotificationCursor.Decode(before);

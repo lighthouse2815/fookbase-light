@@ -7,15 +7,10 @@ public static class AuthenticationCookie
 {
     public static bool UsesCookieTransport(HttpRequest request) => GetCookieName(request) is not null;
 
-    public static string? ReadRefreshToken(HttpRequest request, string? bodyToken)
+    public static string? ReadRefreshToken(HttpRequest request)
     {
         var cookieName = GetCookieName(request);
-        if (cookieName is null) return bodyToken;
-
-        var token = string.IsNullOrWhiteSpace(bodyToken)
-            ? request.Cookies[cookieName]
-            : bodyToken;
-        return token;
+        return cookieName is null ? null : request.Cookies[cookieName];
     }
 
     public static void Write(HttpContext context, AuthenticationResponse response)
@@ -39,15 +34,15 @@ public static class AuthenticationCookie
         context.Response.Cookies.Delete(GetCookieName(context.Request)!, new CookieOptions { Path = "/api/auth" });
     }
 
-    public static object Present(HttpContext context, AuthenticationResponse response)
+    public static LoginResponse Present(HttpContext context, AuthenticationResponse response)
     {
         Write(context, response);
         return UsesCookieTransport(context.Request)
-            ? IdentityMapper.ToBrowserResponse(response)
+            ? AuthenticationMapper.ToBrowserResponse(response)
             : response;
     }
 
-    public static object Present(HttpContext context, object result) =>
+    public static LoginResponse Present(HttpContext context, LoginResponse result) =>
         result is AuthenticationResponse response ? Present(context, response) : result;
 
     private static string? GetCookieName(HttpRequest request) =>

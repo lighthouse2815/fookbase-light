@@ -33,6 +33,7 @@ RUN groupadd --gid 10001 fookbase \
 
 COPY --from=build --chown=fookbase:fookbase /app/publish/ ./
 COPY --from=build /app/migrations.sql /app/migration-ids.txt /app/deploy/
+COPY scripts/upgrade-fookbase-december-baseline.sql /app/deploy/
 
 USER fookbase
 EXPOSE 5000

@@ -1,4 +1,3 @@
-using Fookbase.Api.Shared.Common;
 using System.Security.Claims;
 using Fookbase.Api.Modules.AdminAudit.Common;
 using Fookbase.Api.Modules.Identity.Common;
@@ -11,7 +10,7 @@ namespace Fookbase.Api.Modules.Identity.Controllers;
 [ApiController]
 [Route("api/auth/sessions")]
 public sealed class SessionsController(
-    AuthenticationService authenticationService) : ControllerBase
+    AuthSessionService authSessionService) : ControllerBase
 {
     [HttpGet]
     [Authorize]
@@ -20,9 +19,13 @@ public sealed class SessionsController(
     {
         var userId = User.GetUserId();
         Guid.TryParse(User.FindFirstValue("sid"), out var sessionId);
-        var result = await authenticationService.GetSessionsAsync(
-            userId, sessionId == Guid.Empty ? null : sessionId, cancellationToken);
-        return Results.Ok(ApiResponse.Success(result, HttpContext));
+
+        var result = await authSessionService.GetSessionsAsync(
+            userId,
+            sessionId == Guid.Empty ? null : sessionId,
+            cancellationToken);
+
+        return Results.Ok(result);
     }
 
     [HttpDelete("{sessionId:guid}")]
@@ -33,9 +36,14 @@ public sealed class SessionsController(
         CancellationToken cancellationToken)
     {
         var userId = User.GetUserId();
-        await authenticationService.RevokeSessionAsync(
-            userId, sessionId, TimeProvider.System.GetUtcNow(), cancellationToken);
-        return Results.Ok(ApiResponse.Success(HttpContext));
+
+        await authSessionService.RevokeSessionAsync(
+            userId,
+            sessionId,
+            DateTimeOffset.UtcNow,
+            cancellationToken);
+
+        return Results.NoContent();
     }
 
     [HttpPost("revoke-others")]
@@ -46,11 +54,13 @@ public sealed class SessionsController(
     {
         var userId = User.GetUserId();
         Guid.TryParse(User.FindFirstValue("sid"), out var currentSessionId);
-        await authenticationService.RevokeOtherSessionsAsync(
+
+        await authSessionService.RevokeOtherSessionsAsync(
             userId,
             currentSessionId == Guid.Empty ? null : currentSessionId,
-            TimeProvider.System.GetUtcNow(),
+            DateTimeOffset.UtcNow,
             cancellationToken);
-        return Results.Ok(ApiResponse.Success(HttpContext));
+
+        return Results.NoContent();
     }
 }

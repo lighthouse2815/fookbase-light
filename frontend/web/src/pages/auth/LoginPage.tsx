@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { authApi, type RegistrationChallenge, type RegistrationGender } from '../../api/auth'
 import { ApiError, apiBaseUrl } from '../../api/client'
-import { maximumDisplayNameLength } from '../../api/users'
 import { clearAuthSession } from '../../auth/session'
 import { useAuth } from '../../auth/useAuth'
 import { PreferenceControls, usePreferences } from '../../preferences'
@@ -41,7 +40,7 @@ export default function LoginPage() {
     googleCompletionCode && accountMode === 'register' ? '' : 'preferNotToSay')
   const [registrationChallenge, setRegistrationChallenge] = useState<RegistrationChallenge | null>(null)
   const [registrationCode, setRegistrationCode] = useState('')
-  const [isResettingPhone, setIsResettingPhone] = useState(false)
+  const [passwordResetPhone, setPasswordResetPhone] = useState('')
   const [passwordResetCode, setPasswordResetCode] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -51,7 +50,6 @@ export default function LoginPage() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [twoFactorChallenge, setTwoFactorChallenge] = useState<string | null>(null)
   const [twoFactorCode, setTwoFactorCode] = useState('')
-  const [verificationState, setVerificationState] = useState<'loading' | 'success' | 'error'>('loading')
   const [googleEnabled, setGoogleEnabled] = useState(false)
   const [isCompletingGoogle, setIsCompletingGoogle] = useState(
     () => Boolean(googleCompletionCode && !googleCallbackNeedsInput))
@@ -89,9 +87,9 @@ export default function LoginPage() {
   const linkedToken = searchParams.get('token') ?? ''
   const isRequestingReset = accountMode === 'forgot'
   const isResetting = accountMode === 'reset'
-  const isPhoneResetting = isRequestingReset && isResettingPhone
-  const isVerifying = accountMode === 'verify'
-  const isAccountFlow = isRequestingReset || isResetting || isVerifying
+  const isPhoneResetting = isRequestingReset && Boolean(passwordResetPhone) && passwordResetPhone === email
+  const isSettingNewPassword = isResetting || isPhoneResetting
+  const isAccountFlow = isRequestingReset || isResetting
   const isGoogleLinking = googleLinkCompletion !== null
   const isEmbeddedBrowser = /\b(Zalo|FBAN|FBAV|Messenger)\b/i.test(navigator.userAgent)
 
@@ -140,30 +138,6 @@ export default function LoginPage() {
     }
   }, [completeGoogleSignIn, googleCallbackNeedsInput, googleCompletionCode, t])
 
-  useEffect(() => {
-    if (!isVerifying) return
-
-    if (!linkedEmail || !linkedToken) {
-      return
-    }
-
-    let isActive = true
-    void authApi.verifyEmail(linkedEmail, linkedToken)
-      .then(() => {
-        if (isActive) setVerificationState('success')
-      })
-      .catch((requestError: unknown) => {
-        if (isActive) {
-          setVerificationState('error')
-          setError(requestError instanceof ApiError ? requestError.message : t('unableVerify'))
-        }
-      })
-
-    return () => {
-      isActive = false
-    }
-  }, [isVerifying, linkedEmail, linkedToken, t])
-
   if (session && !isAccountFlow) return <Navigate to={returnToAdProposals ? adProposalsPath : '/feed'} replace />
 
   const startGoogleSignIn = () => {
@@ -182,7 +156,7 @@ export default function LoginPage() {
     setPassword('')
     setConfirmPassword('')
     setPasswordResetCode('')
-    setIsResettingPhone(false)
+    setPasswordResetPhone('')
     setSearchParams({}, { replace: true })
     setNotice(t('passwordReset'))
   }
@@ -217,10 +191,13 @@ export default function LoginPage() {
           finishPasswordReset(false)
         } else {
           await authApi.requestPasswordReset(email)
-          if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
+          if (email.includes('@')) {
             setNotice(t('resetLinkSent'))
           } else {
-            setIsResettingPhone(true)
+            setPassword('')
+            setConfirmPassword('')
+            setPasswordResetCode('')
+            setPasswordResetPhone(email)
             setNotice(t('resetCodeSent'))
           }
         }
@@ -231,10 +208,6 @@ export default function LoginPage() {
         if (registrationChallenge) {
           await completeRegistration(registrationChallenge.challengeId, registrationCode)
         } else {
-          if (firstName.trim().length + lastName.trim().length + 1 > maximumDisplayNameLength) {
-            setError(t('registrationNameTooLong'))
-            return
-          }
           setRegistrationChallenge(await signUp({
             firstName, lastName, dateOfBirth, gender: gender || 'preferNotToSay', contact: email, password,
           }))
@@ -277,7 +250,7 @@ export default function LoginPage() {
     setRegistrationCode('')
     setTwoFactorChallenge(null)
     setTwoFactorCode('')
-    setIsResettingPhone(false)
+    setPasswordResetPhone('')
     setPasswordResetCode('')
   }
 
@@ -295,7 +268,7 @@ export default function LoginPage() {
     setRegistrationCode('')
     setTwoFactorChallenge(null)
     setTwoFactorCode('')
-    setIsResettingPhone(false)
+    setPasswordResetPhone('')
     setPasswordResetCode('')
   }
 
@@ -375,12 +348,12 @@ export default function LoginPage() {
           />
         } />
         <LoginFormTransition mode={isAccountFlow ? accountMode : isRegistering ? 'register' : 'sign-in'}>
-          <form onSubmit={isVerifying ? (event) => event.preventDefault() : submit} className="w-full max-w-lg">
+          <form onSubmit={submit} className="w-full max-w-lg">
             <div className="mb-5 sm:mb-6">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="login-eyebrow">{isGoogleLinking || googleRegistrationCode ? t('continueWithGoogle') : isVerifying ? t('emailVerification') : isResetting ? t('resetPassword') : isRequestingReset ? t('accountRecovery') : registrationChallenge ? t('registrationVerification') : isRegistering ? t('joinFookbase') : t('welcomeBack')}</p>
-                  <h1 tabIndex={-1} className="login-heading">{googleRegistrationCode ? t('createAccount') : isGoogleLinking ? t('signInSpaceTitle') : isVerifying ? t('verifyEmailTitle') : isResetting ? t('newPasswordTitle') : isRequestingReset ? t('resetPasswordTitle') : registrationChallenge ? t('registrationVerificationTitle') : isRegistering ? t('createSpaceTitle') : t('signInSpaceTitle')}</h1>
+                  <p className="login-eyebrow">{isGoogleLinking || googleRegistrationCode ? t('continueWithGoogle') : isResetting ? t('resetPassword') : isRequestingReset ? t('accountRecovery') : registrationChallenge ? t('registrationVerification') : isRegistering ? t('joinFookbase') : t('welcomeBack')}</p>
+                  <h1 tabIndex={-1} className="login-heading">{googleRegistrationCode ? t('createAccount') : isGoogleLinking ? t('signInSpaceTitle') : isSettingNewPassword ? t('newPasswordTitle') : isRequestingReset ? t('resetPasswordTitle') : registrationChallenge ? t('registrationVerificationTitle') : isRegistering ? t('createSpaceTitle') : t('signInSpaceTitle')}</h1>
                 </div>
                 <div className="login-mascot">
                   <Mascot
@@ -391,7 +364,7 @@ export default function LoginPage() {
                   />
                 </div>
               </div>
-              {!googleRegistrationCode && <p className="mt-2 text-sm leading-6 text-text-muted [overflow-wrap:anywhere]">{isGoogleLinking ? t('confirmGooglePassword').replace('{email}', googleLinkCompletion.email) : isVerifying ? t('verifyEmailDescription') : isResetting ? t('newPasswordDescription') : isRequestingReset ? t('resetPasswordDescription') : registrationChallenge ? t('registrationVerificationDescription') : isRegistering ? t('createSpaceDescription') : t('signInSpaceDescription')}</p>}
+              {!googleRegistrationCode && <p className="mt-2 text-sm leading-6 text-text-muted [overflow-wrap:anywhere]">{isGoogleLinking ? t('confirmGooglePassword').replace('{email}', googleLinkCompletion.email) : isSettingNewPassword ? t('newPasswordDescription') : isRequestingReset ? t('resetPasswordDescription') : registrationChallenge ? t('registrationVerificationDescription') : isRegistering ? t('createSpaceDescription') : t('signInSpaceDescription')}</p>}
             </div>
 
             {error && <p role="alert" className="login-message login-message--error">{error}</p>}
@@ -399,13 +372,6 @@ export default function LoginPage() {
 
             {twoFactorChallenge ? (
               <div className="flex flex-col gap-5"><label className="flex flex-col gap-2 text-sm font-semibold text-text">{t('verificationCode')}<input required autoFocus disabled={isSubmitting} inputMode="numeric" autoComplete="one-time-code" value={twoFactorCode} onChange={(event) => setTwoFactorCode(event.target.value)} className={fieldClassName} /></label><button type="submit" className="login-action login-action--primary" disabled={isSubmitting || !twoFactorCode.trim()}>{t(isSubmitting ? 'pleaseWait' : 'verifyCode')}</button></div>
-            ) : isVerifying ? (
-              <div className="rounded-sm border border-border bg-surface-2 p-5 text-sm leading-6 text-text-muted">
-                {(!linkedEmail || !linkedToken) && t('invalidVerificationLink')}
-                {linkedEmail && linkedToken && verificationState === 'loading' && t('verifyingEmail')}
-                {verificationState === 'success' && t('emailVerified')}
-                {verificationState === 'error' && t('unableVerifyEmail')}
-              </div>
             ) : googleRegistrationCode ? (
               <div className="flex flex-col gap-5">
                 {dateOfBirthFields}
@@ -436,8 +402,8 @@ export default function LoginPage() {
                 <div className="flex flex-col gap-4 sm:gap-5">
                   {isRegistering && <>
                     <div className="grid grid-cols-2 gap-3">
-                      <label className="flex flex-col gap-2 text-sm font-semibold text-text">{t('lastName')}<input required maxLength={maximumDisplayNameLength} autoComplete="family-name" value={lastName} onChange={(event) => setLastName(event.target.value)} className={fieldClassName.replace('px-11', 'px-4')} /></label>
-                      <label className="flex flex-col gap-2 text-sm font-semibold text-text">{t('firstName')}<input required maxLength={maximumDisplayNameLength} autoComplete="given-name" value={firstName} onChange={(event) => setFirstName(event.target.value)} className={fieldClassName.replace('px-11', 'px-4')} /></label>
+                      <label className="flex flex-col gap-2 text-sm font-semibold text-text">{t('lastName')}<input required maxLength={20} autoComplete="family-name" value={lastName} onChange={(event) => setLastName(event.target.value)} className={fieldClassName.replace('px-11', 'px-4')} /></label>
+                      <label className="flex flex-col gap-2 text-sm font-semibold text-text">{t('firstName')}<input required maxLength={20} autoComplete="given-name" value={firstName} onChange={(event) => setFirstName(event.target.value)} className={fieldClassName.replace('px-11', 'px-4')} /></label>
                     </div>
                     {dateOfBirthFields}
                     {genderField}
@@ -451,25 +417,25 @@ export default function LoginPage() {
                     </span>
                   </label>
 
-                  {(!isRequestingReset || isPhoneResetting) && (
+                  {isPhoneResetting && (
+                    <label className="flex flex-col gap-2 text-sm font-semibold text-text">
+                      {t('verificationCode')}
+                      <input required inputMode="numeric" autoComplete="one-time-code" minLength={6} maxLength={6} value={passwordResetCode} onChange={(event) => setPasswordResetCode(event.target.value.replace(/\D/g, ''))} placeholder="123456" className={fieldClassName} />
+                    </label>
+                  )}
+
+                  {(!isRequestingReset || isSettingNewPassword) && (
                     <label className="flex flex-col gap-2 text-sm font-semibold text-text">
                       {t('password')}
                       <span className="relative block">
                         <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-text-light">⌁</span>
-                        <input required minLength={isRegistering || isResetting ? 8 : undefined} autoComplete={isRegistering || isResetting ? 'new-password' : 'current-password'} type={isPasswordVisible ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} placeholder={isRegistering || isResetting ? t('passwordAtLeastEight') : t('yourPassword')} className={`${fieldClassName} pr-16`} />
+                        <input required minLength={isRegistering || isSettingNewPassword ? 8 : undefined} autoComplete={isRegistering || isSettingNewPassword ? 'new-password' : 'current-password'} type={isPasswordVisible ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} placeholder={isRegistering || isSettingNewPassword ? t('passwordAtLeastEight') : t('yourPassword')} className={`${fieldClassName} pr-16`} />
                         <button type="button" onClick={() => setIsPasswordVisible((current) => !current)} className="absolute right-1.5 top-1/2 min-h-9 -translate-y-1/2 rounded-sm px-2 text-xs font-bold text-text-muted hover:bg-surface-2 hover:text-text" aria-label={isPasswordVisible ? t('hidePassword') : t('showPassword')}>{isPasswordVisible ? t('hide') : t('show')}</button>
                       </span>
                     </label>
                   )}
 
-                  {isPhoneResetting && (
-                    <label className="flex flex-col gap-2 text-sm font-semibold text-text">
-                      {t('verificationCode')}
-                      <input required inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={passwordResetCode} onChange={(event) => setPasswordResetCode(event.target.value.replace(/\D/g, ''))} placeholder="123456" className={fieldClassName} />
-                    </label>
-                  )}
-
-                  {(isResetting || isPhoneResetting) && (
+                  {isSettingNewPassword && (
                     <label className="flex flex-col gap-2 text-sm font-semibold text-text">
                       {t('confirmPassword')}
                       <input required minLength={8} autoComplete="new-password" type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} placeholder={t('repeatPassword')} className={fieldClassName} />
@@ -479,14 +445,14 @@ export default function LoginPage() {
 
                 {isRegistering && <p className="mt-4 text-xs leading-5 text-text-light">{t('respectfulUse')}</p>}
 
-                <button disabled={isSubmitting || isCompletingGoogle} className="login-action login-action--primary mt-5">
+                <button disabled={isSubmitting || isCompletingGoogle || (isPhoneResetting && passwordResetCode.length !== 6)} className="login-action login-action--primary mt-5">
                   {(isSubmitting || isCompletingGoogle) && <span className="h-4 w-4 animate-spin rounded-full border-2 border-current/30 border-t-current" />}
-                  {isSubmitting || isCompletingGoogle ? t('pleaseWait') : isGoogleLinking ? t('continueWithGoogle') : isPhoneResetting || isResetting ? t('resetPasswordAction') : isRequestingReset ? t('sendResetLink') : isRegistering ? t('createAccount') : t('signIn')}
+                  {isSubmitting || isCompletingGoogle ? t('pleaseWait') : isGoogleLinking ? t('continueWithGoogle') : isSettingNewPassword ? t('resetPasswordAction') : isRequestingReset ? t('sendResetLink') : isRegistering ? t('createAccount') : t('signIn')}
                 </button>
               </>
             )}
 
-            {twoFactorChallenge || googleRegistrationCode || isVerifying || isRequestingReset || isResetting ? (
+            {twoFactorChallenge || googleRegistrationCode || isRequestingReset || isResetting ? (
               <button type="button" disabled={isSubmitting} onClick={returnToSignIn} className="login-action mt-5">{t('backToSignIn')}</button>
             ) : (
               <>

@@ -7,7 +7,7 @@ namespace Fookbase.Api.Modules.Ai.DTOs.Requests;
 public sealed record AiChatRequest(
     [Required(ErrorMessage = "Nội dung tin nhắn là bắt buộc.")]
     [AiInputLength]
-    string? Message,
+    string Message,
 
     // History is filtered by the service so invalid entries do not reject the current message.
     [ValidateNever]

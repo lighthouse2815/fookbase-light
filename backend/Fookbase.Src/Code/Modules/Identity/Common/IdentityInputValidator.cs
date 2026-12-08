@@ -1,5 +1,6 @@
 using Fookbase.Api.Modules.Profile.Domain.Enums;
 using Fookbase.Api.Shared.Common;
+using Nedo.AspNet.Common.Validation.Core.Validators.Date;
 
 namespace Fookbase.Api.Modules.Identity.Common;
 
@@ -39,8 +40,12 @@ internal static class IdentityInputValidator
     public static bool IsValidSha256Hex(string? value) =>
         !string.IsNullOrWhiteSpace(value) && value.Length == 64 && value.All(Uri.IsHexDigit);
 
-    public static bool IsOldEnoughToRegister(DateOnly dateOfBirth, DateTimeOffset now) =>
-        dateOfBirth <= DateOnly.FromDateTime(now.UtcDateTime).AddYears(-IdentityModuleConstants.Challenges.MinimumRegistrationAge);
+    public static bool IsOldEnoughToRegister(DateOnly dateOfBirth) =>
+        MinAgeValidator.Validate(
+            dateOfBirth.ToDateTime(TimeOnly.MinValue),
+            nameof(dateOfBirth),
+            IdentityModuleConstants.Challenges.MinimumRegistrationAge,
+            cultureName: "en") is null;
 
     public static bool TryParseGender(string? value, out Gender gender) =>
         EnumText.TryParse(value, true, out gender) && Enum.IsDefined(gender);

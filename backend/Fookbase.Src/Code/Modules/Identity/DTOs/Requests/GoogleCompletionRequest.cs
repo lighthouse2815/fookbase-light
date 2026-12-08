@@ -5,10 +5,10 @@ namespace Fookbase.Api.Modules.Identity.DTOs.Requests;
 public sealed record GoogleCompletionRequest(
 
     [Required(ErrorMessage = "Mã xác thực Google là bắt buộc.")]
-    string? Code,
+    string Code,
 
     [Required(ErrorMessage = "Ứng dụng xác thực Google là bắt buộc.")]
-    string? Client,
+    string Client,
 
     DateOnly? DateOfBirth = null,
 

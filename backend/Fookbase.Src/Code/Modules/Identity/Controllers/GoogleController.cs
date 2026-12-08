@@ -1,5 +1,4 @@
 using Fookbase.Api.Shared.ErrorHandling;
-using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Identity.Config;
 using Fookbase.Api.Modules.Identity.DTOs.Requests;
@@ -17,16 +16,17 @@ namespace Fookbase.Api.Modules.Identity.Controllers;
 [ApiController]
 [Route("api/auth")]
 public sealed class GoogleController(
-    GoogleAuthenticationOptions googleOptions,
-    GoogleMobileOptions mobileOptions,
-    IGoogleExternalIdentityReader identityReader,
-    GoogleAuthenticationService googleAuthentication) : ControllerBase
+    GoogleAuthenticationOptions googleAuthenticationOptions,
+    GoogleMobileOptions googleMobileOptions,
+    IGoogleExternalIdentityReader googleExternalIdentityReader,
+    GoogleAuthenticationService googleAuthenticationService) : ControllerBase
 {
     [HttpGet("providers")]
     [AllowAnonymous]
     public IResult GetExternalProviders(string? client = null) =>
-        Results.Ok(ApiResponse.Success(new ExternalAuthenticationProvidersResponse(googleOptions.Enabled,
-            client is null ? mobileOptions.HasEnabledClient : mobileOptions.IsClientEnabled(client)), HttpContext));
+        Results.Ok(new ExternalAuthenticationProvidersResponse(
+            googleAuthenticationOptions.Enabled,
+            client is null ? googleMobileOptions.HasEnabledClient : googleMobileOptions.IsClientEnabled(client)));
 
     [HttpGet("google/start")]
     [AllowAnonymous]
@@ -34,20 +34,12 @@ public sealed class GoogleController(
     public IResult StartGoogle(
         string? client)
     {
-        if (!googleOptions.Enabled)
-        {
-            throw new BusinessException(ErrorCode.GOOGLE_UNAVAILABLE);
-        }
-
-        if (!IsSupportedGoogleClient(client))
-        {
-            throw new BusinessException(ErrorCode.INVALID_GOOGLE_CLIENT);
-        }
+        var supportedClient = googleAuthenticationService.RequireSupportedWebClient(client);
 
         return Results.Challenge(
             new AuthenticationProperties
             {
-                RedirectUri = $"/api/auth/google/callback?client={Uri.EscapeDataString(client!)}"
+                RedirectUri = $"/api/auth/google/callback?client={Uri.EscapeDataString(supportedClient)}"
             },
             [IdentityModuleConstants.ExternalLogin.GoogleScheme]);
     }
@@ -58,31 +50,26 @@ public sealed class GoogleController(
         string? client,
         CancellationToken cancellationToken)
     {
-        if (!googleOptions.Enabled)
-        {
-            throw new BusinessException(ErrorCode.GOOGLE_UNAVAILABLE);
-        }
+        var supportedClient = googleAuthenticationService.RequireSupportedWebClient(client);
 
-        if (!IsSupportedGoogleClient(client))
-        {
-            throw new BusinessException(ErrorCode.INVALID_GOOGLE_CLIENT);
-        }
+        var identity = await googleExternalIdentityReader.ReadAsync(
+            HttpContext,
+            cancellationToken) ?? throw new BusinessException(ErrorCode.INVALID_GOOGLE_IDENTITY);
 
-        var identity = await identityReader.ReadAsync(HttpContext, cancellationToken) ?? throw new BusinessException(ErrorCode.INVALID_GOOGLE_IDENTITY);
         if (identity.Properties?.GetString(IdentityModuleConstants.ExternalLogin.ClientItem) is not null)
         {
             // Native OAuth state must only be redeemed through its PKCE-bound callback.
             throw new BusinessException(ErrorCode.INVALID_GOOGLE_CLIENT);
         }
 
-        var completion = await googleAuthentication.CreateCompletionAsync(
-            client!,
+        var completion = await googleAuthenticationService.CreateCompletionAsync(
+            supportedClient,
             identity.ProviderKey,
             identity.Email,
             identity.EmailVerified,
             cancellationToken);
 
-        var target = googleOptions.GetClientLoginUri(client!);
+        var target = googleAuthenticationOptions.GetClientLoginUri(supportedClient);
         var query = new Dictionary<string, string?>
         {
             ["provider"] = "google",
@@ -90,6 +77,7 @@ public sealed class GoogleController(
             ["mode"] = completion.Mode,
             ["email"] = completion.Email
         };
+
         return Results.Redirect(QueryHelpers.AddQueryString(target, query));
     }
 
@@ -100,24 +88,12 @@ public sealed class GoogleController(
         GoogleCompletionRequest request,
         CancellationToken cancellationToken)
     {
-        if (!googleOptions.Enabled)
-        {
-            throw new BusinessException(ErrorCode.GOOGLE_UNAVAILABLE);
-        }
-
-        if (!IsSupportedGoogleClient(request.Client))
-        {
-            throw new BusinessException(ErrorCode.INVALID_GOOGLE_CLIENT);
-        }
-
-        var result = await googleAuthentication.ExchangeAsync(
-            request.Code ?? string.Empty,
-            request.Client!,
-            request.DateOfBirth,
-            request.Gender,
+        var result = await googleAuthenticationService.ExchangeAsync(
+            request,
             Request.Headers.UserAgent.ToString(),
             cancellationToken);
-        return Results.Ok(ApiResponse.Success(AuthenticationCookie.Present(HttpContext, result), HttpContext));
+
+        return Results.Ok(AuthenticationCookie.Present(HttpContext, result));
     }
 
     [HttpPost("google/link")]
@@ -127,25 +103,12 @@ public sealed class GoogleController(
         GoogleLinkRequest request,
         CancellationToken cancellationToken)
     {
-        if (!googleOptions.Enabled)
-        {
-            throw new BusinessException(ErrorCode.GOOGLE_UNAVAILABLE);
-        }
-
-        if (!IsSupportedGoogleClient(request.Client))
-        {
-            throw new BusinessException(ErrorCode.INVALID_GOOGLE_CLIENT);
-        }
-
-        var result = await googleAuthentication.LinkExistingAsync(
-            request.Code ?? string.Empty,
-            request.Client!,
-            request.Password ?? string.Empty,
+        var result = await googleAuthenticationService.LinkExistingAsync(
+            request,
             Request.Headers.UserAgent.ToString(),
             cancellationToken);
-        return Results.Ok(ApiResponse.Success(AuthenticationCookie.Present(HttpContext, result), HttpContext));
+
+        return Results.Ok(AuthenticationCookie.Present(HttpContext, result));
     }
 
-    private static bool IsSupportedGoogleClient(string? client) => client is
-        IdentityModuleConstants.ExternalLogin.Clients.Web or IdentityModuleConstants.ExternalLogin.Clients.ZolaLight;
 }

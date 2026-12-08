@@ -1,35 +1,36 @@
 using System.ComponentModel.DataAnnotations;
-using System.Text.Json.Serialization;
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Profile.Common;
+using Nedo.AspNet.Request.Validation.Attributes.Date;
 
 namespace Fookbase.Api.Modules.Profile.DTOs.Requests;
 
-[ValidProfileBirthDate]
-public sealed record UpdateUserProfileRequest(
-
+public sealed record UpdateUserProfileRequest
+{
     [Required(ErrorMessage = "Tên hiển thị là bắt buộc.")]
-    [TrimmedStringLength(20, ErrorMessage = "Tên hiển thị không được vượt quá 20 ký tự.")]
-    string DisplayName,
+    [TrimmedStringLength(50, ErrorMessage = "Tên hiển thị không được vượt quá {1} ký tự.")]
+    public string DisplayName { get; init; } = string.Empty;
 
     [StringLength(500, ErrorMessage = "Giới thiệu không được vượt quá 500 ký tự.")]
-    string? Bio,
+    public string? Bio { get; init; }
 
-    [property: JsonRequired]
-    DateOnly DateOfBirth,
+    [Required(ErrorMessage = "Ngày sinh là bắt buộc.")]
+    [MinAge(13)]
+    public DateOnly? DateOfBirth { get; init; }
 
     [StringLength(100, ErrorMessage = "Thành phố hiện tại không được vượt quá 100 ký tự.")]
-    string? CurrentCity,
+    public string? CurrentCity { get; init; }
 
     [StringLength(100, ErrorMessage = "Quê quán không được vượt quá 100 ký tự.")]
-    string? Hometown = null,
+    public string? Hometown { get; init; }
 
     [StringLength(150, ErrorMessage = "Nơi làm việc không được vượt quá 150 ký tự.")]
-    string? Workplace = null,
+    public string? Workplace { get; init; }
 
     [StringLength(150, ErrorMessage = "Học vấn không được vượt quá 150 ký tự.")]
-    string? Education = null,
+    public string? Education { get; init; }
 
     [StringLength(2048, ErrorMessage = "Website không được vượt quá 2048 ký tự.")]
     [OptionalHttpUrl(ErrorMessage = "Website phải là địa chỉ HTTP hoặc HTTPS hợp lệ.")]
-    string? Website = null);
+    public string? Website { get; init; }
+}

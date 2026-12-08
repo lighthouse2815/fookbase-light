@@ -3,7 +3,7 @@ import type { PagedResponse } from './friends'
 
 export const currentProfileQueryKey = (userId?: string) => ['current-profile', userId] as const
 
-export const maximumDisplayNameLength = 20
+export const maximumDisplayNameLength = 50
 
 interface Birthday {
   month: number

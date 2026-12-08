@@ -1,6 +1,7 @@
 using Fookbase.Api.Modules.Notifications.Domain.Enums;
 using Fookbase.Api.Modules.Notifications.Services;
 using Fookbase.Api.Modules.Stories.Domain.Enums;
+using Fookbase.Api.Modules.Stories.DTOs.Requests;
 using Fookbase.Api.Modules.Stories.DTOs.Responses;
 using Fookbase.Api.Modules.Stories.Entities;
 using Fookbase.Api.Modules.Stories.Repositories;
@@ -19,9 +20,11 @@ public sealed class StoryReactionsService(
     public async Task<StoryResponse> SetReactionAsync(
         Guid actorUserId,
         Guid storyId,
-        string? reactionType,
+        SetStoryReactionRequest request,
         CancellationToken cancellationToken = default)
     {
+        var reactionType = request.Type;
+
         if (!TryParseReaction(reactionType, out var parsedReaction))
         {
             throw new BusinessException(ErrorCode.INVALID_STORY_REACTION);

@@ -114,11 +114,13 @@ public sealed class ReportsService(
             await reportsRepository.CountPendingReportsAsync(cancellationToken));
 
     public async Task<PagedResponse<ModerationReportResponse>> GetReportsAsync(
-        string? status,
-        int offset,
-        int limit,
+        AdminReportPageRequest request,
         CancellationToken cancellationToken = default)
     {
+        var status = request.Status;
+        var offset = request.Offset;
+        var limit = request.Limit;
+
         ContentReportStatus? parsedStatus = string.IsNullOrWhiteSpace(status)
             ? null : Enum.Parse<ContentReportStatus>(status, true);
 
@@ -142,9 +144,11 @@ public sealed class ReportsService(
 
     public async Task<ModerationReportResponse> UpdateReportStatusAsync(
         Guid reportId,
-        string? status,
+        UpdateReportStatusRequest request,
         CancellationToken cancellationToken = default)
     {
+        var status = request.Status;
+
         var parsedStatus = Enum.Parse<ContentReportStatus>(status!, true);
 
         var report = await reportsRepository.FindReportForUpdateAsync(reportId, cancellationToken);

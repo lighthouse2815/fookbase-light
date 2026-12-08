@@ -1,5 +1,6 @@
 using Fookbase.Api.Modules.Friends.Services;
 using Fookbase.Api.Modules.Groups.Common;
+using Fookbase.Api.Modules.Groups.DTOs.Requests;
 using Fookbase.Api.Modules.Groups.DTOs.Responses;
 using Fookbase.Api.Modules.Groups.Mappers;
 using Fookbase.Api.Modules.Groups.Repositories;
@@ -20,10 +21,12 @@ public sealed class GroupPostsService(
 {
     public async Task<GroupFeedPageResponse> GetFeedAsync(
         Guid actorUserId,
-        string? cursorValue,
-        int limit,
+        GroupPageRequest request,
         CancellationToken cancellationToken = default)
     {
+        var cursorValue = request.Cursor;
+        var limit = request.Limit;
+
         var cursor = GroupCursor.DecodeOrNull(cursorValue);
         var blockedUserIds = (await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
         var joinedGroupIds = groupsRepository.QueryJoinedGroupIds(actorUserId);
@@ -77,10 +80,12 @@ public sealed class GroupPostsService(
     public async Task<GroupCursorPageResponse<PostResponse>> GetPostsAsync(
         Guid groupId,
         Guid? viewerUserId,
-        string? cursorValue,
-        int limit,
+        GroupPageRequest request,
         CancellationToken cancellationToken = default)
     {
+        var cursorValue = request.Cursor;
+        var limit = request.Limit;
+
         var group = await groupsRepository.FindActiveGroupAsync(groupId, cancellationToken);
         if (group is null ||
             !await groupPostAccessService.CanViewGroupAsync(group, viewerUserId, cancellationToken))

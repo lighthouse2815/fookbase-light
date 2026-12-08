@@ -2,17 +2,18 @@ using Fookbase.Api.Modules.Identity.Repositories;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Fookbase.Api.Modules.Admin.Services;
 using Fookbase.Api.Modules.Identity.Common;
+using Fookbase.Api.Modules.Identity.Config;
 using Fookbase.Api.Modules.Identity.Domain.Enums;
+using Fookbase.Api.Modules.Identity.DTOs.Requests;
 using Fookbase.Api.Modules.Identity.DTOs.Responses;
 using Fookbase.Api.Modules.Identity.Entities;
-using Fookbase.Api.Modules.Profile.Services;
 using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using Volo.Abp.Domain.Repositories;
 
 namespace Fookbase.Api.Modules.Identity.Services;
 
@@ -20,16 +21,26 @@ public sealed record GoogleCompletionResult(string Code, string? Mode, string? E
 
 public sealed class GoogleAuthenticationService(
     UserManager<User> userManager,
-    IdentityRepository repository,
-    FookbaseUnitOfWork unitOfWork,
-    UserProfileService userProfileService,
-    UserPrivacySettingsService privacySettingsService,
+    UserAccountService userAccountService,
+    ExternalLoginTicketRepository externalLoginTicketRepository,
+    FookbaseUnitOfWork fookbaseUnitOfWork,
     AuthenticationService authenticationService,
-    AccountModerationService accountModerationService,
-    IDataProtectionProvider protectionProvider,
-    TimeProvider timeProvider)
+    GoogleAuthenticationOptions googleAuthenticationOptions,
+    IDataProtectionProvider dataProtectionProvider)
 {
     private const string RegistrationCodePrefix = "register.";
+
+    internal string RequireSupportedWebClient(string? client)
+    {
+        if (!googleAuthenticationOptions.Enabled)
+        {
+            throw new BusinessException(ErrorCode.GOOGLE_UNAVAILABLE);
+        }
+
+        return client is IdentityModuleConstants.ExternalLogin.Clients.Web or IdentityModuleConstants.ExternalLogin.Clients.ZolaLight
+            ? client
+            : throw new BusinessException(ErrorCode.INVALID_GOOGLE_CLIENT);
+    }
 
     public async Task<GoogleCompletionResult> CreateCompletionAsync(
         string client,
@@ -87,8 +98,8 @@ public sealed class GoogleAuthenticationService(
             throw InvalidRegistrationField("dateOfBirth", "Ngày sinh là bắt buộc.");
         }
 
-        var now = timeProvider.GetUtcNow();
-        if (!IdentityInputValidator.IsOldEnoughToRegister(birthDate, now))
+        var now = DateTimeOffset.UtcNow;
+        if (!IdentityInputValidator.IsOldEnoughToRegister(birthDate))
         {
             throw InvalidRegistrationField(
                 "dateOfBirth",
@@ -100,9 +111,8 @@ public sealed class GoogleAuthenticationService(
             throw InvalidRegistrationField("gender", "Vui lòng chọn giới tính hoặc Không muốn tiết lộ.");
         }
 
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        if (await userManager.FindByLoginAsync(IdentityModuleConstants.ExternalLogin.GoogleScheme, registration.ProviderKey) is not null ||
-            await userManager.FindByEmailAsync(registration.Email) is not null)
+        await using var transaction = await fookbaseUnitOfWork.BeginTransactionAsync(cancellationToken);
+        if (await userManager.FindByLoginAsync(IdentityModuleConstants.ExternalLogin.GoogleScheme, registration.ProviderKey) is not null)
         {
             throw new BusinessException(ErrorCode.GOOGLE_REGISTRATION_CONFLICT);
         }
@@ -114,15 +124,13 @@ public sealed class GoogleAuthenticationService(
             {
                 EmailConfirmed = true
             };
-            var createUser = await authenticationService.CreateUserWithDefaultRoleAsync(user);
-            if (!createUser.Succeeded)
-            {
-                throw new BusinessException(ErrorCode.GOOGLE_REGISTRATION_CONFLICT);
-            }
+            await userAccountService.CreateUserAsync(
+                user,
+                birthDate,
+                profileGender,
+                username,
+                cancellationToken);
 
-            await userProfileService.EnsureCreatedAsync(
-                user.Id, birthDate, profileGender,username, cancellationToken: cancellationToken);
-            await privacySettingsService.EnsureCreatedAsync(user.Id, cancellationToken);
             var addLogin = await userManager.AddLoginAsync(user, new UserLoginInfo(
                 IdentityModuleConstants.ExternalLogin.GoogleScheme,
                 registration.ProviderKey,
@@ -136,6 +144,11 @@ public sealed class GoogleAuthenticationService(
             await transaction.CommitAsync(cancellationToken);
             return result;
         }
+        catch (BusinessException exception) when (exception.Error.Code == ErrorCode.DUPLICATE_CONTACT.Code ||
+            exception.Error.Code == ErrorCode.REGISTRATION_CREATION_FAILED.Code)
+        {
+            throw new BusinessException(ErrorCode.GOOGLE_REGISTRATION_CONFLICT, innerException: exception);
+        }
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException
             { SqlState: PostgresErrorCodes.UniqueViolation })
         {
@@ -143,7 +156,19 @@ public sealed class GoogleAuthenticationService(
         }
     }
 
-    public async Task<object> ExchangeAsync(
+    public Task<LoginResponse> ExchangeAsync(
+        GoogleCompletionRequest request,
+        string? userAgent,
+        CancellationToken cancellationToken = default) =>
+        ExchangeAsync(
+            request.Code,
+            RequireSupportedWebClient(request.Client),
+            request.DateOfBirth,
+            request.Gender,
+            userAgent,
+            cancellationToken);
+
+    public async Task<LoginResponse> ExchangeAsync(
         string code,
         string client,
         DateOnly? dateOfBirth,
@@ -168,15 +193,21 @@ public sealed class GoogleAuthenticationService(
         }
 
         var user = await userManager.FindByIdAsync(completion.UserId.ToString());
-        return user is null
-            ? throw new BusinessException(ErrorCode.INVALID_GOOGLE_COMPLETION)
-            : await authenticationService.CompleteExternalLoginAsync(
-                user,
-                userAgent,
-                cancellationToken: cancellationToken);
+        return await authenticationService.CompleteLoginAsync(user, userAgent, cancellationToken);
     }
 
-    public async Task<object> LinkExistingAsync(
+    public Task<LoginResponse> LinkExistingAsync(
+        GoogleLinkRequest request,
+        string? userAgent,
+        CancellationToken cancellationToken = default) =>
+        LinkExistingAsync(
+            request.Code,
+            RequireSupportedWebClient(request.Client),
+            request.Password,
+            userAgent,
+            cancellationToken);
+
+    public async Task<LoginResponse> LinkExistingAsync(
         string code,
         string client,
         string password,
@@ -193,12 +224,8 @@ public sealed class GoogleAuthenticationService(
             throw new BusinessException(ErrorCode.INVALID_GOOGLE_COMPLETION);
         }
 
-        var user = await userManager.FindByIdAsync(completion.UserId.ToString());
-        if (user is null || !user.IsActive || await userManager.IsLockedOutAsync(user) ||
-            await accountModerationService.IsUnavailableAsync(user.Id, cancellationToken))
-        {
-            throw new BusinessException(ErrorCode.INVALID_GOOGLE_COMPLETION);
-        }
+        var user = await authenticationService.ValidateLoginUserAsync(
+            await userManager.FindByIdAsync(completion.UserId.ToString()));
 
         if (!await userManager.CheckPasswordAsync(user, password))
         {
@@ -214,12 +241,12 @@ public sealed class GoogleAuthenticationService(
 
         if (user.TwoFactorEnabled)
         {
-            return await authenticationService.CompleteExternalLoginAsync(
+            return await authenticationService.CompleteLoginAsync(
                 user,
                 userAgent,
-                IdentityModuleConstants.ExternalLogin.GoogleScheme,
-                completion.ProviderKey,
-                cancellationToken);
+                cancellationToken,
+                pendingExternalProvider: IdentityModuleConstants.ExternalLogin.GoogleScheme,
+                pendingExternalProviderKey: completion.ProviderKey);
         }
 
         var addLogin = await userManager.AddLoginAsync(user, new UserLoginInfo(
@@ -231,10 +258,7 @@ public sealed class GoogleAuthenticationService(
             throw new BusinessException(ErrorCode.GOOGLE_LINK_FAILED);
         }
 
-        return await authenticationService.CompleteExternalLoginAsync(
-            user,
-            userAgent,
-            cancellationToken: cancellationToken);
+        return await authenticationService.CompleteLoginAsync(user, userAgent, cancellationToken);
     }
 
     private async Task<GoogleCompletionResult> CreateCompletionAsync(
@@ -255,9 +279,9 @@ public sealed class GoogleAuthenticationService(
             providerKey,
             email,
             userId,
-            timeProvider.GetUtcNow());
-        repository.AddExternalLoginTicket(completion);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+            DateTimeOffset.UtcNow);
+        await externalLoginTicketRepository.InsertAsync(completion, cancellationToken: cancellationToken);
+        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
         return purpose == ExternalLoginTicketPurpose.LINK_EXISTING
             ? new GoogleCompletionResult(rawCode, "link", email)
             : new GoogleCompletionResult(rawCode, null);
@@ -282,7 +306,7 @@ public sealed class GoogleAuthenticationService(
     }
 
     private ITimeLimitedDataProtector RegistrationProtector(string client) =>
-        protectionProvider.CreateProtector("Fookbase.GoogleRegistration.v1", client).ToTimeLimitedDataProtector();
+        dataProtectionProvider.CreateProtector("Fookbase.GoogleRegistration.v1", client).ToTimeLimitedDataProtector();
 
     private async Task<ExternalLoginTicket?> FindUsableCompletionAsync(
         string code,
@@ -296,8 +320,9 @@ public sealed class GoogleAuthenticationService(
         }
 
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(code)));
-        var completion = await repository.FindCompletionTicketAsync(hash, client, purpose, cancellationToken);
-        if (completion is null || !completion.IsUsableAt(timeProvider.GetUtcNow()))
+        using var completionTicketWithoutTracking = externalLoginTicketRepository.DisableTracking();
+        var completion = await externalLoginTicketRepository.FindByCodeAsync(hash, client, purpose, cancellationToken);
+        if (completion is null || !completion.IsUsableAt(DateTimeOffset.UtcNow))
         {
             return null;
         }
@@ -313,8 +338,8 @@ public sealed class GoogleAuthenticationService(
         ExternalLoginTicket completion,
         CancellationToken cancellationToken)
     {
-        var now = timeProvider.GetUtcNow();
-        return await repository.TryConsumeCompletionTicketAsync(completion, now, cancellationToken) == 1;
+        var now = DateTimeOffset.UtcNow;
+        return await externalLoginTicketRepository.TryConsumeCompletionTicketAsync(completion, now, cancellationToken) == 1;
     }
 
     private async Task<string> GenerateUsernameAsync(string email, CancellationToken cancellationToken)

@@ -1,4 +1,3 @@
-using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Identity.DTOs.Requests;
 using Fookbase.Api.Modules.Identity.Services;
@@ -11,28 +10,22 @@ namespace Fookbase.Api.Modules.Identity.Controllers;
 [ApiController]
 [Route("api/auth")]
 public sealed class AuthenticationController(
-    AuthenticationService authenticationService) : ControllerBase
+    AuthenticationService authenticationService,
+    UserAccountService userAccountService) : ControllerBase
 {
-
     [HttpPost("login")]
     [AllowAnonymous]
     [EnableRateLimiting("auth-login")]
     public async Task<IResult> LoginAsync(
         LoginRequest request,
-        CancellationToken cancellationToken
-    ){
+        CancellationToken cancellationToken)
+    {
         var result = await authenticationService.LoginAsync(
             request,
             Request.Headers.UserAgent.ToString(),
-            cancellationToken
-        );
+            cancellationToken);
 
-        return Results.Ok(
-            ApiResponse.Success(
-                AuthenticationCookie.Present(HttpContext, result),
-                HttpContext
-            )
-        );
+        return Results.Ok(AuthenticationCookie.Present(HttpContext, result));
     }
 
     [HttpPost("refresh")]
@@ -41,10 +34,12 @@ public sealed class AuthenticationController(
         RefreshRequest request,
         CancellationToken cancellationToken)
     {
-        var token = AuthenticationCookie.ReadRefreshToken(Request, request.RefreshToken);
-        var result = await authenticationService.RefreshAsync(new RefreshRequest(token), cancellationToken);
+        var result = await authenticationService.RefreshAsync(
+            request,
+            AuthenticationCookie.ReadRefreshToken(Request),
+            cancellationToken);
 
-        return Results.Ok(ApiResponse.Success(AuthenticationCookie.Present(HttpContext, result), HttpContext));
+        return Results.Ok(AuthenticationCookie.Present(HttpContext, result));
     }
 
     [HttpPost("logout")]
@@ -55,15 +50,15 @@ public sealed class AuthenticationController(
     {
         var userId = User.GetUserId();
 
-        var token = AuthenticationCookie.ReadRefreshToken(Request, request.RefreshToken);
         await authenticationService.LogoutAsync(
             userId,
-            new LogoutRequest(token),
+            request,
+            AuthenticationCookie.ReadRefreshToken(Request),
             cancellationToken);
 
         AuthenticationCookie.Clear(HttpContext);
 
-        return Results.Ok(ApiResponse.Success(HttpContext));
+        return Results.NoContent();
     }
 
     [HttpGet("me")]
@@ -73,10 +68,10 @@ public sealed class AuthenticationController(
     {
         var userId = User.GetUserId();
 
-        var result = await authenticationService.GetCurrentUserAsync(
+        var result = await userAccountService.GetCurrentUserAsync(
             userId,
             cancellationToken);
 
-        return Results.Ok(ApiResponse.Success(result, HttpContext));
+        return Results.Ok(result);
     }
 }

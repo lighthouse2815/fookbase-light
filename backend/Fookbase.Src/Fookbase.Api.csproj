@@ -14,12 +14,19 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="CloudinaryDotNet" Version="1.29.3" />
+    <PackageReference Include="Nedo.AspNet.Common.Validation.Core" Version="1.9.1" />
+    <PackageReference Include="Nedo.AspNet.Request.Validation" Version="2.0.1" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
     <PackageReference Include="Riok.Mapperly" Version="4.3.1" ExcludeAssets="runtime" PrivateAssets="all" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="10.2.3" />
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.19.2" />
     <PackageReference Include="Volo.Abp.AspNetCore" Version="10.7.1" />
     <PackageReference Include="Volo.Abp.EntityFrameworkCore" Version="10.7.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Nedo only needs ImageSharp for image validation. This project uses its date validator. -->
+    <PrunePackageReference Include="SixLabors.ImageSharp" Version="3.1.12" />
   </ItemGroup>
 
   <PropertyGroup>

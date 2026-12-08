@@ -111,7 +111,7 @@ public sealed class RegistrationChallenge : Entity
         Gender gender,
         DateTimeOffset now)
     {
-        if (ConsumedAtUtc is not null || NextResendAllowedAtUtc > now || !IdentityInputValidator.IsValidSha256Hex(codeHash) || string.IsNullOrWhiteSpace(passwordHash) ||
+        if (NextResendAllowedAtUtc > now || !IdentityInputValidator.IsValidSha256Hex(codeHash) || string.IsNullOrWhiteSpace(passwordHash) ||
             string.IsNullOrWhiteSpace(firstName) || firstName.Trim().Length > 50 ||
             string.IsNullOrWhiteSpace(lastName) || lastName.Trim().Length > 50)
         {
@@ -132,6 +132,7 @@ public sealed class RegistrationChallenge : Entity
         Gender = gender;
         ExpiresAtUtc = now.AddMinutes(10);
         NextResendAllowedAtUtc = now.AddMinutes(1);
+        ConsumedAtUtc = null;
         FailedAttemptCount = 0;
         SendCount++;
         return true;

@@ -2,7 +2,7 @@ import { apiRequest } from './client'
 import type { Friend, PagedResponse } from './friends'
 import { getApiBaseUrl } from '../config/env'
 
-export const maximumDisplayNameLength = 20
+export const maximumDisplayNameLength = 50
 
 interface Birthday {
   month: number

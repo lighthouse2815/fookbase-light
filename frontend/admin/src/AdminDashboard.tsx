@@ -11,6 +11,7 @@ import CommunityPanel from './CommunityPanel'
 import ReportReview from './ReportReview'
 import { ImageAvatar } from './ImageAvatar'
 import UserDetailDialog from './UserDetailDialog'
+import UserModerationDialog, { type UserModerationAction } from './UserModerationDialog'
 import SecurityPanel from './SecurityPanel'
 import AdminAuditLog from './features/admin-audit/AdminAuditLog'
 import AnnouncementsPanel from './features/announcements/AnnouncementsPanel'
@@ -45,6 +46,8 @@ export default function AdminDashboard({ username, onSignOut, onSessionChanged, 
   const [expandedReportId, setExpandedReportId] = useState<string | null>(null)
   const [users, setUsers] = useState<AdminUser[]>([])
   const [detailUserId, setDetailUserId] = useState<string | null>(null)
+  const [userAction, setUserAction] = useState<{ user: AdminUser; action: UserModerationAction } | null>(null)
+  const [userActionError, setUserActionError] = useState<string | null>(null)
   const [userQuery, setUserQuery] = useState('')
   const [userTotal, setUserTotal] = useState(0)
   const [userOffset, setUserOffset] = useState(0)
@@ -199,15 +202,16 @@ export default function AdminDashboard({ username, onSignOut, onSessionChanged, 
     changeReportFilters(defaultReportFilters)
   }
 
-  const moderateUser = async (user: AdminUser, action: 'warn' | 'suspend' | 'unsuspend' | 'disable' | 'enable') => {
-    if (actionId !== null) return
-    if ((action === 'suspend' || action === 'disable') && !window.confirm(`${action === 'suspend' ? t('suspend') : t('disable')} @${user.username}?`)) return
-    let durationHours = 0
-    if (action === 'suspend') {
-      durationHours = Number(window.prompt(t('suspensionDuration'), '24'))
-      if (!Number.isInteger(durationHours) || durationHours < 1 || durationHours > 8760) return
-    }
+  const openUserAction = (user: AdminUser, action: UserModerationAction) => {
+    setUserActionError(null)
+    setUserAction({ user, action })
+  }
+
+  const moderateUser = async (durationHours: number) => {
+    if (userAction === null || actionId !== null) return
+    const { user, action } = userAction
     setActionId(`moderation-${action}-${user.id}`)
+    setUserActionError(null)
     try {
       if (action === 'warn') await adminApi.warnUser(user.id)
       if (action === 'suspend') await adminApi.suspendUser(user.id, durationHours)
@@ -216,13 +220,32 @@ export default function AdminDashboard({ username, onSignOut, onSessionChanged, 
       if (action === 'enable') {
         const state = userStates[user.id]
         const disabledAt = state ? state.disabledAtUtc : user.moderationDisabledAtUtc
-        if (!user.isActive && !disabledAt) await adminApi.updateUserStatus(user.id, true)
-        else await adminApi.enableUser(user.id)
+        if (!user.isActive && !disabledAt) {
+          const updatedUser = await adminApi.updateUserStatus(user.id, true)
+          setUsers((current) => current.map((account) => account.id === user.id
+            ? { ...account, isActive: updatedUser.isActive }
+            : account))
+        } else await adminApi.enableUser(user.id)
       }
-      const state = await adminApi.getModerationState(user.id)
-      setUserStates((current) => ({ ...current, [user.id]: state }))
-      await Promise.all([loadUsers(), loadDashboard()])
-    } catch (requestError) { setError(requestError instanceof ApiError ? requestError.message : t('unableUpdateAccount')) } finally { setActionId(null) }
+    } catch (requestError) {
+      setUserActionError(requestError instanceof ApiError ? requestError.message : t('unableUpdateAccount'))
+      setActionId(null)
+      return
+    }
+
+    const [state, accounts, overview] = await Promise.allSettled([
+      adminApi.getModerationState(user.id),
+      loadUsers(),
+      loadDashboard(),
+    ])
+    if (accounts.status === 'fulfilled') {
+      setUserStates(({ [user.id]: _previous, ...current }) => current)
+    } else if (state.status === 'fulfilled') {
+      setUserStates((current) => ({ ...current, [user.id]: state.value }))
+    }
+    if (accounts.status === 'rejected' || overview.status === 'rejected') setError(t('accountUpdatedRefreshFailed'))
+    setUserAction(null)
+    setActionId(null)
   }
 
   const reloadAfterReportAction = () => {
@@ -361,13 +384,29 @@ export default function AdminDashboard({ username, onSignOut, onSessionChanged, 
             <div className="flex flex-wrap gap-2">
               <button type="button" aria-haspopup="dialog" onClick={() => setDetailUserId(user.id)}
                 className="rounded-lg border border-border bg-surface-2 px-3 py-1.5 text-xs font-semibold">{t('viewUserDetails')}</button>
-              {!user.roles.includes('Admin') && <><button type="button" disabled={actionId !== null} onClick={() => void moderateUser(user, 'warn')} className="rounded-lg border border-border bg-surface-2 px-3 py-1.5 text-xs font-semibold">{t('warn')}</button>{suspendedUntil ? <button type="button" disabled={actionId !== null} onClick={() => void moderateUser(user, 'unsuspend')} className="rounded-lg bg-secondary/15 px-3 py-1.5 text-xs font-semibold text-secondary">{t('unsuspend')}</button> : <button type="button" disabled={actionId !== null} onClick={() => void moderateUser(user, 'suspend')} className="rounded-lg bg-warning/15 px-3 py-1.5 text-xs font-semibold text-warning">{t('suspend')}</button>}{(disabledAt || !user.isActive) ? <button type="button" disabled={actionId !== null} onClick={() => void moderateUser(user, 'enable')} className="rounded-lg bg-secondary/15 px-3 py-1.5 text-xs font-semibold text-secondary">{t('enable')}</button> : <button type="button" disabled={actionId !== null} onClick={() => void moderateUser(user, 'disable')} className="rounded-lg bg-danger/15 px-3 py-1.5 text-xs font-semibold text-danger">{t('disable')}</button>}</>}
+              {!user.roles.includes('Admin') && <>
+                <button type="button" aria-haspopup="dialog" disabled={actionId !== null} onClick={() => openUserAction(user, 'warn')}
+                  className="rounded-lg border border-border bg-surface-2 px-3 py-1.5 text-xs font-semibold">{t('warn')}</button>
+                <button type="button" aria-haspopup="dialog" disabled={actionId !== null}
+                  onClick={() => openUserAction(user, suspendedUntil ? 'unsuspend' : 'suspend')}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${suspendedUntil ? 'bg-secondary/15 text-secondary' : 'bg-warning/15 text-warning'}`}>
+                  {t(suspendedUntil ? 'unsuspend' : 'suspend')}
+                </button>
+                <button type="button" aria-haspopup="dialog" disabled={actionId !== null}
+                  onClick={() => openUserAction(user, disabledAt || !user.isActive ? 'enable' : 'disable')}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${disabledAt || !user.isActive ? 'bg-secondary/15 text-secondary' : 'bg-danger/15 text-danger'}`}>
+                  {t(disabledAt || !user.isActive ? 'enable' : 'disable')}
+                </button>
+              </>}
             </div>
           </article>})}</div>{userOffset < userTotal && <div className="border-t border-border p-4"><button type="button" onClick={() => void searchUsers(true)} disabled={isLoadingUsers} className="w-full rounded-lg border border-border bg-surface-2 py-2 text-sm font-semibold disabled:opacity-60">{isLoadingUsers ? t('loadingAccounts') : t('loadMore')}</button></div>}</section>}
         </>}
           {tab === 'users' && detailUser && <UserDetailDialog
             key={detailUser.id} user={detailUser} moderationState={userStates[detailUser.id]} currentTime={currentTime}
             onClose={() => setDetailUserId(null)} />}
+          {tab === 'users' && userAction && <UserModerationDialog {...userAction}
+            saving={actionId !== null} error={userActionError}
+            onClose={() => setUserAction(null)} onConfirm={(hours) => void moderateUser(hours)} />}
           <footer className="admin-footer">© {new Date().getFullYear()} Fookbase</footer>
         </main>
       </div>

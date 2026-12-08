@@ -13,6 +13,7 @@ using Fookbase.Api.Modules.Posts.Domain.Enums;
 using Fookbase.Api.Modules.Posts.Entities;
 using Fookbase.Api.Modules.Posts.Repositories;
 using Fookbase.Api.Modules.Posts.Services;
+using Fookbase.Api.Modules.Reels.DTOs.Requests;
 using Fookbase.Api.Modules.Reels.DTOs.Responses;
 using Fookbase.Api.Modules.Reels.Entities;
 using Fookbase.Api.Modules.Profile.Repositories;
@@ -39,11 +40,13 @@ public sealed class ReelsService(
 
     public async Task<ReelResponse> CreateAsync(
         Guid actorUserId,
-        string? caption,
-        string privacy,
-        Guid videoMediaId,
+        CreateReelRequest request,
         CancellationToken cancellationToken = default)
     {
+        var caption = request.Caption;
+        var privacy = request.Privacy;
+        var videoMediaId = request.VideoMediaId;
+
         var normalizedCaption = caption?.Trim() ?? string.Empty;
         EnumText.TryParse(privacy, true, out PostPrivacy parsedPrivacy);
 
@@ -91,11 +94,13 @@ public sealed class ReelsService(
 
     public async Task<ReelPageResponse> GetFeedAsync(
         Guid viewerUserId,
-        string? mode,
-        string? cursorValue,
-        int limit,
+        ReelFeedRequest request,
         CancellationToken cancellationToken = default)
     {
+        var mode = request.Mode;
+        var cursorValue = request.Cursor;
+        var limit = request.Limit;
+
         var following = string.Equals(mode, "following", StringComparison.OrdinalIgnoreCase);
 
         var cursor = string.IsNullOrWhiteSpace(cursorValue) ? null : DecodeCursor(cursorValue);
@@ -202,11 +207,13 @@ public sealed class ReelsService(
     public async Task RecordViewAsync(
         Guid viewerUserId,
         Guid reelId,
-        int watchDurationMs,
-        bool completed,
-        bool replayed,
+        CreateReelViewRequest request,
         CancellationToken cancellationToken = default)
     {
+        var watchDurationMs = request.WatchDurationMs;
+        var completed = request.Completed;
+        var replayed = request.Replayed;
+
         var viewer = await CreateRequiredViewerContextAsync(viewerUserId, cancellationToken);
         var reel = await reelsRepository.FindActiveReelAsync(reelId, cancellationToken);
         if (reel is null || !PostVisibility.CanDirectlyAccess(reel, viewer))

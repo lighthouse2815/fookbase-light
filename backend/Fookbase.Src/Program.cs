@@ -39,8 +39,8 @@ using Fookbase.Api.Modules.Games.Services;
 using Fookbase.Api.Modules.Groups.Entities;
 using Fookbase.Api.Modules.Groups.Repositories;
 using Fookbase.Api.Modules.Groups.Services;
-using Fookbase.Api.Modules.Identity.Abstractions;
 using Fookbase.Api.Modules.Identity.Common;
+using Fookbase.Api.Modules.Identity.DTOs.Requests;
 using Fookbase.Api.Modules.Identity.Entities;
 using Fookbase.Api.Modules.Identity.Middleware;
 using Fookbase.Api.Modules.Identity.Repositories;
@@ -82,7 +82,7 @@ using Fookbase.Api.Modules.Stories.Config;
 using Fookbase.Api.Modules.Stories.Entities;
 using Fookbase.Api.Modules.Stories.Repositories;
 using Fookbase.Api.Modules.Stories.Services;
-using Fookbase.Api.Modules.Profile.Common;
+using Fookbase.Api.Modules.Profile.DTOs.Requests;
 using Fookbase.Api.Modules.Profile.Entities;
 using Fookbase.Api.Modules.Profile.Repositories;
 using Fookbase.Api.Modules.Profile.Services;
@@ -166,9 +166,6 @@ var authenticatedReadPermitLimit = builder.Configuration.GetValue("RateLimiting:
 var rateLimitWindowSeconds = builder.Configuration.GetValue("RateLimiting:WindowSeconds", 60);
 var authLoginPermitLimit = builder.Configuration.GetValue("RateLimiting:SensitiveAuth:LoginPermitLimit", 10);
 var authRecoveryPermitLimit = builder.Configuration.GetValue("RateLimiting:SensitiveAuth:RecoveryPermitLimit", 5);
-var authResendVerificationPermitLimit = builder.Configuration.GetValue(
-    "RateLimiting:SensitiveAuth:ResendVerificationPermitLimit",
-    3);
 var authRateLimitWindowSeconds = builder.Configuration.GetValue(
     "RateLimiting:SensitiveAuth:WindowSeconds",
     300);
@@ -181,7 +178,6 @@ if (rateLimitPermitLimit <= 0 ||
     rateLimitWindowSeconds <= 0 ||
     authLoginPermitLimit <= 0 ||
     authRecoveryPermitLimit <= 0 ||
-    authResendVerificationPermitLimit <= 0 ||
     authRateLimitWindowSeconds <= 0 ||
     searchPermitLimit <= 0 ||
     searchRateLimitWindowSeconds <= 0 ||
@@ -245,11 +241,24 @@ builder.Services.AddDbContext<FookbaseDbContext>((provider, options) =>
     }
 });
 builder.Services.AddScoped<FookbaseUnitOfWork>();
+builder.Services.AddSingleton(TimeProvider.System);
 
 // Identity
-builder.Services.AddScoped<IdentityChallengesRepository>(
-    Program.CreateAbpRepository<RegistrationChallenge, IdentityChallengesRepository>);
-builder.Services.AddScoped<IdentityRepository>(Program.CreateAbpRepository<RefreshToken, IdentityRepository>);
+builder.Services.AddScoped<UserRepository>();
+builder.Services.AddScoped<RegistrationChallengeRepository>(
+    Program.CreateAbpRepository<RegistrationChallenge, RegistrationChallengeRepository>);
+builder.Services.AddScoped<ContactChangeChallengeRepository>(
+    Program.CreateAbpRepository<ContactChangeChallenge, ContactChangeChallengeRepository>);
+builder.Services.AddScoped<PasswordResetOtpRepository>(
+    Program.CreateAbpRepository<PasswordResetOtp, PasswordResetOtpRepository>);
+builder.Services.AddScoped<AuthSessionRepository>(
+    Program.CreateAbpRepository<AuthSession, AuthSessionRepository>);
+builder.Services.AddScoped<TwoFactorLoginChallengeRepository>(
+    Program.CreateAbpRepository<TwoFactorLoginChallenge, TwoFactorLoginChallengeRepository>);
+builder.Services.AddScoped<ExternalLoginTicketRepository>(
+    Program.CreateAbpRepository<ExternalLoginTicket, ExternalLoginTicketRepository>);
+builder.Services.AddScoped<RefreshTokenRepository>(
+    Program.CreateAbpRepository<RefreshToken, RefreshTokenRepository>);
 var emailOptions = builder.Configuration.GetSection(IdentityModuleConstants.ConfigurationSections.Email)
     .Get<EmailOptions>() ?? new EmailOptions();
 var smsOptions = builder.Configuration.GetSection(IdentityModuleConstants.ConfigurationSections.Sms)
@@ -340,7 +349,7 @@ builder.Services.AddScoped<NotificationVisibilityService>();
 var googleMobileOptions = googleAuthenticationSection.Get<GoogleMobileOptions>() ?? new GoogleMobileOptions();
 googleMobileOptions.Validate();
 builder.Services.AddSingleton(googleMobileOptions);
-builder.Services.AddSingleton<GoogleMobileFlow>();
+builder.Services.AddScoped<GoogleMobileFlow>();
 builder.Services.AddScoped<PushDevicesRepository>(Program.CreateAbpRepository<PushDevice, PushDevicesRepository>);
 var pushNotificationOptions = builder.Configuration.GetSection(PushNotificationOptions.SectionName)
     .Get<PushNotificationOptions>() ?? new PushNotificationOptions();
@@ -506,7 +515,7 @@ var authenticationBuilder = builder.Services.AddAuthentication(JwtBearerDefaults
 
                 if (!Guid.TryParse(principal.FindFirstValue(JwtRegisteredClaimNames.Sub), out var userId) ||
                     !Guid.TryParse(principal.FindFirstValue("sid"), out var sessionId) ||
-                    !await context.HttpContext.RequestServices.GetRequiredService<IdentityAuthenticationService>()
+                    !await context.HttpContext.RequestServices.GetRequiredService<AuthSessionService>()
                         .IsAdminSessionActiveAsync(userId, sessionId, context.HttpContext.RequestAborted))
                 {
                     context.Fail(ErrorCode.INVALID_ACCESS_TOKEN.Message);
@@ -609,10 +618,6 @@ builder.Services.AddRateLimiter(options =>
         RateLimitPartition.GetFixedWindowLimiter(
             $"auth-password-recovery:{ClientAddress(context)}",
             _ => SensitiveAuthRateLimit(authRecoveryPermitLimit, authRateLimitWindowSeconds)));
-    options.AddPolicy("auth-resend-verification", context =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            $"auth-resend-verification:{ClientAddress(context)}",
-            _ => SensitiveAuthRateLimit(authResendVerificationPermitLimit, authRateLimitWindowSeconds)));
     options.AddPolicy("auth-sensitive", context =>
         RateLimitPartition.GetFixedWindowLimiter(
             $"auth-sensitive:{ClientAddress(context)}",
@@ -653,7 +658,32 @@ builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
         if (ApiResponse.AppliesTo(context.HttpContext))
         {
             var details = invalidBody ? null : new ValidationProblemDetails(context.ModelState).Errors.ToDictionary();
-            var message = details is { Count: > 0 } && context.HttpContext.Request.Path.StartsWithSegments("/api/ai")
+            var dateOfBirthField = nameof(RegistrationStartRequest.DateOfBirth);
+            // Nedo prefixes age errors with its validation code.
+            if (details?.TryGetValue(dateOfBirthField, out var dateOfBirthErrors) == true &&
+                dateOfBirthErrors is [var ageError] &&
+                ageError.StartsWith("\u001eVAL-DAT-010\u001e", StringComparison.Ordinal))
+            {
+                if (context.ActionDescriptor.Parameters.Any(parameter => parameter.ParameterType == typeof(UpdateUserProfileRequest)))
+                {
+                    details.Remove(dateOfBirthField);
+                    if (details.Count == 0)
+                    {
+                        var birthDateError = ErrorCode.PROFILE_MINIMUM_AGE_NOT_MET;
+                        return new BadRequestObjectResult(ApiResponse.Failure(
+                            birthDateError.Code, birthDateError.Message, context.HttpContext));
+                    }
+                }
+                else
+                {
+                    dateOfBirthErrors[0] = $"Bạn phải đủ {IdentityModuleConstants.Challenges.MinimumRegistrationAge} tuổi để đăng ký.";
+                }
+            }
+
+            var requestPath = context.HttpContext.Request.Path;
+            var showValidationDetails = requestPath.StartsWithSegments("/api/ai") ||
+                requestPath.StartsWithSegments("/api/auth/registration/start");
+            var message = details is { Count: > 0 } && showValidationDetails
                 ? string.Join(" ", details.Values.SelectMany(errors => errors).Distinct())
                 : error.Message;
             return new BadRequestObjectResult(ApiResponse.Failure(
@@ -674,7 +704,7 @@ builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
         };
     };
 });
-builder.Services.AddSwaggerGen(options => options.SchemaFilter<PrivacySettingsRequestSchemaFilter>());
+builder.Services.AddSwaggerGen(options => options.SchemaFilter<EnumTextRequestSchemaFilter>());
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
 {
     if (context.ProblemDetails is HttpValidationProblemDetails)
@@ -830,21 +860,23 @@ public partial class Program
         services.AddSingleton(emailOptions);
         services.AddSingleton(googleAuthenticationOptions);
         services.AddSingleton(smsOptions);
-        services.AddSingleton(TimeProvider.System);
-        services.AddHttpClient(nameof(ContactSender), (provider, client) =>
+        services.AddHttpClient(nameof(ContactSenderService), (provider, client) =>
         {
             var options = provider.GetRequiredService<SmsOptions>();
             client.BaseAddress = new Uri(options.BaseUrl.TrimEnd('/') + "/");
             client.Timeout = TimeSpan.FromSeconds(10);
+            client.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", options.AccessToken);
         });
-        services.AddSingleton<ContactSender>();
-        services.AddSingleton<IEmailSender>(provider => provider.GetRequiredService<ContactSender>());
-        services.AddScoped<IContactOtpSender>(provider => provider.GetRequiredService<ContactSender>());
-        services.AddScoped<OtpService>();
+        services.AddSingleton<ContactSenderService>();
+        services.AddScoped<PasswordResetOtpService>();
+    services.AddScoped<PasswordService>();
         services.AddScoped<JwtTokenService>();
         services.AddScoped<IdentityAuthenticationService>();
-        services.AddScoped<AccountSecurityService>();
+        services.AddScoped<AuthSessionService>();
+        services.AddScoped<ContactChangeChallengeService>();
+        services.AddScoped<UserAccountService>();
         services.AddScoped<AccountSettingsService>();
+        services.AddScoped<TwoFactorService>();
         services.AddScoped<GoogleAuthenticationService>();
         services.AddScoped<IGoogleExternalIdentityReader, GoogleExternalIdentityReader>();
         services.AddScoped<RegistrationChallengeService>();

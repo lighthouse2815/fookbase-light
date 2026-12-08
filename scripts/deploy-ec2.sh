@@ -24,7 +24,10 @@ if [[ -n "$running" && $(docker inspect "$running" --format '{{.Image}}') == "$c
   exit 0
 fi
 
-compose up -d --no-build redis
+services=$(compose config --services)
+if grep -Fxq redis <<< "$services"; then
+  compose up -d --no-build redis
+fi
 
 files=$(mktemp -d)
 container=
@@ -49,9 +52,18 @@ postgres() {
   compose exec -T postgres sh -c 'database="$1"; shift; exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$database" "$@"' sh "$database" "$@"
 }
 
-postgres -Atc 'SELECT "MigrationId" FROM "__EFMigrationsHistory" ORDER BY 1' > "$files/applied-ids.txt"
+postgres -At > "$files/applied-ids.txt" <<'SQL'
+SELECT to_regclass('public."__EFMigrationsHistory"') IS NOT NULL AS has_history
+\gset
+\if :has_history
+SELECT "MigrationId" FROM public."__EFMigrationsHistory" ORDER BY 1;
+\endif
+SQL
 while IFS= read -r applied; do
   if ! grep -Fxq -- "$applied" "$files/migration-ids.txt"; then
+    if [[ "$applied" == 20261206053221_InitialFookbaseBaseline ]]; then
+      echo 'Upgrade a restored database copy with scripts/upgrade-fookbase-december-baseline.sql before deploying this image.' >&2
+    fi
     echo "Image does not contain applied migration $applied. Deployment stopped." >&2
     exit 1
   fi
@@ -63,6 +75,11 @@ if [[ -n $(comm -23 "$files/migration-ids.txt" "$files/applied-ids.txt") ]]; the
   backup=$(mktemp "$app_dir/private/before-migration.XXXXXXXX.dump")
   compose exec -T postgres sh -c 'exec pg_dump -Fc -U "$POSTGRES_USER" -d "$1"' sh "$database" > "$backup"
   postgres -q < "$files/migrations.sql"
+  postgres -Atc 'SELECT "MigrationId" FROM public."__EFMigrationsHistory" ORDER BY 1' > "$files/applied-ids.txt"
+  cmp -s "$files/migration-ids.txt" "$files/applied-ids.txt" || {
+    echo 'Database migration history does not match the image after applying migrations.' >&2
+    exit 1
+  }
 fi
 
 if docker image inspect "$production_image" >/dev/null 2>&1; then

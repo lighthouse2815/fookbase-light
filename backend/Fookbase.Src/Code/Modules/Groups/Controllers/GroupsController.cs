@@ -40,7 +40,7 @@ public sealed class GroupsController(
     public async Task<IResult> GetMineAsync(
         [FromQuery] GroupPageRequest request,
         CancellationToken cancellationToken) =>
-        Results.Ok(await groupsService.GetMineAsync(User.GetUserId(), request.Cursor, request.Limit, cancellationToken));
+        Results.Ok(await groupsService.GetMineAsync(User.GetUserId(), request, cancellationToken));
 
     [AllowAnonymous]
     [HttpGet("discover")]
@@ -49,19 +49,19 @@ public sealed class GroupsController(
         [FromQuery] GroupPageRequest request,
         CancellationToken cancellationToken,
         string? query = null) =>
-        Results.Ok(await groupsService.DiscoverAsync(User.GetUserIdOrNull(), query, request.Cursor, request.Limit, cancellationToken));
+        Results.Ok(await groupsService.DiscoverAsync(User.GetUserIdOrNull(), query, request, cancellationToken));
 
     [HttpGet("feed")]
     public async Task<IResult> GetFeedAsync(
         [FromQuery] GroupPageRequest request,
         CancellationToken cancellationToken) =>
-        Results.Ok(await groupPostsService.GetFeedAsync(User.GetUserId(), request.Cursor, request.Limit, cancellationToken));
+        Results.Ok(await groupPostsService.GetFeedAsync(User.GetUserId(), request, cancellationToken));
 
     [HttpGet("invites/mine")]
     public async Task<IResult> GetMyInvitesAsync(
         [FromQuery] GroupPageRequest request,
         CancellationToken cancellationToken) =>
-        Results.Ok(await groupInvitationsService.GetMyInvitesAsync(User.GetUserId(), request.Cursor, request.Limit, cancellationToken));
+        Results.Ok(await groupInvitationsService.GetMyInvitesAsync(User.GetUserId(), request, cancellationToken));
 
     [AllowAnonymous]
     [HttpGet("{groupId:guid}/cover")]
@@ -122,8 +122,7 @@ public sealed class GroupsController(
         Results.Ok(await groupMembershipService.GetMembersAsync(
             groupId,
             User.GetUserIdOrNull(),
-            request.Cursor,
-            request.Limit,
+            request,
             cancellationToken));
 
     [HttpPatch("{groupId:guid}/members/{userId:guid}/role")]
@@ -157,8 +156,7 @@ public sealed class GroupsController(
         Results.Ok(await groupMembershipService.GetJoinRequestsAsync(
             User.GetUserId(),
             groupId,
-            request.Cursor,
-            request.Limit,
+            request,
             cancellationToken));
 
     [HttpPost("{groupId:guid}/join-requests/{requestId:guid}/approve")]
@@ -257,8 +255,7 @@ public sealed class GroupsController(
         Results.Ok(await groupPostsService.GetPostsAsync(
             groupId,
             User.GetUserIdOrNull(),
-            request.Cursor,
-            request.Limit,
+            request,
             cancellationToken));
 
     [HttpPost("{groupId:guid}/posts")]

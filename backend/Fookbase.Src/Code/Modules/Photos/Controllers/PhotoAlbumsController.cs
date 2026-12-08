@@ -54,8 +54,8 @@ public sealed class PhotoAlbumsController(PhotoAlbumService photoAlbumService, A
         AddAlbumMediaRequest request,
         CancellationToken cancellationToken)
     {
-        var albumMedia = await albumMediaService.AddMediaAsync(User.GetUserId(), albumId, request.MediaId, cancellationToken);
-        return Results.Created($"/api/albums/{albumId}/media/{request.MediaId}", albumMedia);
+        var albumMedia = await albumMediaService.AddMediaAsync(User.GetUserId(), albumId, request, cancellationToken);
+        return Results.Created($"/api/albums/{albumId}/media/{albumMedia.MediaId}", albumMedia);
     }
 
     [HttpGet("{albumId:guid}/media")]

@@ -32,7 +32,7 @@ public sealed class SearchController(SearchService searchService) : ControllerBa
         [FromQuery] SearchRequest request,
         CancellationToken cancellationToken) =>
         ExecuteSearchAsync(userId => searchService.SearchAsync(
-            userId, request.Query, request.Type, request.Cursor, request.Limit, cancellationToken));
+            userId, request, cancellationToken));
 
     [HttpGet("suggestions")]
     [EnableRateLimiting("search")]
@@ -40,7 +40,7 @@ public sealed class SearchController(SearchService searchService) : ControllerBa
         [FromQuery] SearchSuggestionsRequest request,
         CancellationToken cancellationToken) =>
         ExecuteSearchAsync(userId => searchService.GetSuggestionsAsync(
-            userId, request.Query, request.Limit, cancellationToken));
+            userId, request, cancellationToken));
 
     private async Task<IResult> ExecuteSearchAsync<T>(Func<Guid, Task<T>> execute)
     {

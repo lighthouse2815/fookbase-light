@@ -69,8 +69,10 @@ public sealed class AlbumMediaService(
         return AlbumMediaMapper.ToPhotoDetailResponse(albumMedia, album.OwnerUserId, mediaReadUrl.Url);
     }
 
-    public async Task<AlbumMediaResponse> AddMediaAsync(Guid actorUserId, Guid albumId, Guid mediaId, CancellationToken cancellationToken = default)
+    public async Task<AlbumMediaResponse> AddMediaAsync(Guid actorUserId, Guid albumId, AddAlbumMediaRequest request, CancellationToken cancellationToken = default)
     {
+        var mediaId = request.MediaId;
+
         var album = await photoAlbumService.GetOwnedAlbumAsync(albumId, actorUserId, cancellationToken);
         if (album.AlbumType != PhotoAlbumType.CUSTOM)
         {

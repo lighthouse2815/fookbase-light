@@ -1,4 +1,5 @@
 using Fookbase.Api.Modules.Admin.Repositories;
+using Fookbase.Api.Modules.Admin.DTOs.Requests;
 using Fookbase.Api.Modules.Admin.DTOs.Responses;
 using Fookbase.Api.Modules.Admin.Domain.Enums;
 using Fookbase.Api.Modules.Posts.DTOs.Responses;
@@ -10,10 +11,16 @@ namespace Fookbase.Api.Modules.Admin.Services;
 public sealed class AdministrationUseCase(
     AdministrationService administrationService,
     ReportsService reportsService,
+    ModerationService moderationService,
     PostsService postsService,
     HashtagsService hashtagsService,
     AdminRepository adminRepository)
 {
+    public async Task<object> GetReportsAsync(AdminReportPageRequest request, CancellationToken cancellationToken) =>
+        !string.IsNullOrWhiteSpace(request.Cursor) || !string.IsNullOrWhiteSpace(request.TargetType)
+            ? await moderationService.GetQueueAsync(request, cancellationToken)
+            : await reportsService.GetReportsAsync(request, cancellationToken);
+
     public async Task<AdminDashboardResponse> GetDashboardAsync(
         CancellationToken cancellationToken = default)
     {

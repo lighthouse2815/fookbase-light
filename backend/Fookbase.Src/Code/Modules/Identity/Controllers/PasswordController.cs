@@ -1,6 +1,5 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Modules.AdminAudit.Common;
 using Fookbase.Api.Modules.Identity.Common;
 using Fookbase.Api.Modules.Identity.DTOs.Requests;
@@ -14,18 +13,31 @@ namespace Fookbase.Api.Modules.Identity.Controllers;
 [ApiController]
 [Route("api/auth/password")]
 public sealed class PasswordController(
-    AccountSecurityService accountSecurityService) : ControllerBase
+    PasswordService passwordService) : ControllerBase
 {
     [HttpPost("forgot")]
     [AllowAnonymous]
     [EnableRateLimiting("auth-password-recovery")]
-    public async Task<IResult> RequestPasswordResetAsync(
+    public async Task<IResult> StartPasswordResetAsync(
         ForgotPasswordRequest request,
         CancellationToken cancellationToken)
     {
-        await accountSecurityService.RequestPasswordResetAsync(request, cancellationToken);
+        await passwordService.StartPasswordResetAsync(
+            request,
+            cancellationToken);
 
-        return Results.Ok(ApiResponse.Success(HttpContext));
+        return Results.NoContent();
+    }
+
+    [HttpPost("verify-code")]
+    [AllowAnonymous]
+    [EnableRateLimiting("auth-password-recovery")]
+    public async Task<IResult> VerifyPasswordResetCodeAsync(
+        VerifyPasswordResetCodeRequest request,
+        CancellationToken cancellationToken)
+    {
+        var token = await passwordService.VerifyPasswordResetCodeAsync(request, cancellationToken);
+        return Results.Ok(new { token });
     }
 
     [HttpPost("reset")]
@@ -39,8 +51,10 @@ public sealed class PasswordController(
             Request.Headers[IdentityModuleConstants.AuthenticationCookie.TransportHeader].ToString(),
             IdentityModuleConstants.AuthenticationCookie.WebTransport,
             StringComparison.OrdinalIgnoreCase);
+
         Guid? currentUserId = null;
         Guid? currentSessionId = null;
+
         if (webTransport && User.Identity?.IsAuthenticated == true &&
             Guid.TryParse(User.FindFirstValue(JwtRegisteredClaimNames.Sub), out var userId) &&
             Guid.TryParse(User.FindFirstValue("sid"), out var sessionId))
@@ -49,12 +63,15 @@ public sealed class PasswordController(
             currentSessionId = sessionId;
         }
 
-        var sessionPreserved = await accountSecurityService.ResetPasswordAsync(
-            request, currentUserId, currentSessionId, cancellationToken);
+        var sessionPreserved = await passwordService.ResetPasswordAsync(
+            request,
+            currentUserId,
+            currentSessionId,
+            cancellationToken);
 
         return sessionPreserved
-            ? Results.Ok(ApiResponse.Success(new { sessionPreserved }, HttpContext))
-            : Results.Ok(ApiResponse.Success(HttpContext));
+            ? Results.Ok(new { sessionPreserved })
+            : Results.NoContent();
     }
 
     [HttpPost("change")]
@@ -66,9 +83,12 @@ public sealed class PasswordController(
     {
         var userId = User.GetUserId();
 
-        var result = await accountSecurityService.ChangePasswordAsync(
-            userId, request, Request.Headers.UserAgent.ToString(), cancellationToken);
+        var result = await passwordService.ChangePasswordAsync(
+            userId,
+            request,
+            Request.Headers.UserAgent.ToString(),
+            cancellationToken);
 
-        return Results.Ok(ApiResponse.Success(AuthenticationCookie.Present(HttpContext, result), HttpContext));
+        return Results.Ok(AuthenticationCookie.Present(HttpContext, result));
     }
 }

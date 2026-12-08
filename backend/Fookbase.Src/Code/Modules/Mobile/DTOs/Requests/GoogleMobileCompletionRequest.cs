@@ -5,10 +5,10 @@ namespace Fookbase.Api.Modules.Mobile.DTOs.Requests;
 public sealed record GoogleMobileCompletionRequest(
 
     [Required(ErrorMessage = "Mã xác thực Google là bắt buộc.")]
-    string? Code,
+    string Code,
 
     [Required(ErrorMessage = "Mã xác minh PKCE là bắt buộc.")]
-    string? Verifier,
+    string Verifier,
 
     string? Password = null,
 

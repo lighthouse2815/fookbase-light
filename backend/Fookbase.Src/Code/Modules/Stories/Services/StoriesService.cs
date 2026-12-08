@@ -8,6 +8,7 @@ using Fookbase.Api.Modules.Messages.Services;
 using Fookbase.Api.Modules.Posts.Domain.Enums;
 using Fookbase.Api.Modules.Profile.Repositories;
 using Fookbase.Api.Modules.Stories.Config;
+using Fookbase.Api.Modules.Stories.DTOs.Requests;
 using Fookbase.Api.Modules.Stories.DTOs.Responses;
 using Fookbase.Api.Modules.Stories.Entities;
 using Fookbase.Api.Modules.Stories.Mappers;
@@ -36,11 +37,13 @@ public sealed class StoriesService(
 
     public async Task<StoryResponse> CreateAsync(
         Guid actorUserId,
-        Guid mediaId,
-        string? caption,
-        string? privacy,
+        CreateStoryRequest request,
         CancellationToken cancellationToken = default)
     {
+        var mediaId = request.MediaId;
+        var caption = request.Caption;
+        var privacy = request.Privacy;
+
         if (caption?.Trim().Length > 2_200)
         {
             throw new BusinessException(ErrorCode.INVALID_STORY_CAPTION);
@@ -108,9 +111,11 @@ public sealed class StoriesService(
     public async Task<MessageResponse> ReplyAsync(
         Guid actorUserId,
         Guid storyId,
-        string? content,
+        CreateStoryReplyRequest request,
         CancellationToken cancellationToken = default)
     {
+        var content = request.Content;
+
         var story = await storiesRepository.FindStoryAsync(storyId, cancellationToken);
         if (story is null || !await CanAccessAsync(story, actorUserId, false, cancellationToken))
         {

@@ -30,8 +30,11 @@ public sealed class MessagesService(
     public const int MaximumLimit = 100;
     public const int MaximumContentLength = 5_000;
 
-    public async Task<MessageHistoryResponse> GetMessagesAsync(Guid actorUserId, Guid conversationId, string? before, int limit, CancellationToken cancellationToken = default)
+    public async Task<MessageHistoryResponse> GetMessagesAsync(Guid actorUserId, Guid conversationId, MessageHistoryRequest request, CancellationToken cancellationToken = default)
     {
+        var before = request.Before;
+        var limit = request.Limit;
+
         var cursor = string.IsNullOrWhiteSpace(before) ? null : MessageCursorCodec.Decode<MessageCursor>(before);
         var (conversation, _) = await conversationsService.GetActiveConversationAccessAsync(actorUserId, conversationId, cancellationToken);
         await conversationsService.EnsureConversationRelationshipAsync(conversation, actorUserId, cancellationToken);
@@ -184,8 +187,10 @@ public sealed class MessagesService(
         await conversationsService.NotifyActiveParticipantsAsync(conversation, actorUserId, "MessageDeleted", new { MessageId = message.Id, ConversationId = message.ConversationId, DeletedAtUtc = message.DeletedAtUtc }, cancellationToken);
     }
 
-    public async Task<IReadOnlyList<MessageResponse>> SearchMessagesAsync(Guid actorUserId, Guid conversationId, string queryText, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<MessageResponse>> SearchMessagesAsync(Guid actorUserId, Guid conversationId, MessageSearchRequest request, CancellationToken cancellationToken = default)
     {
+        var queryText = request.Query;
+
         var query = queryText.Trim();
         var (conversation, _) = await conversationsService.GetActiveConversationAccessAsync(actorUserId, conversationId, cancellationToken);
         await conversationsService.EnsureConversationRelationshipAsync(conversation, actorUserId, cancellationToken);
@@ -210,8 +215,11 @@ public sealed class MessagesService(
         throw new BusinessException(ErrorCode.MESSAGE_MEDIA_ACCESS_DENIED);
     }
 
-    public async Task<PagedResponse<IncomingMessageResponse>> GetUnreadNotificationsAsync(Guid actorUserId, int offset, int limit, CancellationToken cancellationToken = default)
+    public async Task<PagedResponse<IncomingMessageResponse>> GetUnreadNotificationsAsync(Guid actorUserId, MessageNotificationPageRequest request, CancellationToken cancellationToken = default)
     {
+        var offset = request.Offset;
+        var limit = request.Limit;
+
         var blocked = (await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
         var query = messagesRepository.QueryUnreadNotifications(actorUserId, blocked);
         var total = await query.CountAsync(cancellationToken);

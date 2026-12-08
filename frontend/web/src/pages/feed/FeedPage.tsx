@@ -37,6 +37,7 @@ function FeedContent({ userId }: { userId: string }) {
   const [error, setError] = useState<string | null>(null)
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null)
   const [todayBirthdayCount, setTodayBirthdayCount] = useState(0)
+  const feedEndRef = useRef<HTMLDivElement | null>(null)
   const newlyPostedRef = useRef(new Set<string>())
   const requestRef = useRef<AbortController | null>(null)
   const snapshotRef = useRef<{ asOfUtc: string; nextCursor: string | null; mode: FeedMode } | null>(initial)
@@ -96,7 +97,6 @@ function FeedContent({ userId }: { userId: string }) {
       const page = await request(cursor, 20, { signal: controller.signal })
       if (controller.signal.aborted || requestRef.current !== controller) return
       if (append && snapshot?.asOfUtc !== page.asOfUtc) {
-        setNextCursor(null)
         throw new ApiError(t('feedChangedRefresh'), 409)
       }
       snapshotRef.current = { asOfUtc: page.asOfUtc, nextCursor: page.nextCursor, mode }
@@ -112,6 +112,13 @@ function FeedContent({ userId }: { userId: string }) {
       setNextCursor(page.nextCursor)
     } catch (requestError) {
       if (controller.signal.aborted || requestRef.current !== controller) return
+      if (append && requestError instanceof ApiError && (requestError.status === 400 || requestError.status === 409)) {
+        snapshotRef.current = null
+        clearFeedSnapshot()
+        setNextCursor(null)
+        setLoadMoreError(t('feedChangedRefresh'))
+        return
+      }
       const message = requestError instanceof ApiError ? requestError.message : t('unableLoadFeed')
       if (append) setLoadMoreError(message)
       else setError(message)
@@ -138,6 +145,23 @@ function FeedContent({ userId }: { userId: string }) {
       requestRef.current = null
     }
   }, [loadFeed, mode])
+
+  const autoLoadCursor = isLoading || isLoadingMore || error || loadMoreError ? null : nextCursor
+
+  useEffect(() => {
+    const feedEnd = feedEndRef.current
+    if (!feedEnd || autoLoadCursor === null) return
+
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.at(-1)?.isIntersecting) void loadFeed(autoLoadCursor)
+    }, { rootMargin: '0px 0px 600px 0px' })
+    observer.observe(feedEnd)
+
+    return () => {
+      observer.disconnect()
+      observer.takeRecords()
+    }
+  }, [autoLoadCursor, loadFeed])
 
   useEffect(() => { void birthdaysApi.getToday().then((items) => setTodayBirthdayCount(items.length)).catch(() => undefined) }, [])
 
@@ -243,7 +267,7 @@ function FeedContent({ userId }: { userId: string }) {
           {error && <div role="alert" className="rounded-lg bg-[#e41e3f]/10 border border-[#e41e3f]/40 p-3 text-sm text-[#ff8a9b]"><p>{error}</p><button type="button" onClick={() => void loadFeed()} className="mt-2 rounded-md border border-[#ff8a9b]/50 bg-transparent px-3 py-1 text-xs font-semibold text-[#ff8a9b] cursor-pointer">{t('refresh')}</button></div>}
           {isLoading && posts.length > 0 && <p role="status" className="text-sm text-text-muted">{t('feedRefreshing')}</p>}
           {isLoading && posts.length === 0 && <div className="flex flex-col gap-4" aria-label={t('loadingFeed')}><div className="h-52 rounded-xl bg-surface-2 animate-pulse" /><div className="h-52 rounded-xl bg-surface-2 animate-pulse" /></div>}
-          {!isLoading && posts.length === 0 && !error && (
+          {!isLoading && posts.length === 0 && nextCursor === null && !error && !loadMoreError && (
             <div className="flex flex-col items-center gap-3 rounded-xl border border-border bg-surface py-10 px-4 text-center">
               <Mascot
                 directions="/mascots/fox-directions.webp"
@@ -279,7 +303,9 @@ function FeedContent({ userId }: { userId: string }) {
               />
             </div>
           ))}
-          {!isLoading && <PaginationControls hasMore={nextCursor !== null} isLoading={isLoadingMore} error={loadMoreError} label={t('loadMorePosts')} onLoadMore={() => void loadFeed(nextCursor ?? undefined)} />}
+          {isLoadingMore && <p role="status" className="py-3 text-center text-sm text-text-muted">{t('loading')}</p>}
+          {loadMoreError && <PaginationControls hasMore={false} isLoading={isLoadingMore} error={loadMoreError} label={t('loadMorePosts')} onLoadMore={() => void loadFeed(nextCursor ?? undefined)} />}
+          {autoLoadCursor !== null && <div ref={feedEndRef} className="h-px" aria-hidden="true" />}
         </div>
       </div>
     </div>

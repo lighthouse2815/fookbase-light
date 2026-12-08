@@ -7,4 +7,4 @@ public sealed record ForgotPasswordRequest(
 
     [Required(ErrorMessage = "Email hoặc số điện thoại là bắt buộc.")]
     [EmailOrPhoneNumber]
-    string? Identifier);
+    string Identifier);

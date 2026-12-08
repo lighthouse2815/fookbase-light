@@ -25,6 +25,10 @@ public sealed class ConversationsService(
 {
     public const int MaximumGroupSize = 50;
 
+    public Task<ConversationResponse> GetOrCreateDirectConversationAsync(
+        Guid actorUserId, CreateDirectConversationRequest request, CancellationToken cancellationToken = default) =>
+        GetOrCreateDirectConversationAsync(actorUserId, request.UserId, cancellationToken);
+
     public async Task<ConversationResponse> GetOrCreateDirectConversationAsync(Guid actorUserId, Guid participantUserId, CancellationToken cancellationToken = default)
     {
         if (actorUserId == participantUserId)

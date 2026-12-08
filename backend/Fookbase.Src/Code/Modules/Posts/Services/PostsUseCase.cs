@@ -4,6 +4,7 @@ using Fookbase.Api.Modules.Friends.Services;
 using Fookbase.Api.Modules.Groups.Services;
 using Fookbase.Api.Modules.Pages.Services;
 using Fookbase.Api.Modules.Profile.Services;
+using Fookbase.Api.Modules.Posts.DTOs.Requests;
 using Fookbase.Api.Modules.Posts.DTOs.Responses;
 using Fookbase.Api.Shared.Common;
 using Fookbase.Api.Shared.ErrorHandling;
@@ -67,12 +68,14 @@ public sealed class PostsUseCase(
 
     public async Task<PostResponse> CreatePostAsync(
         Guid actorUserId,
-        string content,
-        string? privacy,
-        IReadOnlyList<Guid> mediaIds,
-        string? textBackground = null,
+        CreatePostRequest request,
         CancellationToken cancellationToken = default)
     {
+        var content = request.Content;
+        var privacy = request.Privacy;
+        var mediaIds = request.MediaIds ?? [];
+        var textBackground = request.TextBackground;
+
         var effectivePrivacy = string.IsNullOrWhiteSpace(privacy)
             ? (await privacySettingsService.GetDefaultPostPrivacyAsync(actorUserId, cancellationToken)).ToApiName()
             : privacy;
@@ -136,11 +139,13 @@ public sealed class PostsUseCase(
     public async Task<PostResponse> UpdatePostAsync(
         Guid actorUserId,
         Guid postId,
-        string content,
-        string privacy,
-        IReadOnlyList<Guid> mediaIds,
+        UpdatePostRequest request,
         CancellationToken cancellationToken = default)
     {
+        var content = request.Content;
+        var privacy = request.Privacy;
+        var mediaIds = request.MediaIds ?? [];
+
         var parsedPrivacy = postsService.ValidatePostRequest(content, privacy, mediaIds);
 
         await postsService.EnsurePostOwnerAsync(actorUserId, postId, cancellationToken);
@@ -228,10 +233,12 @@ public sealed class PostsUseCase(
     public async Task<CommentResponse> CreateCommentAsync(
         Guid actorUserId,
         Guid postId,
-        Guid? parentCommentId,
-        string content,
+        CreateCommentRequest request,
         CancellationToken cancellationToken = default)
     {
+        var parentCommentId = request.ParentCommentId;
+        var content = request.Content;
+
         var comment = await commentsService.CreateCommentAsync(
             await CreateRequiredViewerContextAsync(actorUserId, cancellationToken),
             postId,
@@ -247,9 +254,11 @@ public sealed class PostsUseCase(
     public async Task<CommentResponse> UpdateCommentAsync(
         Guid actorUserId,
         Guid commentId,
-        string content,
+        UpdateCommentRequest request,
         CancellationToken cancellationToken = default)
     {
+        var content = request.Content;
+
         var comment = await commentsService.UpdateCommentAsync(actorUserId, commentId, content, cancellationToken);
 
         await mentionsService.SynchronizeCommentMentionsAsync(commentId, actorUserId, cancellationToken);
@@ -310,12 +319,12 @@ public sealed class PostsUseCase(
     public async Task<PostResponse> SetReactionAsync(
         Guid actorUserId,
         Guid postId,
-        string reactionType,
+        SetReactionRequest request,
         CancellationToken cancellationToken = default) =>
         await reactionsService.SetReactionAsync(
             await CreateRequiredViewerContextAsync(actorUserId, cancellationToken),
             postId,
-            reactionType,
+            request.Type,
             cancellationToken);
 
     public async Task<PostResponse> RemoveReactionAsync(
@@ -328,12 +337,12 @@ public sealed class PostsUseCase(
     public async Task<CommentResponse> SetCommentReactionAsync(
         Guid actorUserId,
         Guid commentId,
-        string reactionType,
+        SetReactionRequest request,
         CancellationToken cancellationToken = default) =>
         await reactionsService.SetCommentReactionAsync(
             await CreateRequiredViewerContextAsync(actorUserId, cancellationToken),
             commentId,
-            reactionType,
+            request.Type,
             cancellationToken);
 
     public async Task<CommentResponse> RemoveCommentReactionAsync(

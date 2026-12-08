@@ -26,7 +26,7 @@ jobs:
       - name: Build backend image
         run: |
           docker build --tag "$IMAGE:$GITHUB_SHA" --file backend/Fookbase.Src/Dockerfile .
-          docker run --rm --entrypoint sh "$IMAGE:$GITHUB_SHA" -c 'test -s /app/deploy/migrations.sql && test -s /app/deploy/migration-ids.txt'
+          docker run --rm --entrypoint sh "$IMAGE:$GITHUB_SHA" -c 'test -s /app/deploy/migrations.sql && test -s /app/deploy/migration-ids.txt && test -s /app/deploy/upgrade-fookbase-december-baseline.sql'
       - name: Publish backend image
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}

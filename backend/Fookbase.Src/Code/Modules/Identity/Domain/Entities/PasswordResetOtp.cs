@@ -1,7 +1,7 @@
-using Volo.Abp.Domain.Entities;
 using System.ComponentModel.DataAnnotations;
 using Fookbase.Api.Modules.Identity.Common;
 using Microsoft.EntityFrameworkCore;
+using Volo.Abp.Domain.Entities;
 
 namespace Fookbase.Api.Modules.Identity.Entities;
 
@@ -20,59 +20,64 @@ public sealed class PasswordResetOtp : Entity
     [MaxLength(64)]
     public string CodeHash { get; private set; } = string.Empty;
 
-    public int SendCount { get; private set; }
-
-    public int FailedAttemptCount { get; private set; }
-
-    public DateTimeOffset CreatedAtUtc { get; private set; }
+    public DateTimeOffset IssuedAtUtc { get; private set; }
 
     public DateTimeOffset ExpiresAtUtc { get; private set; }
 
-    public DateTimeOffset NextResendAllowedAtUtc { get; private set; }
+    public DateTimeOffset? ConsumedAtUtc { get; private set; }
+
+    public int FailedAttemptCount { get; private set; }
+
+    public int SendCount { get; private set; }
 
     public DateTimeOffset SendLimitWindowStartedAtUtc { get; private set; }
 
-    public DateTimeOffset? ConsumedAtUtc { get; private set; }
+    private PasswordResetOtp() { }
 
-    private PasswordResetOtp(){}
-
-    public PasswordResetOtp(Guid userId, string phoneNumber, string codeHash, DateTimeOffset now)
+    internal PasswordResetOtp(Guid userId, DateTimeOffset now)
     {
-        IdentityInputValidator.ValidateText(phoneNumber, 32, nameof(phoneNumber));
-        IdentityInputValidator.ValidateSha256Hex(codeHash, "Mã băm OTP", nameof(codeHash));
-
         Id = Guid.NewGuid();
         UserId = userId;
-        PhoneNumber = phoneNumber;
-        CodeHash = codeHash;
-        CreatedAtUtc = now;
-        ExpiresAtUtc = now.AddMinutes(10);
-        NextResendAllowedAtUtc = now.AddMinutes(1);
         SendLimitWindowStartedAtUtc = now;
-        SendCount = 1;
     }
 
     public override object[] GetKeys() => [Id];
 
-    public bool IsUsableAt(DateTimeOffset now) =>
-        ConsumedAtUtc is null && FailedAttemptCount < IdentityModuleConstants.Challenges.MaximumFailedAttempts && ExpiresAtUtc > now;
-
-    public bool TryResend(string codeHash, DateTimeOffset now)
+    internal bool TryIssue(string phoneNumber, string codeHash, DateTimeOffset now)
     {
-        if (ConsumedAtUtc is not null || NextResendAllowedAtUtc > now || !IdentityInputValidator.IsValidSha256Hex(codeHash)) return false;
+        if (SendCount > 0 && IssuedAtUtc.AddMinutes(1) > now) return false;
 
-        (SendLimitWindowStartedAtUtc, SendCount) = IdentityChallengeWindow.ResetIfExpired(
-            SendLimitWindowStartedAtUtc,
-            SendCount,
-            now);
+        var (windowStart, sendCount) = IdentityChallengeWindow.ResetIfExpired(SendLimitWindowStartedAtUtc, SendCount, now);
+        if (sendCount >= IdentityModuleConstants.Challenges.MaximumSendsPerWindow) return false;
 
-        if (SendCount >= IdentityModuleConstants.Challenges.MaximumSendsPerWindow) return false;
-
+        IdentityInputValidator.ValidateText(phoneNumber, 32, nameof(phoneNumber));
+        IdentityInputValidator.ValidateSha256Hex(codeHash, "Mã băm OTP", nameof(codeHash));
+        PhoneNumber = phoneNumber;
         CodeHash = codeHash;
+        IssuedAtUtc = now;
         ExpiresAtUtc = now.AddMinutes(10);
-        NextResendAllowedAtUtc = now.AddMinutes(1);
+        ConsumedAtUtc = null;
         FailedAttemptCount = 0;
-        SendCount++;
+        SendLimitWindowStartedAtUtc = windowStart;
+        SendCount = sendCount + 1;
+        return true;
+    }
+
+    internal bool TryConsume(string phoneNumber, string codeHash, DateTimeOffset now)
+    {
+        if (PhoneNumber != phoneNumber || ConsumedAtUtc is not null || ExpiresAtUtc <= now ||
+            FailedAttemptCount >= IdentityModuleConstants.Challenges.MaximumFailedAttempts)
+        {
+            return false;
+        }
+
+        if (!OtpCode.MatchesHash(CodeHash, codeHash))
+        {
+            FailedAttemptCount++;
+            return false;
+        }
+
+        ConsumedAtUtc = now;
         return true;
     }
 }

@@ -121,13 +121,6 @@ export const authApi = {
       method: 'POST',
       ...jsonBody(details),
     }),
-  verifyEmail: (email: string, token: string) =>
-    apiRequest<void>('/api/auth/email/verify', {
-      method: 'POST',
-      ...jsonBody({ email, token }),
-    }),
-  resendEmailVerification: () =>
-    apiRequest<void>('/api/auth/email/verification', { method: 'POST' }),
   sessions: () => apiRequest<AuthSessionInfo[]>('/api/auth/sessions'),
   revokeSession: (sessionId: string) => apiRequest<void>(`/api/auth/sessions/${sessionId}`, { method: 'DELETE' }),
   revokeOtherSessions: () => apiRequest<void>('/api/auth/sessions/revoke-others', { method: 'POST' }),

@@ -24,7 +24,7 @@ public sealed class StoriesController(
         CancellationToken cancellationToken)
     {
         var story = await storiesService.CreateAsync(
-            User.GetUserId(), request.MediaId, request.Caption, request.Privacy, cancellationToken);
+            User.GetUserId(), request, cancellationToken);
         return Results.Created($"/api/stories/{story.Id}", story);
     }
 
@@ -70,7 +70,7 @@ public sealed class StoriesController(
         Guid storyId,
         SetStoryReactionRequest request,
         CancellationToken cancellationToken) =>
-        Results.Ok(await storyReactionsService.SetReactionAsync(User.GetUserId(), storyId, request.Type, cancellationToken));
+        Results.Ok(await storyReactionsService.SetReactionAsync(User.GetUserId(), storyId, request, cancellationToken));
 
     [HttpDelete("{storyId:guid}/reaction")]
     public async Task<IResult> RemoveReactionAsync(
@@ -87,7 +87,7 @@ public sealed class StoriesController(
         CreateStoryReplyRequest request,
         CancellationToken cancellationToken)
     {
-        var message = await storiesService.ReplyAsync(User.GetUserId(), storyId, request.Content, cancellationToken);
+        var message = await storiesService.ReplyAsync(User.GetUserId(), storyId, request, cancellationToken);
         return Results.Created(
             $"/api/messages/conversations/{message.ConversationId}/messages/{message.Id}", message);
     }
