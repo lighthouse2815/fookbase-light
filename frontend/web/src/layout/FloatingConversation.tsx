@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { mediaApi, type MediaReadUrl } from '../api/media'
 import { messagesApi, type Conversation, type IncomingMessage, type Message } from '../api/messages'
-import { resolveProfileImageUrl, type UserProfile } from '../api/users'
+import { resolveProfileImageUrl, usersApi, type UserProfile } from '../api/users'
 import { useRealtime } from '../realtime/useRealtime'
 
 const reactionChoices = [
@@ -18,6 +19,75 @@ const reactionEmojiMap = new Map<string, { emoji: string; label: string }>(
 )
 
 const composerEmojis = ['👍', '❤️', '😂', '😮', '😢', '😡', '🎉', '🙏', '🔥', '💯', '✨', '👋']
+
+function extractClipboardMediaFiles(clipboardData: DataTransfer | null): File[] {
+  if (!clipboardData) return []
+  const fromItems = Array.from(clipboardData.items ?? [])
+    .filter((item) => item.kind === 'file' && (item.type.startsWith('image/') || item.type.startsWith('video/')))
+    .map((item) => item.getAsFile())
+    .filter((file): file is File => file !== null)
+  if (fromItems.length > 0) return fromItems
+  return Array.from(clipboardData.files ?? [])
+    .filter((file) => file.type.startsWith('image/') || file.type.startsWith('video/'))
+}
+
+function PendingMediaThumb({
+  file,
+  disabled,
+  onRemove,
+}: {
+  file: File
+  disabled: boolean
+  onRemove: () => void
+}) {
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const isVideo = file.type.startsWith('video/')
+  const isImage = file.type.startsWith('image/')
+
+  useEffect(() => {
+    if (!isImage && !isVideo) return
+    const url = URL.createObjectURL(file)
+    let active = true
+    queueMicrotask(() => {
+      if (active) setPreviewUrl(url)
+    })
+    return () => {
+      active = false
+      URL.revokeObjectURL(url)
+    }
+  }, [file, isImage, isVideo])
+
+  return (
+    <div className="relative h-14 w-14 shrink-0">
+      {previewUrl && isVideo ? (
+        <div className="relative h-full w-full overflow-hidden rounded-xl bg-black ring-1 ring-white/15">
+          <video src={previewUrl} muted playsInline className="h-full w-full object-cover opacity-80" />
+          <span aria-hidden="true" className="absolute inset-0 grid place-items-center text-xs text-white">▶</span>
+        </div>
+      ) : previewUrl && isImage ? (
+        <img
+          src={previewUrl}
+          alt={file.name || 'Ảnh đính kèm'}
+          className="h-full w-full rounded-xl object-cover ring-1 ring-white/15"
+        />
+      ) : (
+        <div className="grid h-full w-full place-items-center rounded-xl bg-surface px-1 text-center text-[10px] text-text-muted ring-1 ring-border">
+          <span className="line-clamp-2 break-all">{file.name || 'Tệp'}</span>
+        </div>
+      )}
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={onRemove}
+        aria-label={`Xóa ${file.name || 'tệp đính kèm'}`}
+        title="Xóa"
+        className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full border border-border bg-surface text-xs leading-none text-text shadow-md transition-colors hover:bg-surface-hover disabled:opacity-50"
+      >
+        ×
+      </button>
+    </div>
+  )
+}
 
 function sameMessageDay(left: string, right: string) {
   return new Date(left).toDateString() === new Date(right).toDateString()
@@ -71,24 +141,233 @@ export function ChatAvatar({ name, avatarUrl, sizeClass, dotClass, showPresence,
   )
 }
 
-function MessageAttachment({ mediaId }: { mediaId: string }) {
-  const [media, setMedia] = useState<MediaReadUrl | null>(null)
-  const [failed, setFailed] = useState(false)
+interface LightboxImage {
+  mediaId: string
+  url: string
+}
+
+function ChatImageLightbox({
+  images,
+  initialIndex,
+  onClose,
+}: {
+  images: readonly LightboxImage[]
+  initialIndex: number
+  onClose: () => void
+}) {
+  const [currentIndex, setCurrentIndex] = useState(initialIndex)
+  const safeIndex = Math.min(Math.max(0, currentIndex), Math.max(0, images.length - 1))
+  const activeImage = images[safeIndex]
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onClose()
+      } else if (event.key === 'ArrowLeft' && images.length > 1) {
+        event.preventDefault()
+        setCurrentIndex((index) => (index - 1 + images.length) % images.length)
+      } else if (event.key === 'ArrowRight' && images.length > 1) {
+        event.preventDefault()
+        setCurrentIndex((index) => (index + 1) % images.length)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [images.length, onClose])
+
+  if (!activeImage) return null
+
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Xem ảnh tin nhắn"
+      onClick={onClose}
+      className="fixed inset-0 z-[120] flex items-center justify-center bg-black/90 p-4 backdrop-blur-xs"
+    >
+      <div className="fixed inset-x-0 top-0 z-10 flex items-center justify-between px-4 py-3 text-white">
+        <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-medium tabular-nums">
+          {images.length > 1 ? `${safeIndex + 1} / ${images.length}` : 'Ảnh tin nhắn'}
+        </span>
+        <button
+          type="button"
+          autoFocus
+          onClick={(event) => {
+            event.stopPropagation()
+            onClose()
+          }}
+          aria-label="Đóng xem ảnh"
+          className="grid h-10 w-10 place-items-center rounded-full border-0 bg-white/15 text-xl text-white transition-colors hover:bg-white/25"
+        >
+          ×
+        </button>
+      </div>
+      {images.length > 1 && (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation()
+            setCurrentIndex((index) => (index - 1 + images.length) % images.length)
+          }}
+          aria-label="Ảnh trước"
+          className="fixed left-3 top-1/2 z-10 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full border-0 bg-white/15 text-2xl text-white transition-colors hover:bg-white/25 sm:left-5"
+        >
+          ‹
+        </button>
+      )}
+      <img
+        src={activeImage.url}
+        alt="Ảnh phóng to"
+        onClick={(event) => event.stopPropagation()}
+        className="max-h-[86dvh] max-w-[92vw] rounded-lg object-contain shadow-2xl select-none"
+      />
+      {images.length > 1 && (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation()
+            setCurrentIndex((index) => (index + 1) % images.length)
+          }}
+          aria-label="Ảnh tiếp theo"
+          className="fixed right-3 top-1/2 z-10 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full border-0 bg-white/15 text-2xl text-white transition-colors hover:bg-white/25 sm:right-5"
+        >
+          ›
+        </button>
+      )}
+    </div>,
+    document.body,
+  )
+}
+
+interface ResolvedAttachmentItem {
+  mediaId: string
+  status: 'loading' | 'ready' | 'error'
+  media?: MediaReadUrl
+}
+
+function MessageAttachments({
+  attachments,
+  isMine,
+  hasText,
+  onOpenLightbox,
+}: {
+  attachments: readonly { mediaId: string; sortOrder: number }[]
+  isMine: boolean
+  hasText: boolean
+  onOpenLightbox: (images: readonly LightboxImage[], index: number) => void
+}) {
+  const ordered = useMemo(
+    () => [...attachments].sort((a, b) => a.sortOrder - b.sortOrder),
+    [attachments],
+  )
+  const [items, setItems] = useState<Record<string, ResolvedAttachmentItem>>({})
 
   useEffect(() => {
     let active = true
-    void mediaApi.getReadUrl(mediaId)
-      .then((result) => { if (active) setMedia(result) })
-      .catch(() => { if (active) setFailed(true) })
+    for (const attachment of ordered) {
+      void mediaApi.getReadUrl(attachment.mediaId)
+        .then((result) => {
+          if (!active) return
+          setItems((current) => ({
+            ...current,
+            [attachment.mediaId]: { mediaId: attachment.mediaId, status: 'ready', media: result },
+          }))
+        })
+        .catch(() => {
+          if (!active) return
+          setItems((current) => ({
+            ...current,
+            [attachment.mediaId]: { mediaId: attachment.mediaId, status: 'error' },
+          }))
+        })
+    }
     return () => { active = false }
-  }, [mediaId])
+  }, [ordered])
 
-  if (failed) return <span className="block text-xs opacity-75">Không thể tải tệp đính kèm</span>
-  if (!media) return <span className="block text-xs opacity-75">Đang tải media…</span>
-  if (media.mediaType === 'video') {
-    return <video src={media.url} controls playsInline className="mt-1 max-h-48 w-full rounded-xl bg-black/40" />
-  }
-  return <img src={media.url} alt="" className="mt-1 max-h-48 w-full rounded-xl object-cover" />
+  const resolvedList = ordered.map((attachment) => items[attachment.mediaId] ?? { mediaId: attachment.mediaId, status: 'loading' as const })
+  const videoItems = resolvedList.filter((item) => item.status === 'ready' && item.media?.mediaType === 'video')
+  const nonVideoItems = resolvedList.filter((item) => !(item.status === 'ready' && item.media?.mediaType === 'video'))
+  const lightboxImages: LightboxImage[] = nonVideoItems
+    .filter((item): item is ResolvedAttachmentItem & { media: MediaReadUrl } => item.status === 'ready' && Boolean(item.media?.url))
+    .map((item) => ({ mediaId: item.mediaId, url: item.media.url }))
+
+  const isSingle = nonVideoItems.length === 1
+  const gridColsClass = nonVideoItems.length === 2 || nonVideoItems.length === 4 ? 'grid-cols-2' : 'grid-cols-3'
+
+  return (
+    <div className={`flex flex-col gap-1 ${hasText ? 'mt-1' : ''} ${isMine ? 'items-end' : 'items-start'}`}>
+      {nonVideoItems.length > 0 && (
+        isSingle ? (
+          (() => {
+            const item = nonVideoItems[0]
+            if (item.status === 'error') {
+              return <span className="rounded-2xl border border-border bg-surface-2 px-3 py-2 text-xs text-text-muted">Không thể tải ảnh đính kèm</span>
+            }
+            if (item.status !== 'ready' || !item.media) {
+              return <span className="block h-36 w-44 animate-pulse rounded-2xl bg-surface-2" aria-label="Đang tải ảnh" />
+            }
+            return (
+              <button
+                type="button"
+                onClick={() => onOpenLightbox(lightboxImages, 0)}
+                aria-label="Xem ảnh lớn"
+                className="group/img block overflow-hidden rounded-2xl border border-white/10 bg-surface-2/60 p-0 focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <img
+                  src={item.media.url}
+                  alt="Ảnh đính kèm"
+                  onError={() => setItems((current) => ({ ...current, [item.mediaId]: { mediaId: item.mediaId, status: 'error' } }))}
+                  className="block max-h-60 max-w-full w-auto rounded-2xl object-contain transition-transform duration-150 group-hover/img:scale-[1.01]"
+                />
+              </button>
+            )
+          })()
+        ) : (
+          <div className={`grid w-[min(15.5rem,100%)] ${gridColsClass} gap-0.5 overflow-hidden rounded-2xl border border-white/10 bg-surface-2/50`}>
+            {nonVideoItems.map((item) => {
+              if (item.status === 'error') {
+                return (
+                  <span key={item.mediaId} className="grid aspect-square place-items-center bg-surface-2 p-2 text-center text-[11px] text-text-muted">
+                    Lỗi ảnh
+                  </span>
+                )
+              }
+              if (item.status !== 'ready' || !item.media) {
+                return <span key={item.mediaId} className="aspect-square w-full animate-pulse bg-surface-2" aria-label="Đang tải ảnh" />
+              }
+              const imageIndex = lightboxImages.findIndex((image) => image.mediaId === item.mediaId)
+              return (
+                <button
+                  key={item.mediaId}
+                  type="button"
+                  onClick={() => onOpenLightbox(lightboxImages, Math.max(0, imageIndex))}
+                  aria-label="Xem ảnh lớn"
+                  className="group/img relative aspect-square w-full overflow-hidden border-0 bg-surface-2 p-0 focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <img
+                    src={item.media.url}
+                    alt="Ảnh đính kèm"
+                    onError={() => setItems((current) => ({ ...current, [item.mediaId]: { mediaId: item.mediaId, status: 'error' } }))}
+                    className="h-full w-full object-cover transition-transform duration-150 group-hover/img:scale-105"
+                  />
+                </button>
+              )
+            })}
+          </div>
+        )
+      )}
+      {videoItems.map((item) => (
+        <video
+          key={item.mediaId}
+          src={item.media!.url}
+          controls
+          playsInline
+          className="max-h-56 w-[min(15.5rem,100%)] rounded-2xl bg-black/50"
+        />
+      ))}
+    </div>
+  )
 }
 
 function FloatingMessageItem({
@@ -104,6 +383,7 @@ function FloatingMessageItem({
   onEdit,
   onUnsend,
   onReact,
+  onOpenLightbox,
 }: {
   message: Message
   isMine: boolean
@@ -117,6 +397,7 @@ function FloatingMessageItem({
   onEdit: () => void
   onUnsend: () => void
   onReact: (type: string | null) => Promise<void>
+  onOpenLightbox: (images: readonly LightboxImage[], index: number) => void
 }) {
   const [showActions, setShowActions] = useState(false)
   const [isUpdatingReaction, setIsUpdatingReaction] = useState(false)
@@ -175,21 +456,33 @@ function FloatingMessageItem({
             </span>
           </div>
         )}
-        <div className={`rounded-2xl px-3 py-2 text-sm ${message.deletedAtUtc ? 'border border-border bg-surface-2 italic text-text-muted' : isMine ? 'rounded-br-md bg-linear-to-br from-violet-600 to-blue-600 text-white' : 'rounded-bl-md bg-surface-2 text-text'}`}>
-          {message.deletedAtUtc ? (
+        {message.deletedAtUtc ? (
+          <div className="rounded-2xl border border-border bg-surface-2 px-3 py-2 text-sm italic text-text-muted">
             <p>Tin nhắn đã gỡ</p>
-          ) : (
-            <>
-              {message.content && <p className="whitespace-pre-wrap break-words">{message.content}</p>}
-              {message.attachments?.length ? (
-                <div className="space-y-1">
-                  {message.attachments.map((attachment) => <MessageAttachment key={attachment.mediaId} mediaId={attachment.mediaId} />)}
-                </div>
-              ) : null}
-              {message.editedAtUtc && <span className="mt-0.5 block text-[10px] opacity-70">(đã chỉnh sửa)</span>}
-            </>
-          )}
-        </div>
+          </div>
+        ) : (
+          <>
+            {message.content && (
+              <div className={`rounded-2xl px-3 py-2 text-sm ${isMine ? 'rounded-br-md bg-linear-to-br from-violet-600 to-blue-600 text-white' : 'rounded-bl-md bg-surface-2 text-text'}`}>
+                <p className="whitespace-pre-wrap break-words">{message.content}</p>
+                {message.editedAtUtc && !message.attachments?.length && (
+                  <span className="mt-0.5 block text-[10px] opacity-70">(đã chỉnh sửa)</span>
+                )}
+              </div>
+            )}
+            {message.attachments?.length ? (
+              <MessageAttachments
+                attachments={message.attachments}
+                isMine={isMine}
+                hasText={Boolean(message.content)}
+                onOpenLightbox={onOpenLightbox}
+              />
+            ) : null}
+            {message.editedAtUtc && Boolean(message.attachments?.length) && (
+              <span className="mt-0.5 block px-1 text-[10px] text-text-light">(đã chỉnh sửa)</span>
+            )}
+          </>
+        )}
         {groupedReactions.length > 0 && (
           <div className="relative z-10 -mt-1.5 flex flex-wrap gap-1 px-1">
             {groupedReactions.map((item) => (
@@ -352,6 +645,8 @@ export default function FloatingConversation({
   const [searchQuery, setSearchQuery] = useState('')
   const [searchResults, setSearchResults] = useState<Message[]>([])
   const [isSearching, setIsSearching] = useState(false)
+  const [lightbox, setLightbox] = useState<{ images: readonly LightboxImage[]; index: number } | null>(null)
+  const [typingProfiles, setTypingProfiles] = useState<ReadonlyMap<string, UserProfile>>(new Map())
   const requestRef = useRef(false)
   const historyLoadedRef = useRef(false)
   const sendRef = useRef(false)
@@ -363,11 +658,35 @@ export default function FloatingConversation({
   const readPendingRef = useRef(false)
   const readIdsRef = useRef(new Set<string>())
   const lastTypingSentRef = useRef(0)
-  const { messagesConnectionStatus, messagesRevision, reconnectMessages, typingConversationIds, sendTyping } = useRealtime()
+  const { messagesConnectionStatus, messagesRevision, reconnectMessages, typingUsersByConversation, sendTyping } = useRealtime()
   useLayoutEffect(() => { messagesRef.current = messages }, [messages])
   const name = getConversationDisplayName(conversation, new Map(profile ? [[profile.userId, profile]] : []))
   const initials = name.slice(0, 2).toUpperCase()
-  const isTyping = typingConversationIds.has(conversation.id)
+  const typingUserIds = useMemo(() => typingUsersByConversation.get(conversation.id) ?? [], [conversation.id, typingUsersByConversation])
+  const isTyping = typingUserIds.length > 0
+
+  useEffect(() => {
+    const missingIds = typingUserIds.filter((userId) => userId !== profile?.userId && !typingProfiles.has(userId))
+    if (!missingIds.length) return
+    let active = true
+    void Promise.all(missingIds.map((userId) => usersApi.getById(userId).catch(() => null))).then((resolved) => {
+      if (!active) return
+      const valid = resolved.filter((item): item is UserProfile => item !== null)
+      if (!valid.length) return
+      setTypingProfiles((current) => {
+        const next = new Map(current)
+        valid.forEach((item) => next.set(item.userId, item))
+        return next
+      })
+    })
+    return () => { active = false }
+  }, [profile?.userId, typingProfiles, typingUserIds])
+
+  const activeTypingProfile = typingUserIds.length > 0
+    ? (typingUserIds[0] === profile?.userId ? profile : typingProfiles.get(typingUserIds[0]))
+    : undefined
+  const typingDisplayName = activeTypingProfile?.displayName ?? name
+  const typingInitials = typingDisplayName.slice(0, 2).toUpperCase()
 
   const loadMessages = useCallback(async (offset = 0) => {
     if (requestRef.current) return
@@ -466,7 +785,7 @@ export default function FloatingConversation({
       prependScrollRef.current = null
     } else if (autoScrollRef.current) viewport.scrollTop = viewport.scrollHeight
     readVisible()
-  }, [messages, pendingMessage, readVisible])
+  }, [isTyping, messages, pendingMessage, readVisible])
 
   useEffect(() => {
     document.addEventListener('visibilitychange', readVisible)
@@ -604,7 +923,7 @@ export default function FloatingConversation({
         <ChatAvatar name={name} avatarUrl={profile?.avatarUrl} sizeClass="h-9 w-9 text-xs" dotClass="h-2.5 w-2.5" showPresence={conversation.type !== 'group' && Boolean(conversation.participantUserId)} isOnline={isOnline} />
         <span className="min-w-0 flex-1">
           <strong className="block truncate text-sm text-text">{name}</strong>
-          <small className="block truncate text-xs text-text-muted">{isTyping ? 'Đang nhập…' : isOnline ? 'Đang hoạt động' : 'Ngoại tuyến'}</small>
+          <small className="block truncate text-xs text-text-muted">{conversation.type === 'group' ? 'Nhóm trò chuyện' : isOnline ? 'Đang hoạt động' : 'Ngoại tuyến'}</small>
         </span>
         <button type="button" onClick={() => setShowSearch((current) => !current)} className={`grid h-8 w-8 place-items-center rounded-full border-0 text-sm hover:bg-surface-2 ${showSearch ? 'bg-surface-2 text-primary' : 'bg-transparent text-text-muted'}`} title="Tìm trong đoạn chat" aria-label="Tìm trong đoạn chat">⌕</button>
         <button type="button" disabled={isSending} onClick={onMinimize} className="grid h-8 w-8 place-items-center rounded-full border-0 bg-transparent text-lg text-text-muted hover:bg-surface-2" aria-label="Thu nhỏ đoạn chat">−</button>
@@ -684,10 +1003,32 @@ export default function FloatingConversation({
                 onEdit={() => { setReplyTo(null); setEditingMessage(message); setEditDraft(message.content ?? '') }}
                 onUnsend={() => void unsendMessage(message)}
                 onReact={(type) => updateMessageReaction(message, type)}
+                onOpenLightbox={(images, imageIndex) => setLightbox({ images, index: imageIndex })}
               />
             </div>
           )
         })}
+        {isTyping && (
+          <div
+            role="status"
+            aria-live="polite"
+            aria-label={`${typingDisplayName} đang nhập`}
+            className="flex items-end gap-1.5"
+          >
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-[9px] font-bold text-white">
+              {activeTypingProfile?.avatarUrl ? (
+                <img src={resolveProfileImageUrl(activeTypingProfile.avatarUrl)} alt="" className="h-full w-full object-cover" />
+              ) : (
+                typingInitials
+              )}
+            </span>
+            <div className="inline-flex items-center gap-1 rounded-2xl rounded-bl-md bg-surface-2 px-3 py-2.5">
+              <span className="chat-typing-dot" />
+              <span className="chat-typing-dot" />
+              <span className="chat-typing-dot" />
+            </div>
+          </div>
+        )}
       </div>
       {hasNewMessages && (
         <button type="button" onClick={() => { if (viewportRef.current) viewportRef.current.scrollTop = viewportRef.current.scrollHeight; autoScrollRef.current = true; setHasNewMessages(false); readVisible() }} className="self-center rounded-full border border-border bg-surface-2 px-4 py-2 text-xs text-text">
@@ -711,16 +1052,6 @@ export default function FloatingConversation({
           <button type="button" onClick={() => { setEditingMessage(null); setEditDraft('') }} aria-label="Hủy sửa" className="border-0 bg-transparent text-sm text-text-muted hover:text-text">×</button>
         </div>
       )}
-      {pendingFiles.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 border-t border-border bg-surface-2/50 px-3 py-1.5">
-          {pendingFiles.map((file, index) => (
-            <span key={`${file.name}-${index}`} className="inline-flex items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5 text-[11px] text-text">
-              <span className="max-w-[140px] truncate">{file.name}</span>
-              <button type="button" onClick={() => setPendingFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))} className="border-0 bg-transparent text-text-muted hover:text-text">×</button>
-            </span>
-          ))}
-        </div>
-      )}
       {showEmojiPicker && (
         <div className="flex flex-wrap gap-1 border-t border-border bg-surface-2/80 px-2.5 py-2">
           {composerEmojis.map((emoji) => (
@@ -738,7 +1069,17 @@ export default function FloatingConversation({
           ))}
         </div>
       )}
-      <form onSubmit={(event) => void send(event)} className="flex shrink-0 items-center gap-1.5 border-t border-border bg-surface p-2">
+      <form
+        onSubmit={(event) => void send(event)}
+        onPaste={(event) => {
+          if (editingMessage || isSending) return
+          const mediaFiles = extractClipboardMediaFiles(event.clipboardData)
+          if (!mediaFiles.length) return
+          event.preventDefault()
+          setPendingFiles((current) => [...current, ...mediaFiles].slice(0, 6))
+        }}
+        className="flex shrink-0 items-end gap-1.5 border-t border-border bg-surface p-2"
+      >
         <input
           ref={fileInputRef}
           type="file"
@@ -758,7 +1099,7 @@ export default function FloatingConversation({
             onClick={() => fileInputRef.current?.click()}
             aria-label="Đính kèm ảnh hoặc video"
             title="Đính kèm ảnh hoặc video"
-            className="grid h-8 w-8 shrink-0 place-items-center rounded-full border-0 bg-transparent text-base text-primary hover:bg-surface-2 disabled:opacity-50"
+            className="mb-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full border-0 bg-transparent text-base text-primary hover:bg-surface-2 disabled:opacity-50"
           >
             +
           </button>
@@ -769,32 +1110,65 @@ export default function FloatingConversation({
           onClick={() => setShowEmojiPicker((current) => !current)}
           aria-label="Chèn emoji"
           title="Chèn emoji"
-          className={`grid h-8 w-8 shrink-0 place-items-center rounded-full border-0 text-base hover:bg-surface-2 disabled:opacity-50 ${showEmojiPicker ? 'bg-surface-2 text-primary' : 'bg-transparent text-text-muted'}`}
+          className={`mb-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full border-0 text-base hover:bg-surface-2 disabled:opacity-50 ${showEmojiPicker ? 'bg-surface-2 text-primary' : 'bg-transparent text-text-muted'}`}
         >
           ☺
         </button>
-        <input
-          value={editingMessage ? editDraft : draft}
-          onChange={(event) => {
-            if (editingMessage) setEditDraft(event.target.value)
-            else {
-              onDraftChange(event.target.value)
-              notifyTyping()
-            }
-          }}
-          aria-label={editingMessage ? 'Sửa tin nhắn' : 'Nhập tin nhắn'}
-          placeholder={editingMessage ? 'Nhập nội dung mới' : 'Nhập tin nhắn'}
-          disabled={isSending}
-          className="min-w-0 flex-1 rounded-full border-0 bg-surface-2 px-3 py-2 text-sm text-text outline-none placeholder:text-text-light focus:ring-2 focus:ring-primary disabled:opacity-60"
-        />
+        <div className="min-w-0 flex-1 rounded-2xl bg-surface-2 px-3 py-1.5 transition-shadow focus-within:ring-2 focus-within:ring-primary">
+          {!editingMessage && pendingFiles.length > 0 && (
+            <div className="flex items-center gap-2 overflow-x-auto pb-2 pt-1">
+              {pendingFiles.map((file, index) => (
+                <PendingMediaThumb
+                  key={`${file.name}-${file.size}-${file.lastModified}-${index}`}
+                  file={file}
+                  disabled={isSending}
+                  onRemove={() => setPendingFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))}
+                />
+              ))}
+              {pendingFiles.length < 6 && (
+                <button
+                  type="button"
+                  disabled={isSending}
+                  onClick={() => fileInputRef.current?.click()}
+                  aria-label="Thêm ảnh hoặc video"
+                  title="Thêm ảnh hoặc video"
+                  className="grid h-14 w-14 shrink-0 place-items-center rounded-xl border border-dashed border-border bg-surface/60 text-xl text-text-muted transition-colors hover:bg-surface hover:text-text disabled:opacity-50"
+                >
+                  +
+                </button>
+              )}
+            </div>
+          )}
+          <input
+            value={editingMessage ? editDraft : draft}
+            onChange={(event) => {
+              if (editingMessage) setEditDraft(event.target.value)
+              else {
+                onDraftChange(event.target.value)
+                notifyTyping()
+              }
+            }}
+            aria-label={editingMessage ? 'Sửa tin nhắn' : 'Nhập tin nhắn'}
+            placeholder={editingMessage ? 'Nhập nội dung mới' : 'Aa'}
+            disabled={isSending}
+            className="w-full border-0 bg-transparent py-0.5 text-sm text-text outline-none placeholder:text-text-light disabled:opacity-60"
+          />
+        </div>
         <button
           type="submit"
           disabled={(editingMessage ? !editDraft.trim() : (!draft.trim() && pendingFiles.length === 0)) || isSending}
-          className="rounded-full border-0 bg-primary px-3 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
+          className="mb-0.5 rounded-full border-0 bg-primary px-3 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
         >
           {editingMessage ? 'Lưu' : 'Gửi'}
         </button>
       </form>
+      {lightbox && (
+        <ChatImageLightbox
+          images={lightbox.images}
+          initialIndex={lightbox.index}
+          onClose={() => setLightbox(null)}
+        />
+      )}
     </section>
   )
 }

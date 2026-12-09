@@ -43,12 +43,12 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   const [recentNotificationIds, setRecentNotificationIds] = useState<ReadonlySet<string>>(new Set())
   const [nextNotificationCursor, setNextNotificationCursor] = useState<string | null>(null)
   const [isLoadingMoreNotifications, setIsLoadingMoreNotifications] = useState(false)
-  const [typingConversationIds, setTypingConversationIds] = useState<ReadonlySet<string>>(new Set())
+  const [typingUsersByConversation, setTypingUsersByConversation] = useState<ReadonlyMap<string, readonly string[]>>(new Map())
   const [onlineUserIds, setOnlineUserIds] = useState<ReadonlySet<string>>(new Set())
   const [readAtByConversation, setReadAtByConversation] = useState<ReadonlyMap<string, string>>(new Map())
   const messagesConnectionRef = useRef<ReturnType<HubConnectionBuilder['build']> | null>(null)
   const notificationsConnectionRef = useRef<ReturnType<HubConnectionBuilder['build']> | null>(null)
-  const typingTimeoutsRef = useRef<Map<string, number>>(new Map())
+  const typingTimeoutsRef = useRef<Map<string, Map<string, number>>>(new Map())
   const notificationStateRef = useRef(notificationState)
   const notificationSessionRef = useRef(0)
   const notificationSessionActiveRef = useRef(false)
@@ -333,7 +333,49 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     const notificationAnimationTimeouts = notificationAnimationTimeoutsRef.current
     messagesConnectionRef.current = connection
 
+    const removeTypingUser = (conversationId: string, senderUserId: string) => {
+      const conversationTimeouts = typingTimeouts.get(conversationId)
+      const previousTimeout = conversationTimeouts?.get(senderUserId)
+      if (previousTimeout) {
+        window.clearTimeout(previousTimeout)
+        conversationTimeouts?.delete(senderUserId)
+        if (conversationTimeouts && conversationTimeouts.size === 0) typingTimeouts.delete(conversationId)
+      }
+      setTypingUsersByConversation((current) => {
+        const users = current.get(conversationId)
+        if (!users?.includes(senderUserId)) return current
+        const next = new Map(current)
+        const remaining = users.filter((id) => id !== senderUserId)
+        if (remaining.length > 0) next.set(conversationId, remaining)
+        else next.delete(conversationId)
+        return next
+      })
+    }
+    const markTyping = (conversationId: string, senderUserId: string, isTyping = true) => {
+      if (senderUserId === session.user.id) return
+      if (!isTyping) {
+        removeTypingUser(conversationId, senderUserId)
+        return
+      }
+      let conversationTimeouts = typingTimeouts.get(conversationId)
+      if (!conversationTimeouts) {
+        conversationTimeouts = new Map<string, number>()
+        typingTimeouts.set(conversationId, conversationTimeouts)
+      }
+      const previousTimeout = conversationTimeouts.get(senderUserId)
+      if (previousTimeout) window.clearTimeout(previousTimeout)
+      setTypingUsersByConversation((current) => {
+        const users = current.get(conversationId) ?? []
+        if (users.includes(senderUserId)) return current
+        return new Map(current).set(conversationId, [...users, senderUserId])
+      })
+      const timeoutId = window.setTimeout(() => {
+        removeTypingUser(conversationId, senderUserId)
+      }, 3_000)
+      conversationTimeouts.set(senderUserId, timeoutId)
+    }
     connection.on('MessageReceived', (incomingMessage: IncomingMessage) => {
+      markTyping(incomingMessage.conversation.id, incomingMessage.message.senderUserId, false)
       addIncomingMessages([incomingMessage])
     })
     connection.on('MessageEdited', () => {
@@ -345,31 +387,6 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     connection.on('MessageReactionChanged', () => {
       setMessagesRevision((current) => current + 1)
     })
-    const markTyping = (conversationId: string, senderUserId: string, isTyping = true) => {
-      if (senderUserId === session.user.id) return
-      const previousTimeout = typingTimeouts.get(conversationId)
-      if (previousTimeout) window.clearTimeout(previousTimeout)
-      if (!isTyping) {
-        setTypingConversationIds((current) => {
-          if (!current.has(conversationId)) return current
-          const next = new Set(current)
-          next.delete(conversationId)
-          return next
-        })
-        typingTimeouts.delete(conversationId)
-        return
-      }
-      setTypingConversationIds((current) => new Set(current).add(conversationId))
-      const timeoutId = window.setTimeout(() => {
-        setTypingConversationIds((current) => {
-          const next = new Set(current)
-          next.delete(conversationId)
-          return next
-        })
-        typingTimeouts.delete(conversationId)
-      }, 3_000)
-      typingTimeouts.set(conversationId, timeoutId)
-    }
     connection.on('TypingStarted', (typing: MessageTyping) => {
       markTyping(typing.conversationId, typing.senderUserId, true)
     })
@@ -430,15 +447,18 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       notificationRevisionRef.current += 1
       connection.off('MessageReceived')
       connection.off('TypingStarted')
+      connection.off('TypingChanged')
       connection.off('PresenceSnapshot')
       connection.off('PresenceChanged')
       connection.off('MessagesRead')
       if (messagesConnectionRef.current === connection) messagesConnectionRef.current = null
       notificationsConnection.off('NotificationReceived')
       if (notificationsConnectionRef.current === notificationsConnection) notificationsConnectionRef.current = null
-      for (const timeoutId of typingTimeouts.values()) window.clearTimeout(timeoutId)
+      for (const conversationTimeouts of typingTimeouts.values()) {
+        for (const timeoutId of conversationTimeouts.values()) window.clearTimeout(timeoutId)
+      }
       typingTimeouts.clear()
-      setTypingConversationIds(new Set())
+      setTypingUsersByConversation(new Map())
       setOnlineUserIds(new Set())
       setIncomingMessages([])
       incomingAtRevisionRef.current.clear()
@@ -472,6 +492,11 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     }
   }, [addIncomingMessages, receiveNotification, reloadNotifications, refreshUnreadMessages, session])
 
+  const typingConversationIds = useMemo<ReadonlySet<string>>(
+    () => new Set(typingUsersByConversation.keys()),
+    [typingUsersByConversation],
+  )
+
   const value = useMemo(() => ({
     incomingMessages,
     messagesConnectionStatus,
@@ -490,6 +515,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     latestNotification,
     recentNotificationIds,
     typingConversationIds,
+    typingUsersByConversation,
     onlineUserIds,
     readAtByConversation,
     markConversationRead,
@@ -498,7 +524,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     loadMoreNotifications,
     reloadNotifications,
     sendTyping,
-  }), [messagesConnectionStatus, messagesRevision, reconnectMessages, incomingMessages, isLoadingNotifications, notificationsError, loadMoreNotificationsError, isLoadingMoreNotifications, isMarkingNotificationsRead, isMarkingAllNotificationsRead, latestNotification, recentNotificationIds, loadMoreNotifications, reloadNotifications, markAllNotificationsRead, markConversationRead, markNotificationRead, nextNotificationCursor, notificationState, onlineUserIds, readAtByConversation, sendTyping, typingConversationIds])
+  }), [messagesConnectionStatus, messagesRevision, reconnectMessages, incomingMessages, isLoadingNotifications, notificationsError, loadMoreNotificationsError, isLoadingMoreNotifications, isMarkingNotificationsRead, isMarkingAllNotificationsRead, latestNotification, recentNotificationIds, loadMoreNotifications, reloadNotifications, markAllNotificationsRead, markConversationRead, markNotificationRead, nextNotificationCursor, notificationState, onlineUserIds, readAtByConversation, sendTyping, typingConversationIds, typingUsersByConversation])
 
   return <RealtimeContext.Provider value={value}>{children}</RealtimeContext.Provider>
 }

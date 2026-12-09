@@ -254,5 +254,6 @@ export const messengerApi = {
     })
     return intent.mediaId
   },
+  mediaAccess: (mediaId: string) => request<{ url: string; mediaType?: string }>(`/api/messages/media/${mediaId}/read-url`),
   mediaUrl: (mediaId: string) => request<{ url: string }>(`/api/messages/media/${mediaId}/read-url`).then((result) => result.url),
 }

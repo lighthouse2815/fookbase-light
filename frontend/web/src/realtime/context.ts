@@ -20,6 +20,7 @@ export interface RealtimeContextValue {
   latestNotification: AppNotification | null
   recentNotificationIds: ReadonlySet<string>
   typingConversationIds: ReadonlySet<string>
+  typingUsersByConversation: ReadonlyMap<string, readonly string[]>
   onlineUserIds: ReadonlySet<string>
   readAtByConversation: ReadonlyMap<string, string>
   markConversationRead: (conversationId: string, lastReadMessageId?: string) => Promise<void>

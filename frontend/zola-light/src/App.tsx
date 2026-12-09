@@ -1,5 +1,6 @@
 import { HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr'
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { attachBrandIconHover } from '../../shared/brandIconHover.mts'
 import LoginPage from './LoginPage'
 import { conversationTime, messageClock, messageDay, messageFullTime, sameMessageDay } from './messageTime'
@@ -66,6 +67,61 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
 interface ConversationDraft { content: string; files: File[] }
 const emptyDraft: ConversationDraft = { content: '', files: [] }
 
+function extractClipboardMediaFiles(clipboardData: DataTransfer | null): File[] {
+  if (!clipboardData) return []
+  const fromItems = Array.from(clipboardData.items ?? [])
+    .filter((item) => item.kind === 'file' && (item.type.startsWith('image/') || item.type.startsWith('video/')))
+    .map((item) => item.getAsFile())
+    .filter((file): file is File => file !== null)
+  if (fromItems.length > 0) return fromItems
+  return Array.from(clipboardData.files ?? [])
+    .filter((file) => file.type.startsWith('image/') || file.type.startsWith('video/'))
+}
+
+function PendingMediaThumb({ file, disabled, onRemove }: { file: File; disabled: boolean; onRemove: () => void }) {
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const isVideo = file.type.startsWith('video/')
+  const isImage = file.type.startsWith('image/')
+
+  useEffect(() => {
+    if (!isImage && !isVideo) return
+    const url = URL.createObjectURL(file)
+    let active = true
+    queueMicrotask(() => {
+      if (active) setPreviewUrl(url)
+    })
+    return () => {
+      active = false
+      URL.revokeObjectURL(url)
+    }
+  }, [file, isImage, isVideo])
+
+  return (
+    <div className="pending-media-item">
+      {previewUrl && isVideo ? (
+        <div className="pending-media-video">
+          <video src={previewUrl} muted playsInline />
+          <span aria-hidden="true" className="pending-media-play">▶</span>
+        </div>
+      ) : previewUrl && isImage ? (
+        <img src={previewUrl} alt={file.name || 'Ảnh đính kèm'} className="pending-media-img" />
+      ) : (
+        <span className="pending-media-fallback">{file.name || 'Tệp'}</span>
+      )}
+      <button
+        type="button"
+        className="pending-media-remove"
+        disabled={disabled}
+        aria-label={`Xóa ${file.name || 'tệp đính kèm'}`}
+        title="Xóa"
+        onClick={onRemove}
+      >
+        ×
+      </button>
+    </div>
+  )
+}
+
 interface ComposerProps {
   conversationId: string
   draft: ConversationDraft
@@ -99,15 +155,53 @@ function Composer({ conversationId, draft, sending, onDraftChange, replyTo, onCa
       setBusy(false)
     }
   }
-  return <div className="composer">
+  const appendFiles = (incoming: readonly File[]) => {
+    if (!incoming.length) return
+    onDraftChange({ content, files: [...files, ...incoming].slice(0, 6) })
+  }
+  const handlePaste = (event: React.ClipboardEvent<HTMLElement>) => {
+    if (isBusy) return
+    const mediaFiles = extractClipboardMediaFiles(event.clipboardData)
+    if (!mediaFiles.length) return
+    event.preventDefault()
+    appendFiles(mediaFiles)
+  }
+  return <div className="composer" onPaste={handlePaste}>
     {sendError && <p className="alert" role="alert">{sendError}</p>}
     {replyTo && <div className="replying">Đang trả lời: {replyTo.content ?? 'Tin nhắn đã gỡ'} <button onClick={onCancelReply}>×</button></div>}
-    {files.length > 0 && <div className="pending-files">{files.map((file, index) => <span key={`${file.name}-${index}`}>{file.name}</span>)} <button disabled={isBusy} onClick={() => onDraftChange({ content, files: [] })}>Xóa</button></div>}
     <div className="composer-row">
-      <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" multiple hidden disabled={isBusy} onChange={(event) => { onDraftChange({ content, files: Array.from(event.target.files ?? []) }); event.currentTarget.value = '' }} />
+      <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" multiple hidden disabled={isBusy} onChange={(event) => { appendFiles(Array.from(event.target.files ?? [])); event.currentTarget.value = '' }} />
       <div className="composer-tools"><button className="composer-tool" type="button" title="Đính kèm ảnh hoặc video" aria-label="Đính kèm ảnh hoặc video" disabled={isBusy} onClick={() => inputRef.current?.click()}>▣</button><button className="composer-tool" type="button" title="Gửi ảnh" aria-label="Gửi ảnh" disabled={isBusy} onClick={() => inputRef.current?.click()}>▧</button><span className="composer-gif" aria-hidden="true">GIF</span></div>
-      <textarea value={content} rows={1} disabled={isBusy} placeholder="Aa" aria-label="Nhập tin nhắn" onChange={(event) => { onDraftChange({ content: event.target.value, files }); onTyping() }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send() } }} />
-      <button className="composer-tool emoji-tool" type="button" title="Biểu tượng cảm xúc" aria-label="Biểu tượng cảm xúc" aria-expanded={showEmojiPicker} disabled={isBusy} onClick={() => setShowEmojiPicker((current) => !current)}>☺</button>
+      <div className="composer-input-box">
+        {files.length > 0 && (
+          <div className="pending-media-strip">
+            {files.map((file, index) => (
+              <PendingMediaThumb
+                key={`${file.name}-${file.size}-${file.lastModified}-${index}`}
+                file={file}
+                disabled={isBusy}
+                onRemove={() => onDraftChange({ content, files: files.filter((_, itemIndex) => itemIndex !== index) })}
+              />
+            ))}
+            {files.length < 6 && (
+              <button
+                type="button"
+                className="pending-media-add"
+                disabled={isBusy}
+                aria-label="Thêm ảnh hoặc video"
+                title="Thêm ảnh hoặc video"
+                onClick={() => inputRef.current?.click()}
+              >
+                +
+              </button>
+            )}
+          </div>
+        )}
+        <div className="composer-textarea-row">
+          <textarea value={content} rows={1} disabled={isBusy} placeholder="Aa" aria-label="Nhập tin nhắn" onChange={(event) => { onDraftChange({ content: event.target.value, files }); onTyping() }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send() } }} />
+          <button className="composer-tool emoji-tool" type="button" title="Biểu tượng cảm xúc" aria-label="Biểu tượng cảm xúc" aria-expanded={showEmojiPicker} disabled={isBusy} onClick={() => setShowEmojiPicker((current) => !current)}>☺</button>
+        </div>
+      </div>
       <button className="primary send" aria-label="Gửi tin nhắn" disabled={isBusy || (!content.trim() && files.length === 0)} onClick={() => void send()}>{content.trim() || files.length ? '➤' : '👍'}</button>
     </div>
     {showEmojiPicker && <div className="emoji-picker" role="dialog" aria-label="Chọn biểu tượng cảm xúc">{composerEmojis.map((emoji) => <button key={emoji} type="button" disabled={isBusy} onClick={() => { onDraftChange({ content: `${content}${emoji}`, files }); setShowEmojiPicker(false) }}>{emoji}</button>)}</div>}
@@ -122,8 +216,137 @@ interface SeenReader {
   readAtUtc?: string | null
 }
 
-function MessageBubble({ message, mine, ownReaction, avatar, deliveryStatus, seenReaders, onReply, onEdit, onDelete, onReact }: {
-  message: Message; mine: boolean; ownReaction?: string; avatar?: React.ReactNode; deliveryStatus?: 'sending' | 'sent' | 'seen'; seenReaders?: SeenReader[]; onReply: () => void; onEdit: () => void; onDelete: () => void; onReact: (type: string | null) => Promise<void>
+interface LightboxImage {
+  mediaId: string
+  url: string
+}
+
+function ChatImageLightbox({ images, initialIndex, onClose }: { images: readonly LightboxImage[]; initialIndex: number; onClose: () => void }) {
+  const [currentIndex, setCurrentIndex] = useState(initialIndex)
+  const safeIndex = Math.min(Math.max(0, currentIndex), Math.max(0, images.length - 1))
+  const activeImage = images[safeIndex]
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onClose()
+      } else if (event.key === 'ArrowLeft' && images.length > 1) {
+        event.preventDefault()
+        setCurrentIndex((index) => (index - 1 + images.length) % images.length)
+      } else if (event.key === 'ArrowRight' && images.length > 1) {
+        event.preventDefault()
+        setCurrentIndex((index) => (index + 1) % images.length)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [images.length, onClose])
+
+  if (!activeImage) return null
+
+  return createPortal(
+    <div className="chat-lightbox" role="dialog" aria-modal="true" aria-label="Xem ảnh tin nhắn" onClick={onClose}>
+      <div className="chat-lightbox-header">
+        <span className="chat-lightbox-counter">
+          {images.length > 1 ? `${safeIndex + 1} / ${images.length}` : 'Ảnh tin nhắn'}
+        </span>
+        <button type="button" autoFocus className="chat-lightbox-close" aria-label="Đóng xem ảnh" onClick={(event) => { event.stopPropagation(); onClose() }}>×</button>
+      </div>
+      {images.length > 1 && (
+        <button type="button" className="chat-lightbox-nav prev" aria-label="Ảnh trước" onClick={(event) => { event.stopPropagation(); setCurrentIndex((index) => (index - 1 + images.length) % images.length) }}>‹</button>
+      )}
+      <img src={activeImage.url} alt="Ảnh phóng to" className="chat-lightbox-image" onClick={(event) => event.stopPropagation()} />
+      {images.length > 1 && (
+        <button type="button" className="chat-lightbox-nav next" aria-label="Ảnh tiếp theo" onClick={(event) => { event.stopPropagation(); setCurrentIndex((index) => (index + 1) % images.length) }}>›</button>
+      )}
+    </div>,
+    document.body,
+  )
+}
+
+interface ResolvedAttachment {
+  mediaId: string
+  status: 'loading' | 'ready' | 'error'
+  url?: string
+  mediaType?: string
+}
+
+function MessageAttachments({ attachments, mine, hasText, onOpenLightbox }: {
+  attachments: readonly { mediaId: string; sortOrder: number }[]
+  mine: boolean
+  hasText: boolean
+  onOpenLightbox: (images: readonly LightboxImage[], index: number) => void
+}) {
+  const ordered = useMemo(() => [...attachments].sort((a, b) => a.sortOrder - b.sortOrder), [attachments])
+  const [items, setItems] = useState<Record<string, ResolvedAttachment>>({})
+  const [attempts, setAttempts] = useState<Record<string, number>>({})
+
+  useEffect(() => {
+    let alive = true
+    for (const attachment of ordered) {
+      const attempt = attempts[attachment.mediaId] ?? 0
+      void attempt
+      void messengerApi.mediaAccess(attachment.mediaId).then((result) => {
+        if (!alive) return
+        setItems((current) => ({ ...current, [attachment.mediaId]: { mediaId: attachment.mediaId, status: 'ready', url: result.url, mediaType: result.mediaType } }))
+      }).catch(() => {
+        if (!alive) return
+        setItems((current) => ({ ...current, [attachment.mediaId]: { mediaId: attachment.mediaId, status: 'error' } }))
+      })
+    }
+    return () => { alive = false }
+  }, [ordered, attempts])
+
+  const retryAttachment = (mediaId: string) => {
+    setItems((current) => ({ ...current, [mediaId]: { mediaId, status: 'loading' } }))
+    setAttempts((current) => ({ ...current, [mediaId]: (current[mediaId] ?? 0) + 1 }))
+  }
+
+  const resolvedList = ordered.map((attachment) => items[attachment.mediaId] ?? { mediaId: attachment.mediaId, status: 'loading' as const })
+  const videoItems = resolvedList.filter((item) => item.status === 'ready' && item.mediaType === 'video')
+  const nonVideoItems = resolvedList.filter((item) => !(item.status === 'ready' && item.mediaType === 'video'))
+  const lightboxImages: LightboxImage[] = nonVideoItems
+    .filter((item): item is ResolvedAttachment & { url: string } => item.status === 'ready' && Boolean(item.url))
+    .map((item) => ({ mediaId: item.mediaId, url: item.url }))
+
+  const isSingle = nonVideoItems.length === 1
+  const gridClass = nonVideoItems.length === 2 || nonVideoItems.length === 4 ? 'cols-2' : 'cols-3'
+
+  return <div className={`attachment-gallery ${mine ? 'mine' : ''} ${hasText ? 'with-text' : ''}`}>
+    {nonVideoItems.length > 0 && (isSingle ? (() => {
+      const item = nonVideoItems[0]
+      if (item.status === 'error') {
+        return <span className="attachment-loading" role="alert">Không thể tải tệp đính kèm. <button type="button" onClick={() => retryAttachment(item.mediaId)}>Thử lại</button></span>
+      }
+      if (item.status !== 'ready' || !item.url) {
+        return <span className="attachment-skeleton single" role="status" aria-label="Đang tải media" />
+      }
+      return <button type="button" className="attachment-single-button" aria-label="Xem ảnh lớn" onClick={() => onOpenLightbox(lightboxImages, 0)}>
+        <img src={item.url} alt="Tệp đính kèm" onError={() => setItems((current) => ({ ...current, [item.mediaId]: { mediaId: item.mediaId, status: 'error' } }))} />
+      </button>
+    })() : (
+      <div className={`attachment-grid ${gridClass}`}>
+        {nonVideoItems.map((item) => {
+          if (item.status === 'error') {
+            return <button key={item.mediaId} type="button" className="attachment-grid-error" onClick={() => retryAttachment(item.mediaId)}>Lỗi ảnh · Thử lại</button>
+          }
+          if (item.status !== 'ready' || !item.url) {
+            return <span key={item.mediaId} className="attachment-skeleton tile" aria-label="Đang tải media" />
+          }
+          const imageIndex = lightboxImages.findIndex((image) => image.mediaId === item.mediaId)
+          return <button key={item.mediaId} type="button" className="attachment-grid-item" aria-label="Xem ảnh lớn" onClick={() => onOpenLightbox(lightboxImages, Math.max(0, imageIndex))}>
+            <img src={item.url} alt="Tệp đính kèm" onError={() => setItems((current) => ({ ...current, [item.mediaId]: { mediaId: item.mediaId, status: 'error' } }))} />
+          </button>
+        })}
+      </div>
+    ))}
+    {videoItems.map((item) => <video key={item.mediaId} src={item.url} controls playsInline className="attachment-video" />)}
+  </div>
+}
+
+function MessageBubble({ message, mine, ownReaction, avatar, deliveryStatus, seenReaders, onReply, onEdit, onDelete, onReact, onOpenLightbox }: {
+  message: Message; mine: boolean; ownReaction?: string; avatar?: React.ReactNode; deliveryStatus?: 'sending' | 'sent' | 'seen'; seenReaders?: SeenReader[]; onReply: () => void; onEdit: () => void; onDelete: () => void; onReact: (type: string | null) => Promise<void>; onOpenLightbox: (images: readonly LightboxImage[], index: number) => void
 }) {
   const [showActions, setShowActions] = useState(false)
   const [isUpdatingReaction, setIsUpdatingReaction] = useState(false)
@@ -156,12 +379,21 @@ function MessageBubble({ message, mine, ownReaction, avatar, deliveryStatus, see
         <span>{message.story.isAvailable ? '◉' : '◌'}</span>
         <span><b>{message.story.isAvailable ? 'Story' : 'Story không khả dụng'}</b><small>{message.story.isAvailable ? message.story.caption ?? (message.story.mediaType === 'video' ? 'Video Story' : 'Ảnh Story') : 'Story này đã hết hạn hoặc bạn không còn quyền xem.'}</small></span>
       </div>}
-      <div className={`bubble ${message.deletedAtUtc ? 'deleted' : ''}`}>
-        {message.deletedAtUtc ? 'Tin nhắn đã được gỡ' : <>
-          {message.content && <span>{message.content}</span>}
-          {message.attachments?.length > 0 && <div className="attachment-list">{message.attachments.map((attachment) => <Attachment key={attachment.mediaId} mediaId={attachment.mediaId} />)}</div>}
-        </>}
-      </div>
+      {message.deletedAtUtc ? (
+        <div className="bubble deleted">Tin nhắn đã được gỡ</div>
+      ) : (
+        <>
+          {message.content && <div className="bubble"><span>{message.content}</span></div>}
+          {message.attachments?.length > 0 && (
+            <MessageAttachments
+              attachments={message.attachments}
+              mine={mine}
+              hasText={Boolean(message.content)}
+              onOpenLightbox={onOpenLightbox}
+            />
+          )}
+        </>
+      )}
       {groupedReactions.length > 0 && <div className="reactions">{groupedReactions.map((item) => <button key={item.type} type="button" className={item.reactedByMe ? 'active' : ''} disabled={isUpdatingReaction} aria-label={`${item.label} (${item.count})`} title={item.reactedByMe ? `Bỏ ${item.label}` : item.label} onClick={() => void changeReaction(item.reactedByMe ? null : item.type)}><span>{item.emoji}</span>{item.count > 1 && <b>{item.count}</b>}</button>)}</div>}
       {seenReaders && seenReaders.length > 0 ? (
         <div className="seen-avatars" aria-label="Đã xem">
@@ -185,21 +417,6 @@ function MessageBubble({ message, mine, ownReaction, avatar, deliveryStatus, see
       {mine && <><button type="button" title="Sửa" aria-label="Sửa tin nhắn" onClick={() => { onEdit(); setShowActions(false) }}>✎</button><button type="button" title="Gỡ" aria-label="Gỡ tin nhắn" onClick={() => { onDelete(); setShowActions(false) }}>×</button></>}
     </div>}</div>}
   </article>
-}
-
-function Attachment({ mediaId }: { mediaId: string }) {
-  const [url, setUrl] = useState<string | null>(null)
-  const [failed, setFailed] = useState(false)
-  const [attempt, setAttempt] = useState(0)
-  useEffect(() => {
-    let alive = true
-    setUrl(null)
-    setFailed(false)
-    void messengerApi.mediaUrl(mediaId).then((value) => { if (alive) setUrl(value) }).catch(() => { if (alive) setFailed(true) })
-    return () => { alive = false }
-  }, [mediaId, attempt])
-  if (failed) return <span className="attachment-loading" role="alert">Không thể tải tệp đính kèm. <button type="button" onClick={() => setAttempt((current) => current + 1)}>Thử lại</button></span>
-  return url ? <a href={url} target="_blank" rel="noreferrer"><img src={url} alt="Tệp đính kèm" onError={() => setFailed(true)} /></a> : <span className="attachment-loading" role="status">Đang tải media…</span>
 }
 
 function CreateConversation({ onClose, onDirect, onGroup }: { onClose: () => void; onDirect: (userId: string) => Promise<void>; onGroup: (title: string, ids: string[]) => Promise<void> }) {
@@ -364,7 +581,8 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
   const [nextMessageOffset, setNextMessageOffset] = useState<number | null>(null)
   const [sendingMessageIds, setSendingMessageIds] = useState<ReadonlySet<string>>(new Set())
   const [replyTo, setReplyTo] = useState<Message | null>(null)
-  const [typing, setTyping] = useState(false)
+  const [typingUserIds, setTypingUserIds] = useState<string[]>([])
+  const [lightbox, setLightbox] = useState<{ images: readonly LightboxImage[]; index: number } | null>(null)
   const [onlineIds, setOnlineIds] = useState<ReadonlySet<string>>(new Set())
   const [profiles, setProfiles] = useState<ReadonlyMap<string, UserProfile>>(new Map())
   const [error, setError] = useState<string | null>(null)
@@ -376,6 +594,7 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
   const [confirmation, setConfirmation] = useState<{ title: string; description: string; confirmLabel: string; onConfirm: () => Promise<void> } | null>(null)
   const connectionRef = useRef<ReturnType<HubConnectionBuilder['build']> | null>(null)
   const typingTimeout = useRef<number | null>(null)
+  const remoteTypingTimeoutsRef = useRef<Map<string, number>>(new Map())
   const groupPhotoInputRef = useRef<HTMLInputElement>(null)
   const activeIdRef = useRef(activeId)
   const messageListRef = useRef<HTMLDivElement>(null)
@@ -521,7 +740,9 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
     setReadError(null)
     setHasNewMessages(false)
     setReplyTo(null)
-    setTyping(false)
+    for (const timeoutId of remoteTypingTimeoutsRef.current.values()) window.clearTimeout(timeoutId)
+    remoteTypingTimeoutsRef.current.clear()
+    setTypingUserIds([])
     return () => { messageSessionRef.current += 1 }
   }, [activeId])
   useEffect(() => { if (activeId) void loadMessages(activeId) }, [activeId, loadMessages])
@@ -565,16 +786,35 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
       prependScrollRef.current = null
     } else if (autoScrollRef.current) viewport.scrollTop = viewport.scrollHeight
     readVisibleMessages()
-  }, [messages, readVisibleMessages])
+  }, [messages, typingUserIds.length, readVisibleMessages])
   useEffect(() => {
     document.addEventListener('visibilitychange', readVisibleMessages)
     return () => document.removeEventListener('visibilitychange', readVisibleMessages)
   }, [readVisibleMessages])
   useEffect(() => {
     let isCurrent = true
+    const remoteTypingTimeouts = remoteTypingTimeoutsRef.current
+    const setRemoteTyping = (userId: string, isTyping: boolean) => {
+      if (userId === session.user.id) return
+      const previous = remoteTypingTimeouts.get(userId)
+      if (previous) {
+        window.clearTimeout(previous)
+        remoteTypingTimeouts.delete(userId)
+      }
+      if (!isTyping) {
+        setTypingUserIds((current) => current.includes(userId) ? current.filter((id) => id !== userId) : current)
+        return
+      }
+      setTypingUserIds((current) => current.includes(userId) ? current : [...current, userId])
+      const timeoutId = window.setTimeout(() => {
+        remoteTypingTimeouts.delete(userId)
+        if (isCurrent) setTypingUserIds((current) => current.filter((id) => id !== userId))
+      }, 3_000)
+      remoteTypingTimeouts.set(userId, timeoutId)
+    }
     const connection = new HubConnectionBuilder().withUrl(`${apiBaseUrl}/hubs/messages`, { accessTokenFactory: () => getSession()?.accessToken ?? '' }).withAutomaticReconnect().configureLogging(import.meta.env.DEV ? LogLevel.Warning : LogLevel.Error).build()
     connectionRef.current = connection
-    connection.on('MessageCreated', (message: Message) => { if (message.conversationId === activeIdRef.current) { if (!autoScrollRef.current) setHasNewMessages(true); setMessages((current) => upsertMessage(current, message)) }; void refreshConversationLists().catch(() => undefined) })
+    connection.on('MessageCreated', (message: Message) => { if (message.conversationId === activeIdRef.current) { setRemoteTyping(message.senderUserId, false); if (!autoScrollRef.current) setHasNewMessages(true); setMessages((current) => upsertMessage(current, message)) }; void refreshConversationLists().catch(() => undefined) })
     connection.on('MessageEdited', (message: Message) => { if (message.conversationId === activeIdRef.current) setMessages((current) => upsertMessage(current, message)) })
     connection.on('MessageDeleted', (event: { messageId: string; conversationId: string; deletedAtUtc: string }) => { if (event.conversationId === activeIdRef.current) setMessages((current) => current.map((message) => message.id === event.messageId ? { ...message, content: null, attachments: [], reactions: [], deletedAtUtc: event.deletedAtUtc } : message)) })
     connection.on('MessagesRead', (event: { conversationId: string; readerUserId: string; lastReadMessageId: string; readAtUtc: string }) => {
@@ -595,7 +835,8 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
       if (event.userId === session.user.id) removeConversation(event.conversationId)
       refreshConversations()
     })
-    connection.on('TypingChanged', (event: { conversationId: string; senderUserId: string; isTyping: boolean }) => { if (event.conversationId === activeIdRef.current && event.senderUserId !== session.user.id) { setTyping(event.isTyping); window.setTimeout(() => { if (isCurrent && event.conversationId === activeIdRef.current) setTyping(false) }, 3000) } })
+    connection.on('TypingStarted', (event: { conversationId: string; senderUserId: string }) => { if (event.conversationId === activeIdRef.current) setRemoteTyping(event.senderUserId, true) })
+    connection.on('TypingChanged', (event: { conversationId: string; senderUserId: string; isTyping: boolean }) => { if (event.conversationId === activeIdRef.current) setRemoteTyping(event.senderUserId, event.isTyping) })
     connection.on('PresenceSnapshot', (snapshot: { userIds: string[] }) => setOnlineIds(new Set(snapshot.userIds)))
     connection.on('PresenceChanged', (event: { userId: string; isOnline: boolean }) => setOnlineIds((current) => {
       const next = new Set(current)
@@ -607,7 +848,13 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
     connection.onclose(() => { if (isCurrent) { setConnectionStatus('disconnected'); setOnlineIds(new Set()) } })
     connection.onreconnected(() => { if (!isCurrent) return; setConnectionStatus('connected'); refreshConversations(); if (activeIdRef.current) void loadMessages(activeIdRef.current) })
     void connection.start().then(() => { if (isCurrent) setConnectionStatus('connected') }).catch(() => { if (isCurrent) setConnectionStatus('disconnected') })
-    return () => { isCurrent = false; void connection.stop().catch(() => undefined); if (connectionRef.current === connection) connectionRef.current = null }
+    return () => {
+      isCurrent = false
+      for (const timeoutId of remoteTypingTimeouts.values()) window.clearTimeout(timeoutId)
+      remoteTypingTimeouts.clear()
+      void connection.stop().catch(() => undefined)
+      if (connectionRef.current === connection) connectionRef.current = null
+    }
   }, [loadMessages, refreshConversationLists, refreshConversationSearch, removeConversation, session.user.id])
 
   const reconnect = async () => {
@@ -758,7 +1005,7 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
       <footer><button onClick={() => void onSignOut()}>Đăng xuất</button></footer>
     </aside>
     <section className="chat-pane">{connectionStatus !== 'connected' && <div className="connection-notice" role="status"><span>{connectionStatus === 'disconnected' ? 'Chưa kết nối được tin nhắn trực tiếp.' : 'Đang kết nối lại tin nhắn…'}</span>{connectionStatus === 'disconnected' && <button type="button" onClick={() => void reconnect()}>Thử lại</button>}</div>}{error && <p className="alert">{error}</p>}{active ? <>
-      <header className="chat-header"><button className="mobile-back" aria-label="Quay lại danh sách" onClick={() => setActiveId(null)}>‹</button><ConversationAvatar conversation={active} profiles={profiles} isOnline={Boolean(active.participantUserId && onlineIds.has(active.participantUserId))} /><div><strong>{displayConversation(active, profiles)}</strong><small>{typing ? 'đang nhập…' : active.type === 'group' ? `${active.participants.length} thành viên` : onlineIds.has(active.participantUserId ?? '') ? 'Đang hoạt động' : 'Ngoại tuyến'}</small></div><div className="chat-actions"><button type="button" title="Thông tin cuộc trò chuyện" aria-label="Thông tin cuộc trò chuyện" onClick={() => document.body.classList.toggle('details-open')}>ⓘ</button></div><button className="mobile-details" onClick={() => document.body.classList.toggle('details-open')}>ⓘ</button></header>
+      <header className="chat-header"><button className="mobile-back" aria-label="Quay lại danh sách" onClick={() => setActiveId(null)}>‹</button><ConversationAvatar conversation={active} profiles={profiles} isOnline={Boolean(active.participantUserId && onlineIds.has(active.participantUserId))} /><div><strong>{displayConversation(active, profiles)}</strong><small>{active.type === 'group' ? `${active.participants.length} thành viên` : onlineIds.has(active.participantUserId ?? '') ? 'Đang hoạt động' : 'Ngoại tuyến'}</small></div><div className="chat-actions"><button type="button" title="Thông tin cuộc trò chuyện" aria-label="Thông tin cuộc trò chuyện" onClick={() => document.body.classList.toggle('details-open')}>ⓘ</button></div><button className="mobile-details" onClick={() => document.body.classList.toggle('details-open')}>ⓘ</button></header>
       <div ref={messageListRef} className="message-list" aria-busy={isLoadingMessages || isLoadingMoreMessages} onScroll={() => {
         const viewport = messageListRef.current
         if (!viewport) return
@@ -789,9 +1036,19 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
               : []
           return <Fragment key={message.id}>
             {(index === 0 || !sameMessageDay(messages[index - 1].createdAtUtc, message.createdAtUtc)) && <div className="message-day"><time dateTime={message.createdAtUtc} title={messageFullTime(message.createdAtUtc)}>{messageDay(message.createdAtUtc)}</time></div>}
-            <MessageBubble message={message} mine={message.senderUserId === session.user.id} ownReaction={message.reactions?.find((reaction) => reaction.userId === session.user.id)?.type} avatar={<ConversationAvatar conversation={active} profiles={profiles} />} deliveryStatus={status} seenReaders={readers} onReply={() => setReplyTo(message)} onReact={(type) => updateMessageReaction(message, type)} onEdit={() => setEditingMessage(message)} onDelete={() => setConfirmation({ title: 'Gỡ tin nhắn?', description: 'Tin nhắn sẽ bị gỡ khỏi cuộc trò chuyện.', confirmLabel: 'Gỡ tin nhắn', onConfirm: () => deleteMessage(message) })} />
+            <MessageBubble message={message} mine={message.senderUserId === session.user.id} ownReaction={message.reactions?.find((reaction) => reaction.userId === session.user.id)?.type} avatar={<ConversationAvatar conversation={active} profiles={profiles} />} deliveryStatus={status} seenReaders={readers} onReply={() => setReplyTo(message)} onReact={(type) => updateMessageReaction(message, type)} onEdit={() => setEditingMessage(message)} onDelete={() => setConfirmation({ title: 'Gỡ tin nhắn?', description: 'Tin nhắn sẽ bị gỡ khỏi cuộc trò chuyện.', confirmLabel: 'Gỡ tin nhắn', onConfirm: () => deleteMessage(message) })} onOpenLightbox={(images, imageIndex) => setLightbox({ images, index: imageIndex })} />
           </Fragment>
         })}
+        {typingUserIds.length > 0 && (() => {
+          const typingProfile = profiles.get(typingUserIds[0])
+          const typingName = typingProfile?.displayName ?? displayConversation(active, profiles)
+          return <div className="message-row typing-row" role="status" aria-live="polite" aria-label={`${typingName} đang nhập`}>
+            <span className="message-avatar"><Avatar name={typingName} url={typingProfile?.avatarUrl} /></span>
+            <div className="message-stack">
+              <div className="bubble typing-bubble"><span className="typing-dot" /><span className="typing-dot" /><span className="typing-dot" /></div>
+            </div>
+          </div>
+        })()}
       </div>
       {hasNewMessages && <button type="button" className="new-messages" onClick={() => { autoScrollRef.current = true; if (messageListRef.current) messageListRef.current.scrollTop = messageListRef.current.scrollHeight; setHasNewMessages(false); readVisibleMessages() }}>Có tin nhắn mới ↓</button>}
       {readError && <p role="alert" className="alert">{readError}<button type="button" onClick={readVisibleMessages}>Thử lại</button></p>}
@@ -812,6 +1069,7 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
     {showMessageSearch && active && <SearchConversationDialog conversationId={active.id} onClose={() => setShowMessageSearch(false)} onSelect={(message) => setMessages((current) => upsertMessage(current, message))} />}
     {editingMessage && <EditMessageDialog message={editingMessage} onClose={() => setEditingMessage(null)} onSave={(content) => editMessage(editingMessage, content)} />}
     {confirmation && <ConfirmDialog {...confirmation} onClose={() => setConfirmation(null)} onConfirm={async () => { try { await confirmation.onConfirm() } catch (reason) { setError(reason instanceof ApiError ? reason.message : 'Không thể thực hiện thao tác.'); throw reason } }} />}
+    {lightbox && <ChatImageLightbox images={lightbox.images} initialIndex={lightbox.index} onClose={() => setLightbox(null)} />}
   </main>
 }
 
