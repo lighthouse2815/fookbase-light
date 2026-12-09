@@ -59,13 +59,15 @@ export interface CommentAuthor {
   avatarUrl: string | null
 }
 
+export type RelationshipStatus = 'self' | 'friends' | 'request_sent' | 'request_received' | 'none'
+
 export interface PostReaction {
   userId: string
   username: string
   displayName: string
   avatarUrl: string | null
   type: string
-  relationshipStatus: string
+  relationshipStatus: RelationshipStatus
   relationshipRequestId: string | null
 }
 

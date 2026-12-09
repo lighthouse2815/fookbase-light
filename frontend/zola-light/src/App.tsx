@@ -15,11 +15,22 @@ import {
   type AuthSession,
   type Conversation,
   type Message,
+  type PagedResponse,
   type Participant,
   type UserProfile,
 } from './api'
 
-const reactions = ['like', 'love', 'haha', 'wow', 'sad', 'angry']
+const reactionChoices = [
+  { type: 'like', emoji: '👍', label: 'Thích' },
+  { type: 'love', emoji: '❤️', label: 'Yêu thích' },
+  { type: 'haha', emoji: '😂', label: 'Haha' },
+  { type: 'wow', emoji: '😮', label: 'Ngạc nhiên' },
+  { type: 'sad', emoji: '😢', label: 'Buồn' },
+  { type: 'angry', emoji: '😡', label: 'Phẫn nộ' },
+] as const
+const reactionEmojiMap = new Map<string, { emoji: string; label: string }>(
+  reactionChoices.map((choice) => [choice.type, { emoji: choice.emoji, label: choice.label }]),
+)
 const composerEmojis = ['👍', '❤️', '😂', '😮', '😢', '😡', '🎉', '🙏', '🔥', '💯', '✨', '👋']
 
 function displayConversation(conversation: Conversation, profiles?: ReadonlyMap<string, UserProfile>) {
@@ -117,6 +128,19 @@ function MessageBubble({ message, mine, ownReaction, avatar, deliveryStatus, onR
     try { await onReact(type) }
     finally { setIsUpdatingReaction(false) }
   }
+  const groupedReactions = useMemo(() => {
+    if (!message.reactions?.length) return []
+    const counts = new Map<string, number>()
+    for (const reaction of message.reactions) {
+      counts.set(reaction.type, (counts.get(reaction.type) ?? 0) + 1)
+    }
+    return [...counts.entries()].map(([type, count]) => {
+      const meta = reactionEmojiMap.get(type)
+      return { type, count, emoji: meta?.emoji ?? type, label: meta?.label ?? type, reactedByMe: ownReaction === type }
+    })
+  }, [message.reactions, ownReaction])
+  const deliveryLabel = deliveryStatus === 'sending' ? 'Đang gửi' : deliveryStatus === 'seen' ? 'Đã xem' : 'Đã gửi'
+  const deliveryTitle = deliveryStatus === 'seen' && message.readAtUtc ? `Đã xem lúc ${messageFullTime(message.readAtUtc)}` : undefined
   return <article className={`message-row ${mine ? 'mine' : ''}`} data-message-id={message.id} title={messageFullTime(message.createdAtUtc)} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setShowActions(false) }} onKeyDown={(event) => { if (event.key === 'Escape' && showActions) { event.stopPropagation(); setShowActions(false); actionButtonRef.current?.focus() } }}>
     {!mine && <span className="message-avatar">{avatar}</span>}
     <div className="message-stack">
@@ -131,16 +155,16 @@ function MessageBubble({ message, mine, ownReaction, avatar, deliveryStatus, onR
           {message.attachments?.length > 0 && <div className="attachment-list">{message.attachments.map((attachment) => <Attachment key={attachment.mediaId} mediaId={attachment.mediaId} />)}</div>}
         </>}
       </div>
-      {message.reactions?.length > 0 && <div className="reactions">{message.reactions.map((reaction) => <span key={`${reaction.userId}-${reaction.type}`}>{reaction.type}</span>)}</div>}
-      {deliveryStatus && <small className="delivery-status">{deliveryStatus === 'sending' ? 'Đang gửi' : deliveryStatus === 'seen' ? 'Đã xem' : 'Đã gửi'}</small>}
+      {groupedReactions.length > 0 && <div className="reactions">{groupedReactions.map((item) => <button key={item.type} type="button" className={item.reactedByMe ? 'active' : ''} disabled={isUpdatingReaction} aria-label={`${item.label} (${item.count})`} title={item.reactedByMe ? `Bỏ ${item.label}` : item.label} onClick={() => void changeReaction(item.reactedByMe ? null : item.type)}><span>{item.emoji}</span>{item.count > 1 && <b>{item.count}</b>}</button>)}</div>}
+      {deliveryStatus && <small className={`delivery-status ${deliveryStatus}`} title={deliveryTitle}>{deliveryLabel}</small>}
     </div>
+    <time className="message-hover-time" dateTime={message.createdAtUtc} title={messageFullTime(message.createdAtUtc)}>{messageClock(message.createdAtUtc)}</time>
     {!message.deletedAtUtc && <div className="message-options"><button ref={actionButtonRef} type="button" className="message-options-toggle" aria-label="Tùy chọn tin nhắn" aria-expanded={showActions} aria-controls={actionsId} onClick={() => setShowActions((current) => !current)}>⋯</button>{showActions && <div id={actionsId} className="message-actions">
+      <div className="reaction-bar" role="group" aria-label="Chọn cảm xúc">
+        {reactionChoices.map((choice) => <button key={choice.type} type="button" className={ownReaction === choice.type ? 'active' : ''} disabled={isUpdatingReaction} title={ownReaction === choice.type ? `Bỏ ${choice.label}` : choice.label} aria-label={choice.label} aria-pressed={ownReaction === choice.type} onClick={() => { void changeReaction(ownReaction === choice.type ? null : choice.type); setShowActions(false) }}>{choice.emoji}</button>)}
+      </div>
       <button type="button" title="Trả lời" aria-label="Trả lời tin nhắn" onClick={() => { onReply(); setShowActions(false) }}>↪</button>
-      <select aria-label="Cảm xúc" value={ownReaction ?? ''} disabled={isUpdatingReaction} onChange={(event) => void changeReaction(event.target.value || null)}>
-        <option value="">{ownReaction ? 'Bỏ cảm xúc' : 'Chọn cảm xúc'}</option>
-        {reactions.map((reaction) => <option key={reaction} value={reaction}>{reaction}</option>)}
-      </select>
-      {mine && <><button type="button" title="Sửa" aria-label="Sửa tin nhắn" onClick={onEdit}>✎</button><button type="button" title="Gỡ" aria-label="Gỡ tin nhắn" onClick={onDelete}>×</button></>}
+      {mine && <><button type="button" title="Sửa" aria-label="Sửa tin nhắn" onClick={() => { onEdit(); setShowActions(false) }}>✎</button><button type="button" title="Gỡ" aria-label="Gỡ tin nhắn" onClick={() => { onDelete(); setShowActions(false) }}>×</button></>}
     </div>}</div>}
   </article>
 }
@@ -264,7 +288,7 @@ function Avatar({ name, url }: { name: string; url?: string | null }) {
   return url ? <img className="avatar" src={resolveApiUrl(url)} alt="" /> : <span className="avatar">{name.slice(0, 2).toUpperCase()}</span>
 }
 
-function ConversationAvatar({ conversation, profiles }: { conversation: Conversation; profiles?: ReadonlyMap<string, UserProfile> }) {
+function ConversationAvatar({ conversation, profiles, isOnline }: { conversation: Conversation; profiles?: ReadonlyMap<string, UserProfile>; isOnline?: boolean }) {
   const [url, setUrl] = useState<string | null>(null)
   useEffect(() => {
     if (!conversation.photoMediaId) { setUrl(null); return }
@@ -275,15 +299,22 @@ function ConversationAvatar({ conversation, profiles }: { conversation: Conversa
     return () => { isCurrent = false }
   }, [conversation.photoMediaId])
   const directProfile = conversation.participantUserId ? profiles?.get(conversation.participantUserId) : null
-  return <Avatar name={displayConversation(conversation, profiles)} url={url ?? directProfile?.avatarUrl} />
+  const avatar = <Avatar name={displayConversation(conversation, profiles)} url={url ?? directProfile?.avatarUrl} />
+  if (isOnline === undefined || conversation.type === 'group' || !conversation.participantUserId) return avatar
+  return <span className="avatar-presence">{avatar}<span className={`presence ${isOnline ? 'online' : ''}`} aria-label={isOnline ? 'Đang hoạt động' : 'Ngoại tuyến'} title={isOnline ? 'Đang hoạt động' : 'Ngoại tuyến'} /></span>
 }
 
 interface ConversationSearchResult {
   term: string
   items: Conversation[]
-  nextCursor: string | null
+  nextOffset: number | null
   pending: boolean
   error: string | null
+}
+
+function nextPageOffset(page: PagedResponse<unknown>) {
+  const end = page.offset + page.items.length
+  return page.items.length > 0 && end < page.total ? end : null
 }
 
 function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () => Promise<void> }) {
@@ -295,7 +326,7 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
   }, [])
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [archivedConversations, setArchivedConversations] = useState<Conversation[]>([])
-  const [nextConversationCursor, setNextConversationCursor] = useState<string | null>(null)
+  const [nextConversationOffset, setNextConversationOffset] = useState<number | null>(null)
   const [conversationQuery, setConversationQuery] = useState('')
   const [searchResult, setSearchResult] = useState<ConversationSearchResult | null>(null)
   const [searchRevision, setSearchRevision] = useState(0)
@@ -312,8 +343,7 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
   const [readError, setReadError] = useState<string | null>(null)
   const [hasNewMessages, setHasNewMessages] = useState(false)
   const [connectionStatus, setConnectionStatus] = useState<'connecting' | 'connected' | 'reconnecting' | 'disconnected'>('connecting')
-  const [nextMessageCursor, setNextMessageCursor] = useState<string | null>(null)
-  const [hasMoreMessages, setHasMoreMessages] = useState(false)
+  const [nextMessageOffset, setNextMessageOffset] = useState<number | null>(null)
   const [sendingMessageIds, setSendingMessageIds] = useState<ReadonlySet<string>>(new Set())
   const [replyTo, setReplyTo] = useState<Message | null>(null)
   const [typing, setTyping] = useState(false)
@@ -348,7 +378,7 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
   const matchingConversations = currentSearch?.items
   const visibleConversations = searching ? matchingConversations?.filter((item) => !item.isArchived) ?? [] : conversations
   const visibleArchivedConversations = searching ? matchingConversations?.filter((item) => item.isArchived) ?? [] : archivedConversations
-  const visibleNextCursor = searching ? currentSearch?.nextCursor : nextConversationCursor
+  const visibleNextOffset = searching ? currentSearch?.nextOffset ?? null : nextConversationOffset
   const allConversations = useMemo(() => [...conversations, ...archivedConversations, ...(matchingConversations ?? []), ...(selectedConversation ? [selectedConversation] : [])], [archivedConversations, conversations, matchingConversations, selectedConversation])
   const active = allConversations.find((conversation) => conversation.id === activeId) ?? null
   const currentUserProfile = profiles.get(session.user.id)
@@ -361,11 +391,11 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
     return () => { isCurrent = false }
   }, [])
 
-  const loadConversations = useCallback(async (before?: string) => {
-    const page = await messengerApi.conversations({ before })
-    setConversations((current) => before ? [...current, ...page.items.filter((item) => !current.some((existing) => existing.id === item.id))] : page.items)
-    setNextConversationCursor(page.nextCursor)
-    if (!before && !conversationListLoadedRef.current) {
+  const loadConversations = useCallback(async (offset = 0) => {
+    const page = await messengerApi.conversations({ offset })
+    setConversations((current) => offset > 0 ? [...current, ...page.items.filter((item) => !current.some((existing) => existing.id === item.id))] : page.items)
+    setNextConversationOffset(nextPageOffset(page))
+    if (offset === 0 && !conversationListLoadedRef.current) {
       conversationListLoadedRef.current = true
       setActiveId((current) => current ?? page.items[0]?.id ?? null)
     }
@@ -374,21 +404,21 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
     const page = await messengerApi.conversations({ includeArchived: true })
     setArchivedConversations(page.items.filter((item) => item.isArchived))
   }, [])
-  const loadConversationSearch = useCallback(async (term: string, before?: string) => {
+  const loadConversationSearch = useCallback(async (term: string, offset = 0) => {
     searchRequestRef.current?.abort()
     const request = new AbortController()
     searchRequestRef.current = request
     setSearchResult((current) => current?.term === term
       ? { ...current, pending: true, error: null }
-      : { term, items: [], nextCursor: null, pending: true, error: null })
+      : { term, items: [], nextOffset: null, pending: true, error: null })
 
     try {
-      const page = await messengerApi.conversations({ before, includeArchived: true, search: term, signal: request.signal })
+      const page = await messengerApi.conversations({ offset, includeArchived: true, search: term, signal: request.signal })
       if (request.signal.aborted) return
       setSearchResult((current) => {
         if (current?.term !== term) return current
-        const items = before ? [...current.items, ...page.items.filter((item) => !current.items.some((existing) => existing.id === item.id))] : page.items
-        return { term, items, nextCursor: page.nextCursor, pending: false, error: null }
+        const items = offset > 0 ? [...current.items, ...page.items.filter((item) => !current.items.some((existing) => existing.id === item.id))] : page.items
+        return { term, items, nextOffset: nextPageOffset(page), pending: false, error: null }
       })
     } catch (reason) {
       if (request.signal.aborted) return
@@ -405,21 +435,20 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
       searchRequestRef.current?.abort()
     }
   }, [searchTerm, searchRevision, loadConversationSearch])
-  const loadMessages = useCallback(async (conversationId: string, before?: string) => {
+  const loadMessages = useCallback(async (conversationId: string, offset = 0) => {
     if (activeIdRef.current !== conversationId || messagesPendingRef.current) return
     const generation = messageSessionRef.current
     messagesPendingRef.current = true
     setMessagesError(null)
-    if (before) setIsLoadingMoreMessages(true)
+    if (offset > 0) setIsLoadingMoreMessages(true)
     else setIsLoadingMessages(!historyLoadedRef.current)
     try {
-      const page = await messengerApi.messages(conversationId, before)
+      const page = await messengerApi.messages(conversationId, offset)
       if (generation !== messageSessionRef.current || activeIdRef.current !== conversationId) return
-      if (before && messageListRef.current) prependScrollRef.current = { top: messageListRef.current.scrollTop, height: messageListRef.current.scrollHeight }
+      if (offset > 0 && messageListRef.current) prependScrollRef.current = { top: messageListRef.current.scrollTop, height: messageListRef.current.scrollHeight }
       setMessages((current) => page.items.reduce(upsertMessage, current))
-      if (before || !historyLoadedRef.current) {
-        setNextMessageCursor(page.nextCursor)
-        setHasMoreMessages(page.hasMore)
+      if (offset > 0 || !historyLoadedRef.current) {
+        setNextMessageOffset(nextPageOffset(page))
       }
       historyLoadedRef.current = true
     } catch (reason) {
@@ -467,8 +496,7 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
     autoScrollRef.current = true
     prependScrollRef.current = null
     setMessages([])
-    setNextMessageCursor(null)
-    setHasMoreMessages(false)
+    setNextMessageOffset(null)
     setIsLoadingMessages(Boolean(activeId))
     setIsLoadingMoreMessages(false)
     setMessagesError(null)
@@ -696,23 +724,23 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
       </header>
       <input type="search" className="conversation-filter" aria-label="Tìm cuộc trò chuyện" placeholder="Tìm cuộc trò chuyện" maxLength={120} value={conversationQuery} onChange={(event) => setConversationQuery(event.target.value)} />
       <div className="conversation-list" aria-busy={searchPending}>{visibleConversations.map((conversation) => <button key={conversation.id} className={`conversation-item ${conversation.id === activeId ? 'selected' : ''}`} onClick={() => openConversation(conversation)}>
-        <ConversationAvatar conversation={conversation} profiles={profiles} /><span><b>{displayConversation(conversation, profiles)}</b><small>{messageSummary(conversation.lastMessage)}</small>{conversation.lastMessage && <time className="conversation-time" dateTime={conversation.lastMessage.createdAtUtc} title={messageFullTime(conversation.lastMessage.createdAtUtc)} aria-label={messageFullTime(conversation.lastMessage.createdAtUtc)}>{conversationTime(conversation.lastMessage.createdAtUtc)}</time>}</span>{conversation.unreadCount > 0 && <em>{conversation.unreadCount > 99 ? '99+' : conversation.unreadCount}</em>}</button>)}
+        <ConversationAvatar conversation={conversation} profiles={profiles} isOnline={Boolean(conversation.participantUserId && onlineIds.has(conversation.participantUserId))} /><span><b>{displayConversation(conversation, profiles)}</b><small>{messageSummary(conversation.lastMessage)}</small>{conversation.lastMessage && <time className="conversation-time" dateTime={conversation.lastMessage.createdAtUtc} title={messageFullTime(conversation.lastMessage.createdAtUtc)} aria-label={messageFullTime(conversation.lastMessage.createdAtUtc)}>{conversationTime(conversation.lastMessage.createdAtUtc)}</time>}</span>{conversation.unreadCount > 0 && <em>{conversation.unreadCount > 99 ? '99+' : conversation.unreadCount}</em>}</button>)}
         {visibleArchivedConversations.length > 0 && <section className="archived-conversations"><h2>Cuộc trò chuyện đã lưu trữ <span>{visibleArchivedConversations.length}</span></h2>{visibleArchivedConversations.map((conversation) => <div key={conversation.id} className={`archived-conversation ${conversation.id === activeId ? 'selected' : ''}`}>
-          <button className="conversation-item" onClick={() => openConversation(conversation)}><ConversationAvatar conversation={conversation} profiles={profiles} /><span><b>{displayConversation(conversation, profiles)}</b><small>{messageSummary(conversation.lastMessage)}</small>{conversation.lastMessage && <time className="conversation-time" dateTime={conversation.lastMessage.createdAtUtc} title={messageFullTime(conversation.lastMessage.createdAtUtc)} aria-label={messageFullTime(conversation.lastMessage.createdAtUtc)}>{conversationTime(conversation.lastMessage.createdAtUtc)}</time>}</span></button>
+          <button className="conversation-item" onClick={() => openConversation(conversation)}><ConversationAvatar conversation={conversation} profiles={profiles} isOnline={Boolean(conversation.participantUserId && onlineIds.has(conversation.participantUserId))} /><span><b>{displayConversation(conversation, profiles)}</b><small>{messageSummary(conversation.lastMessage)}</small>{conversation.lastMessage && <time className="conversation-time" dateTime={conversation.lastMessage.createdAtUtc} title={messageFullTime(conversation.lastMessage.createdAtUtc)} aria-label={messageFullTime(conversation.lastMessage.createdAtUtc)}>{conversationTime(conversation.lastMessage.createdAtUtc)}</time>}</span></button>
           <button className="unarchive-button" type="button" onClick={() => void setConversationArchived(conversation, false).catch((reason) => setError(reason instanceof ApiError ? reason.message : 'Không thể bỏ lưu trữ cuộc trò chuyện.'))}>Bỏ lưu trữ</button>
         </div>)}</section>}
         {searchPending && !matchingConversations?.length && <p className="empty-history" role="status">Đang tìm cuộc trò chuyện…</p>}
         {currentSearch?.error && <p role="alert" className="alert">{currentSearch.error} <button type="button" onClick={() => void loadConversationSearch(searchTerm)}>Thử lại</button></p>}
         {!searchPending && currentSearch && !currentSearch.error && !currentSearch.items.length && <p className="empty-history" role="status">Không tìm thấy cuộc trò chuyện.</p>}
       </div>
-      {visibleNextCursor && <button type="button" className="load-more" disabled={searchPending} onClick={() => {
-        if (searching) void loadConversationSearch(searchTerm, visibleNextCursor)
-        else void loadConversations(visibleNextCursor).catch((reason) => setError(reason instanceof ApiError ? reason.message : 'Không thể tải cuộc trò chuyện.'))
+      {visibleNextOffset !== null && <button type="button" className="load-more" disabled={searchPending} onClick={() => {
+        if (searching) void loadConversationSearch(searchTerm, visibleNextOffset)
+        else void loadConversations(visibleNextOffset).catch((reason) => setError(reason instanceof ApiError ? reason.message : 'Không thể tải cuộc trò chuyện.'))
       }}>{searchPending ? 'Đang tải…' : 'Tải thêm'}</button>}
       <footer><button onClick={() => void onSignOut()}>Đăng xuất</button></footer>
     </aside>
     <section className="chat-pane">{connectionStatus !== 'connected' && <div className="connection-notice" role="status"><span>{connectionStatus === 'disconnected' ? 'Chưa kết nối được tin nhắn trực tiếp.' : 'Đang kết nối lại tin nhắn…'}</span>{connectionStatus === 'disconnected' && <button type="button" onClick={() => void reconnect()}>Thử lại</button>}</div>}{error && <p className="alert">{error}</p>}{active ? <>
-      <header className="chat-header"><button className="mobile-back" aria-label="Quay lại danh sách" onClick={() => setActiveId(null)}>‹</button><ConversationAvatar conversation={active} profiles={profiles} /><div><strong>{displayConversation(active, profiles)}</strong><small>{typing ? 'đang nhập…' : active.type === 'group' ? `${active.participants.length} thành viên` : onlineIds.has(active.participantUserId ?? '') ? 'Đang hoạt động' : 'Ngoại tuyến'}</small></div><div className="chat-actions"><button type="button" title="Thông tin cuộc trò chuyện" aria-label="Thông tin cuộc trò chuyện" onClick={() => document.body.classList.toggle('details-open')}>ⓘ</button></div><button className="mobile-details" onClick={() => document.body.classList.toggle('details-open')}>ⓘ</button></header>
+      <header className="chat-header"><button className="mobile-back" aria-label="Quay lại danh sách" onClick={() => setActiveId(null)}>‹</button><ConversationAvatar conversation={active} profiles={profiles} isOnline={Boolean(active.participantUserId && onlineIds.has(active.participantUserId))} /><div><strong>{displayConversation(active, profiles)}</strong><small>{typing ? 'đang nhập…' : active.type === 'group' ? `${active.participants.length} thành viên` : onlineIds.has(active.participantUserId ?? '') ? 'Đang hoạt động' : 'Ngoại tuyến'}</small></div><div className="chat-actions"><button type="button" title="Thông tin cuộc trò chuyện" aria-label="Thông tin cuộc trò chuyện" onClick={() => document.body.classList.toggle('details-open')}>ⓘ</button></div><button className="mobile-details" onClick={() => document.body.classList.toggle('details-open')}>ⓘ</button></header>
       <div ref={messageListRef} className="message-list" aria-busy={isLoadingMessages || isLoadingMoreMessages} onScroll={() => {
         const viewport = messageListRef.current
         if (!viewport) return
@@ -722,7 +750,7 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
       }}>
         {isLoadingMessages && <p role="status">Đang tải tin nhắn…</p>}
         {messagesError && <div role="alert" className="alert">{messagesError}<button type="button" onClick={() => activeId && void loadMessages(activeId)}>Thử lại</button></div>}
-        {hasMoreMessages && <button className="load-more" disabled={isLoadingMessages || isLoadingMoreMessages} onClick={() => activeId && nextMessageCursor && void loadMessages(activeId, nextMessageCursor)}>{isLoadingMoreMessages ? 'Đang tải…' : 'Tải tin cũ hơn'}</button>}
+        {nextMessageOffset !== null && <button className="load-more" disabled={isLoadingMessages || isLoadingMoreMessages} onClick={() => activeId && void loadMessages(activeId, nextMessageOffset)}>{isLoadingMoreMessages ? 'Đang tải…' : 'Tải tin cũ hơn'}</button>}
         {!isLoadingMessages && !messagesError && messages.length === 0 && <p className="empty-history">Chưa có tin nhắn. Hãy gửi lời chào.</p>}
         {messages.map((message, index) => <Fragment key={message.id}>
           {(index === 0 || !sameMessageDay(messages[index - 1].createdAtUtc, message.createdAtUtc)) && <div className="message-day"><time dateTime={message.createdAtUtc} title={messageFullTime(message.createdAtUtc)}>{messageDay(message.createdAtUtc)}</time></div>}
@@ -733,7 +761,7 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
       {readError && <p role="alert" className="alert">{readError}<button type="button" onClick={readVisibleMessages}>Thử lại</button></p>}
       <Composer key={active.id} conversationId={active.id} sending={sendingConversationIds.has(active.id)} draft={drafts.get(active.id) ?? emptyDraft} onDraftChange={(draft) => setDrafts(current => new Map(current).set(active.id, draft))} replyTo={replyTo} onCancelReply={() => setReplyTo(null)} onSend={send} onTyping={sendTyping} />
     </> : <div className="empty-chat"><div>💬</div><h1>Chọn một cuộc trò chuyện</h1><p>Hoặc tạo tin nhắn mới để bắt đầu.</p><button className="primary" onClick={() => setShowCreate(true)}>Tin nhắn mới</button></div>}</section>
-    <aside className="details-pane">{active ? <><header><button className="close-details" onClick={() => document.body.classList.remove('details-open')}>×</button><ConversationAvatar conversation={active} profiles={profiles} /><h2>{displayConversation(active, profiles)}</h2><p>{active.type === 'group' ? `${active.participants.length} thành viên` : onlineIds.has(active.participantUserId ?? '') ? 'Đang hoạt động' : 'Ngoại tuyến'}</p><div className="profile-shortcuts">{activeProfileUrl ? <a href={activeProfileUrl} target="_blank" rel="noreferrer" title="Trang cá nhân">◉<span>Trang cá nhân</span></a> : <button type="button" disabled title="Nhóm không có trang cá nhân">◉<span>Trang cá nhân</span></button>}<button type="button" title="Tắt thông báo 8 giờ" onClick={() => void muteConversation(active).catch((reason) => setError(reason instanceof ApiError ? reason.message : 'Không thể tắt thông báo.'))}>♟<span>Tắt thông báo</span></button><button type="button" title="Tìm trong đoạn chat" onClick={() => setShowMessageSearch(true)}>⌕<span>Tìm kiếm</span></button></div>{active.type === 'group' && <><input ref={groupPhotoInputRef} className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { const file = event.target.files?.[0]; event.currentTarget.value = ''; if (file) void updateGroupPhoto(file).catch((reason) => setError(reason.message)) }} /><button onClick={() => setShowRenameGroup(true)}>Đổi tên</button><button onClick={() => groupPhotoInputRef.current?.click()}>Đổi ảnh</button></>}</header>
+    <aside className="details-pane">{active ? <><header><button className="close-details" onClick={() => document.body.classList.remove('details-open')}>×</button><ConversationAvatar conversation={active} profiles={profiles} isOnline={Boolean(active.participantUserId && onlineIds.has(active.participantUserId))} /><h2>{displayConversation(active, profiles)}</h2><p>{active.type === 'group' ? `${active.participants.length} thành viên` : onlineIds.has(active.participantUserId ?? '') ? 'Đang hoạt động' : 'Ngoại tuyến'}</p><div className="profile-shortcuts">{activeProfileUrl ? <a href={activeProfileUrl} target="_blank" rel="noreferrer" title="Trang cá nhân">◉<span>Trang cá nhân</span></a> : <button type="button" disabled title="Nhóm không có trang cá nhân">◉<span>Trang cá nhân</span></button>}<button type="button" title="Tắt thông báo 8 giờ" onClick={() => void muteConversation(active).catch((reason) => setError(reason instanceof ApiError ? reason.message : 'Không thể tắt thông báo.'))}>♟<span>Tắt thông báo</span></button><button type="button" title="Tìm trong đoạn chat" onClick={() => setShowMessageSearch(true)}>⌕<span>Tìm kiếm</span></button></div>{active.type === 'group' && <><input ref={groupPhotoInputRef} className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { const file = event.target.files?.[0]; event.currentTarget.value = ''; if (file) void updateGroupPhoto(file).catch((reason) => setError(reason.message)) }} /><button onClick={() => setShowRenameGroup(true)}>Đổi tên</button><button onClick={() => groupPhotoInputRef.current?.click()}>Đổi ảnh</button></>}</header>
       <section><h3>Thành viên ({active.participants.length})</h3>{active.participants.map((participant) => <ParticipantRow key={participant.userId} participant={participant} profile={profiles.get(participant.userId)} currentUserId={session.user.id} isOnline={onlineIds.has(participant.userId)} canManage={myParticipant?.role === 'owner' || myParticipant?.role === 'admin'} onManage={(action) => {
         if (action === 'remove') setConfirmation({ title: 'Xóa thành viên?', description: `Xóa ${profiles.get(participant.userId)?.displayName ?? 'thành viên'} khỏi nhóm này.`, confirmLabel: 'Xóa thành viên', onConfirm: () => manageParticipant(participant, action) })
         else if (action === 'owner') setConfirmation({ title: 'Chuyển quyền sở hữu?', description: `Bạn sẽ chuyển quyền sở hữu nhóm cho ${profiles.get(participant.userId)?.displayName ?? 'thành viên này'}.`, confirmLabel: 'Chuyển quyền', onConfirm: () => manageParticipant(participant, action) })

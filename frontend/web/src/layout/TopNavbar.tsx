@@ -1,12 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
 import { useRealtime } from '../realtime/useRealtime'
 import { PreferenceControls, usePreferences } from '../preferences'
 import type { AppNotification } from '../api/notifications'
 import { currentProfileQueryKey, resolveProfileImageUrl, usersApi, type UserProfile } from '../api/users'
-import { messagesApi, type Conversation, type IncomingMessage, type Message } from '../api/messages'
+import { messagesApi, type Conversation, type Message } from '../api/messages'
 import { getNotificationPresentation } from '../shared/notificationPresentation'
 import { dismissToast, showToast } from '../shared/toastState'
 import NotificationCenter from '../shared/components/NotificationCenter'
@@ -16,6 +16,7 @@ import GlobalSearch from '../pages/search/GlobalSearch'
 import { accountSettingsPath, blockedUsersPath, privacySettingsPath } from '../routes/paths'
 import { Mascot } from 'page-mascot'
 import { SidebarLinks } from './Sidebar'
+import FloatingConversation, { ChatAvatar } from './FloatingConversation'
 
 interface NavItem {
   path: string
@@ -133,9 +134,10 @@ function formatConversationTime(value: string) {
   return `${Math.floor(hours / 24)} ngày`
 }
 
-function MessagesPopover({ conversations, profiles, filter, onFilterChange, query, onQueryChange, isLoading, error, onOpenConversation }: {
+function MessagesPopover({ conversations, profiles, onlineUserIds, filter, onFilterChange, query, onQueryChange, isLoading, error, onOpenConversation }: {
   conversations: Conversation[]
   profiles: ReadonlyMap<string, UserProfile>
+  onlineUserIds: ReadonlySet<string>
   filter: MessageFilter
   onFilterChange: (filter: MessageFilter) => void
   query: string
@@ -160,9 +162,10 @@ function MessagesPopover({ conversations, profiles, filter, onFilterChange, quer
       {isLoading ? <p className="px-4 py-8 text-center text-sm text-text-muted">Đang tải đoạn chat…</p> : error ? <p className="px-4 py-8 text-center text-sm text-[#ff8a9b]">{error}</p> : visibleConversations.length === 0 ? <p className="px-4 py-8 text-center text-sm text-text-muted">Không có đoạn chat phù hợp.</p> : visibleConversations.map((conversation) => {
         const profile = conversation.participantUserId ? profiles.get(conversation.participantUserId) : null
         const name = conversationName(conversation, profiles)
-        const initials = name.slice(0, 2).toUpperCase()
+        const showPresence = conversation.type !== 'group' && Boolean(conversation.participantUserId)
+        const isOnline = showPresence && onlineUserIds.has(conversation.participantUserId!)
         return <button type="button" key={conversation.id} onClick={() => onOpenConversation(conversation)} className={`flex w-full items-center gap-3 rounded-xl border-0 px-2 py-2.5 text-left transition-colors hover:bg-surface-2 ${conversation.unreadCount > 0 ? 'bg-primary/5' : ''}`}>
-          <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-sm font-bold text-white">{profile?.avatarUrl ? <img src={resolveProfileImageUrl(profile.avatarUrl)} alt="" className="h-full w-full object-cover" /> : initials}</span>
+          <ChatAvatar name={name} avatarUrl={profile?.avatarUrl} sizeClass="h-14 w-14 text-sm" dotClass="h-3.5 w-3.5" showPresence={showPresence} isOnline={isOnline} />
           <span className="min-w-0 flex-1"><strong className="block truncate text-sm text-text">{name}</strong><span className={`mt-0.5 block truncate text-xs ${conversation.unreadCount > 0 ? 'font-semibold text-text' : 'text-text-muted'}`}>{conversationPreview(conversation)} · {formatConversationTime(conversation.lastMessageAtUtc)}</span></span>
           {conversation.unreadCount > 0 && <span className="h-3 w-3 shrink-0 rounded-full bg-primary" aria-label={`${conversation.unreadCount} tin chưa đọc`} />}
         </button>
@@ -172,217 +175,6 @@ function MessagesPopover({ conversations, profiles, filter, onFilterChange, quer
       <a href={zolaLightUrl} className="block rounded-lg px-3 py-2 text-center text-sm font-semibold text-primary no-underline transition-colors hover:bg-surface-2">Xem tất cả trong Zola</a>
     </div>
   </div>
-}
-
-function sameMessageDay(left: string, right: string) {
-  return new Date(left).toDateString() === new Date(right).toDateString()
-}
-
-function formatMessageDay(value: string) {
-  const date = new Date(value)
-  const today = new Date()
-  if (date.toDateString() === today.toDateString()) return 'Hôm nay'
-  const yesterday = new Date(today)
-  yesterday.setDate(yesterday.getDate() - 1)
-  if (date.toDateString() === yesterday.toDateString()) return 'Hôm qua'
-  return new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }).format(date)
-}
-
-function FloatingConversation({ conversation, profile, currentUserId, incomingMessages, isOnline, readAtUpdate, draft, sending, onSend, onDraftChange, onClose, onMinimize, onRead, onMessageSent }: {
-  conversation: Conversation
-  profile?: UserProfile
-  currentUserId: string
-  incomingMessages: IncomingMessage[]
-  isOnline: boolean
-  readAtUpdate?: string
-  draft: string
-  sending: boolean
-  onSend: (content: string) => Promise<Message>
-  onDraftChange: (draft: string, expectedDraft?: string) => void
-  onClose: () => void
-  onMinimize: () => void
-  onRead: (conversationId: string, messageId?: string) => Promise<void>
-  onMessageSent: (message: Message) => void
-}) {
-  const [messages, setMessages] = useState<Message[]>([])
-  const [isLoading, setIsLoading] = useState(true)
-  const [sendingLocally, setIsSending] = useState(false)
-  const isSending = sendingLocally || sending
-  const [pendingMessage, setPendingMessage] = useState<Message | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const viewportRef = useRef<HTMLDivElement>(null)
-  const [nextCursor, setNextCursor] = useState<string | null>(null)
-  const [isLoadingMore, setIsLoadingMore] = useState(false)
-  const [hasNewMessages, setHasNewMessages] = useState(false)
-  const requestRef = useRef(false)
-  const sendRef = useRef(false)
-  const mountedRef = useRef(false)
-  const generationRef = useRef(0)
-  const autoScrollRef = useRef(true)
-  const prependScrollRef = useRef<{ top: number; height: number; anchorId?: string; anchorTop?: number } | null>(null)
-  const messagesRef = useRef(messages)
-  const readPendingRef = useRef(false)
-  const readIdsRef = useRef(new Set<string>())
-  const { messagesConnectionStatus, messagesRevision, reconnectMessages } = useRealtime()
-  useLayoutEffect(() => { messagesRef.current = messages }, [messages])
-  const name = conversationName(conversation, new Map(profile ? [[profile.userId, profile]] : []))
-  const initials = name.slice(0, 2).toUpperCase()
-
-  const loadMessages = useCallback(async (before?: string) => {
-    if (requestRef.current) return
-    requestRef.current = true
-    const generation = generationRef.current
-    setError(null)
-    if (before) setIsLoadingMore(true)
-    try {
-      const page = await messagesApi.getMessages(conversation.id, before)
-      if (!mountedRef.current || generation !== generationRef.current) return
-      if (before && viewportRef.current) {
-        const viewport = viewportRef.current
-        const bounds = viewport.getBoundingClientRect()
-        const anchor = [...viewport.querySelectorAll<HTMLElement>('[data-message-id]')].find(row => row.getBoundingClientRect().bottom > bounds.top)
-        prependScrollRef.current = { top: viewport.scrollTop, height: viewport.scrollHeight, anchorId: anchor?.dataset.messageId, anchorTop: anchor?.getBoundingClientRect().top }
-      }
-      setMessages(current => [...current.filter(item => !page.items.some(next => next.id === item.id)), ...page.items]
-        .sort((a, b) => Date.parse(a.createdAtUtc) - Date.parse(b.createdAtUtc) || a.id.localeCompare(b.id)))
-      if (before || !messagesRef.current.length) setNextCursor(page.hasMore ? page.nextCursor : null)
-    } catch {
-      if (mountedRef.current && generation === generationRef.current) setError('Không thể tải tin nhắn. Hãy thử lại.')
-    } finally {
-      if (mountedRef.current && generation === generationRef.current) {
-        requestRef.current = false
-        setIsLoading(false)
-        setIsLoadingMore(false)
-      }
-    }
-  }, [conversation.id])
-
-  useEffect(() => {
-    mountedRef.current = true
-    requestRef.current = false
-    void Promise.resolve().then(() => { if (mountedRef.current) void loadMessages() })
-    return () => { mountedRef.current = false; generationRef.current += 1 }
-  }, [loadMessages])
-
-  useEffect(() => {
-    const received = incomingMessages.filter(item => item.conversation.id === conversation.id).map(item => item.message)
-    if (!received.length) return
-    void Promise.resolve().then(() => {
-      if (!mountedRef.current) return
-      const unseen = received.some(message => !messagesRef.current.some(item => item.id === message.id))
-      if (!autoScrollRef.current && unseen) setHasNewMessages(true)
-      setMessages(current => {
-        const additions = received.filter(message => !current.some(item => item.id === message.id))
-        return [...current, ...additions].sort((a, b) => Date.parse(a.createdAtUtc) - Date.parse(b.createdAtUtc) || a.id.localeCompare(b.id))
-      })
-    })
-  }, [conversation.id, incomingMessages])
-
-  useEffect(() => {
-    if (readAtUpdate || messagesRevision > 0 || conversation.lastMessage?.id) void Promise.resolve().then(() => { if (mountedRef.current) void loadMessages() })
-  }, [loadMessages, readAtUpdate, messagesRevision, conversation.lastMessage?.id])
-
-  const readVisible = useCallback(function readVisibleMessages(): void {
-    const viewport = viewportRef.current
-    if (!viewport || document.visibilityState !== 'visible' || readPendingRef.current) return
-    const bounds = viewport.getBoundingClientRect()
-    const rows = [...viewport.querySelectorAll<HTMLElement>('[data-message-id]')]
-    const latest = [...messagesRef.current].reverse().find(message => {
-      if (message.senderUserId === currentUserId || readIdsRef.current.has(message.id)) return false
-      const row = rows.find(element => element.dataset.messageId === message.id)
-      if (!row) return false
-      const rect = row.getBoundingClientRect()
-      return rect.height > 0 && Math.min(rect.bottom, bounds.bottom, window.innerHeight) - Math.max(rect.top, bounds.top, 0) >= Math.min(rect.height, bounds.height) * 0.5
-    })
-    if (!latest) return
-    readPendingRef.current = true
-    void onRead(conversation.id, latest.id).then(() => {
-      const index = messagesRef.current.findIndex(message => message.id === latest.id)
-      messagesRef.current.slice(0, index + 1).forEach(message => readIdsRef.current.add(message.id))
-      window.requestAnimationFrame(() => { if (mountedRef.current) readVisibleMessages() })
-    }).catch(() => { if (mountedRef.current) setError('Chưa thể cập nhật trạng thái đã đọc. Hãy thử lại.') })
-      .finally(() => { readPendingRef.current = false })
-  }, [conversation.id, currentUserId, onRead])
-
-  useLayoutEffect(() => {
-    const viewport = viewportRef.current
-    if (!viewport) return
-    const previous = prependScrollRef.current
-    if (previous) {
-      const anchor = [...viewport.querySelectorAll<HTMLElement>('[data-message-id]')].find(row => row.dataset.messageId === previous.anchorId)
-      if (anchor && previous.anchorTop !== undefined) viewport.scrollTop += anchor.getBoundingClientRect().top - previous.anchorTop
-      else viewport.scrollTop = previous.top + viewport.scrollHeight - previous.height
-      prependScrollRef.current = null
-    } else if (autoScrollRef.current) viewport.scrollTop = viewport.scrollHeight
-    readVisible()
-  }, [messages, pendingMessage, readVisible])
-  useEffect(() => {
-    document.addEventListener('visibilitychange', readVisible)
-    return () => document.removeEventListener('visibilitychange', readVisible)
-  }, [readVisible])
-
-  const visibleMessages = pendingMessage ? [...messages, pendingMessage] : messages
-  const latestOwnMessageId = [...visibleMessages].reverse().find(message => message.senderUserId === currentUserId && !message.deletedAtUtc)?.id
-
-  const send = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const content = draft.trim()
-    if (!content || sendRef.current || isSending) return
-    sendRef.current = true
-    autoScrollRef.current = true
-    setIsSending(true)
-    setError(null)
-    const temporaryMessage: Message = {
-      id: `pending-${crypto.randomUUID()}`, conversationId: conversation.id, senderUserId: currentUserId, content, createdAtUtc: new Date().toISOString(), readAtUtc: null, attachments: [],
-    }
-    setPendingMessage(temporaryMessage)
-    try {
-      const message = await onSend(content)
-      setMessages((current) => [...current.filter(item => item.id !== message.id), message]
-        .sort((a, b) => Date.parse(a.createdAtUtc) - Date.parse(b.createdAtUtc) || a.id.localeCompare(b.id)))
-      setPendingMessage(null)
-      onDraftChange('', draft)
-      onMessageSent(message)
-    } catch {
-      setPendingMessage(null)
-      setError('Không thể gửi tin nhắn.')
-    } finally {
-      sendRef.current = false
-      setIsSending(false)
-    }
-  }
-
-  return <section className="fixed bottom-0 right-3 z-[60] flex h-[min(34rem,calc(100dvh-var(--app-header-height)-0.5rem))] w-[min(23rem,calc(100vw-1rem))] flex-col overflow-hidden rounded-t-xl border border-border bg-surface shadow-2xl sm:right-5" aria-label={`Đoạn chat với ${name}`}>
-    <header className="flex shrink-0 items-center gap-2 border-b border-border bg-surface px-3 py-2.5">
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-xs font-bold text-white">{profile?.avatarUrl ? <img src={resolveProfileImageUrl(profile.avatarUrl)} alt="" className="h-full w-full object-cover" /> : initials}</span>
-      <span className="min-w-0 flex-1"><strong className="block truncate text-sm text-text">{name}</strong><small className="block truncate text-xs text-text-muted">{isOnline ? 'Đang hoạt động' : 'Ngoại tuyến'}</small></span>
-      <button type="button" disabled={isSending} onClick={onMinimize} className="grid h-8 w-8 place-items-center rounded-full border-0 bg-transparent text-lg text-text-muted hover:bg-surface-2" aria-label="Thu nhỏ đoạn chat">−</button>
-      <button type="button" disabled={isSending} onClick={onClose} className="grid h-8 w-8 place-items-center rounded-full border-0 bg-transparent text-lg text-text-muted hover:bg-surface-2" aria-label="Đóng đoạn chat">×</button>
-    </header>
-    {messagesConnectionStatus !== 'connected' && <div role="status" className="flex items-center gap-2 bg-surface-2 px-3 py-2 text-xs text-text-muted">{messagesConnectionStatus === 'disconnected' ? 'Tin nhắn trực tiếp đang mất kết nối.' : 'Đang kết nối lại…'}{messagesConnectionStatus === 'disconnected' && <button type="button" onClick={() => void reconnectMessages()} className="font-semibold text-primary">Thử lại</button>}</div>}
-    <div ref={viewportRef} data-chat-history className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto bg-bg px-3 py-3" aria-busy={isLoading || isLoadingMore} onScroll={() => {
-      const viewport = viewportRef.current
-      if (!viewport) return
-      autoScrollRef.current = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 64
-      if (autoScrollRef.current) setHasNewMessages(false)
-      readVisible()
-    }}>
-      {nextCursor && <button type="button" disabled={isLoadingMore} onClick={() => void loadMessages(nextCursor)} className="shrink-0 rounded-lg border border-border px-3 py-2 text-xs text-text">{isLoadingMore ? 'Đang tải…' : 'Tải tin cũ hơn'}</button>}
-      {isLoading && <p className="my-auto text-center text-sm text-text-muted">Đang tải tin nhắn…</p>}
-      {!isLoading && messages.length === 0 && !error && <p className="my-auto text-center text-sm text-text-muted">Chưa có tin nhắn. Hãy gửi lời chào.</p>}
-      {visibleMessages.map((message, index) => {
-        const isMine = message.senderUserId === currentUserId
-        const status = message.id !== latestOwnMessageId ? null : message.id === pendingMessage?.id ? 'Đang gửi' : message.readAtUtc ? 'Đã xem' : 'Đã gửi'
-        return <div key={message.id}>{(index === 0 || !sameMessageDay(visibleMessages[index - 1].createdAtUtc, message.createdAtUtc)) && <p className="my-4 text-center text-[11px] text-text-light">{formatMessageDay(message.createdAtUtc)}</p>}<div data-message-id={message.id} className={`flex items-end gap-1.5 ${isMine ? 'justify-end' : 'justify-start'}`} title={new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(message.createdAtUtc))}>{!isMine && <span className="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-[9px] font-bold text-white">{profile?.avatarUrl ? <img src={resolveProfileImageUrl(profile.avatarUrl)} alt="" className="h-full w-full object-cover" /> : initials}</span>}<div className={`max-w-[82%] rounded-2xl px-3 py-2 text-sm ${isMine ? 'rounded-br-md bg-linear-to-br from-violet-600 to-blue-600 text-white' : 'rounded-bl-md bg-surface-2 text-text'}`}><p className="whitespace-pre-wrap break-words">{message.deletedAtUtc ? 'Tin nhắn đã gỡ' : message.content ?? 'Đã gửi tệp đính kèm'}</p>{status && <span className="mt-1 block text-right text-[10px] text-white/75">{status}</span>}</div></div></div>
-      })}
-    </div>
-    {hasNewMessages && <button type="button" onClick={() => { if (viewportRef.current) viewportRef.current.scrollTop = viewportRef.current.scrollHeight; autoScrollRef.current = true; setHasNewMessages(false); readVisible() }} className="self-center rounded-full border border-border bg-surface-2 px-4 py-2 text-xs text-text">Có tin nhắn mới ↓</button>}
-    {error && <p role="alert" className="border-t border-border bg-[#e41e3f]/10 px-3 py-2 text-xs text-[#ff8a9b]">{error} <button type="button" onClick={() => { readVisible(); void loadMessages() }} className="font-semibold underline">Thử lại</button></p>}
-    <form onSubmit={(event) => void send(event)} className="flex shrink-0 gap-2 border-t border-border bg-surface p-2.5">
-      <input value={draft} onChange={(event) => onDraftChange(event.target.value)} aria-label="Nhập tin nhắn" placeholder="Nhập tin nhắn" disabled={isSending} className="min-w-0 flex-1 rounded-full border-0 bg-surface-2 px-3 py-2 text-sm text-text outline-none placeholder:text-text-light focus:ring-2 focus:ring-primary disabled:opacity-60" />
-      <button type="submit" disabled={!draft.trim() || isSending} className="rounded-full border-0 bg-primary px-3 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60">Gửi</button>
-    </form>
-  </section>
 }
 
 export default function TopNavbar() {
@@ -540,11 +332,11 @@ export default function TopNavbar() {
     setOpenConversation(current => current?.id === message.conversationId ? { ...current, lastMessage: message, lastMessageAtUtc: message.createdAtUtc } : current)
   }, [])
 
-  const sendFloatingMessage = useCallback(async (conversationId: string, content: string) => {
+  const sendFloatingMessage = useCallback(async (conversationId: string, content: string, mediaIds: string[] = [], replyToMessageId?: string) => {
     if (sendingConversationsRef.current.has(conversationId)) throw new Error('Tin nhắn đang được gửi.')
     sendingConversationsRef.current.add(conversationId)
     setSendingConversationIds(current => new Set(current).add(conversationId))
-    try { return await messagesApi.sendMessage(conversationId, content) }
+    try { return await messagesApi.sendMessage(conversationId, content, mediaIds, replyToMessageId) }
     finally {
       sendingConversationsRef.current.delete(conversationId)
       setSendingConversationIds(current => { const next = new Set(current); next.delete(conversationId); return next })
@@ -668,7 +460,7 @@ export default function TopNavbar() {
               <ZolaLightIcon />
               {unreadMessageCount > 0 && <span className="absolute -top-1 -right-1 min-w-5 h-5 rounded-full bg-[#e41e3f] text-[10px] font-bold text-white flex items-center justify-center px-1">{unreadMessageCount > 99 ? '99+' : unreadMessageCount}</span>}
             </button>
-            {isMessagesOpen && <MessagesPopover conversations={conversations} profiles={messageProfiles} filter={messageFilter} onFilterChange={setMessageFilter} query={messageQuery} onQueryChange={setMessageQuery} isLoading={isLoadingMessages} error={messagesError} onOpenConversation={openFloatingConversation} />}
+            {isMessagesOpen && <MessagesPopover conversations={conversations} profiles={messageProfiles} onlineUserIds={onlineUserIds} filter={messageFilter} onFilterChange={setMessageFilter} query={messageQuery} onQueryChange={setMessageQuery} isLoading={isLoadingMessages} error={messagesError} onOpenConversation={openFloatingConversation} />}
           </div>
           <div ref={notificationDropdownRef} className="relative">
             <button
@@ -760,8 +552,15 @@ export default function TopNavbar() {
       {openAnnouncement && <SystemAnnouncementDialog notification={openAnnouncement} onClose={() => setOpenAnnouncement(null)} />}
       {openConversation && (isConversationMinimized ? (
         <div className="fixed bottom-4 right-3 z-[60] flex flex-col items-center gap-3 sm:right-5">
-          <button type="button" onClick={() => setIsConversationMinimized(false)} className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-full border-0 bg-primary text-sm font-bold text-white shadow-2xl ring-2 ring-surface transition-transform hover:scale-105" title={conversationName(openConversation, messageProfiles)} aria-label={`Mở đoạn chat với ${conversationName(openConversation, messageProfiles)}`}>
-            {messageProfiles.get(openConversation.participantUserId ?? '')?.avatarUrl ? <img src={resolveProfileImageUrl(messageProfiles.get(openConversation.participantUserId ?? '')!.avatarUrl!)} alt="" className="h-full w-full object-cover" /> : conversationName(openConversation, messageProfiles).slice(0, 2).toUpperCase()}
+          <button type="button" onClick={() => setIsConversationMinimized(false)} className="rounded-full border-0 bg-transparent p-0 shadow-2xl ring-2 ring-surface transition-transform hover:scale-105" title={conversationName(openConversation, messageProfiles)} aria-label={`Mở đoạn chat với ${conversationName(openConversation, messageProfiles)}`}>
+            <ChatAvatar
+              name={conversationName(openConversation, messageProfiles)}
+              avatarUrl={messageProfiles.get(openConversation.participantUserId ?? '')?.avatarUrl}
+              sizeClass="h-12 w-12 text-sm"
+              dotClass="h-3 w-3"
+              showPresence={openConversation.type !== 'group' && Boolean(openConversation.participantUserId)}
+              isOnline={openConversation.participantUserId !== null && onlineUserIds.has(openConversation.participantUserId)}
+            />
           </button>
           <button type="button" onClick={() => { setActiveHeaderPopup('messages'); setIsLoadingMessages(true); setMessagesError(null) }} className="grid h-12 w-12 place-items-center rounded-full border-0 bg-surface-2 text-2xl text-text shadow-2xl transition-colors hover:bg-surface-hover" title="Tin nhắn mới" aria-label="Tin nhắn mới">✎</button>
         </div>
@@ -776,7 +575,7 @@ export default function TopNavbar() {
           readAtUpdate={readAtByConversation.get(openConversation.id)}
           draft={chatDrafts.get(openConversation.id) ?? ''}
           sending={sendingConversationIds.has(openConversation.id)}
-          onSend={content => sendFloatingMessage(openConversation.id, content)}
+          onSend={(content, mediaIds, replyToMessageId) => sendFloatingMessage(openConversation.id, content, mediaIds, replyToMessageId)}
           onDraftChange={(draft, expectedDraft) => setChatDrafts(current => {
             if (expectedDraft !== undefined && current.get(openConversation.id) !== expectedDraft) return current
             return new Map(current).set(openConversation.id, draft)

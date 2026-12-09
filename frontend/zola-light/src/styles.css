@@ -62,7 +62,10 @@ a { color: #80b6ff; }
 .mine .bubble { border-radius: 18px 18px 5px 18px; background: linear-gradient(135deg, #9d00ff, #3264ff); color: white; }
 .bubble.deleted { color: #a9b1bd; font-style: italic; }
 .delivery-status { margin: 4px 5px 6px; color: #a8adb8; font-size: 11px; line-height: 1.4; }
+.delivery-status.seen { color: #7eb6ff; }
 .mine .delivery-status { align-self: flex-end; }
+.message-hover-time { opacity: 0; pointer-events: none; align-self: center; padding: 2px 6px; border-radius: 6px; background: #1c1e23; color: #9ea6b4; font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; transition: opacity .15s ease; }
+.message-row:hover .message-hover-time, .message-row:focus-within .message-hover-time { opacity: 1; }
 .message-stack small { margin: 3px 4px; color: #818997; font-size: 10px; }
 .conversation-time { margin-top: 4px; color: #b3bdcc; font-size: 12px; line-height: 1.4; font-variant-numeric: tabular-nums; }
 .message-day { margin: 18px 0 13px; color: #9297a2; font-size: 11px; text-align: center; }
@@ -73,11 +76,17 @@ a { color: #80b6ff; }
 .attachment-list { display: grid; gap: 6px; margin-top: 6px; }
 .attachment-list img { display: block; max-width: min(360px, 100%); max-height: 270px; border-radius: 12px; }
 .attachment-loading { font-size: 12px; color: #c6d4e9; }
-.reactions { display: flex; flex-wrap: wrap; gap: 3px; margin: -3px 5px 0; }
-.reactions span { border: 1px solid #414650; border-radius: 10px; padding: 1px 5px; background: #1d2027; color: #cbd2df; font-size: 10px; }
-.message-actions { display: flex; gap: 3px; }
-.message-actions button, .message-actions select { width: 26px; height: 26px; color: #aeb8c8; background: #252830; font-size: 12px; }
-.message-actions select { border: 0; text-align: center; }
+.reactions { display: flex; flex-wrap: wrap; gap: 4px; margin: -4px 6px 2px; position: relative; z-index: 1; }
+.reactions button { display: inline-flex; align-items: center; gap: 3px; border: 1px solid #3c414b; border-radius: 999px; padding: 1px 7px; background: #1d2027; color: #d6dce8; font-size: 12px; line-height: 1.35; cursor: pointer; }
+.reactions button:hover { background: #2a2e38; }
+.reactions button.active { border-color: #5889e6; background: #233454; color: #ffffff; }
+.reactions button b { font-size: 11px; font-weight: 600; }
+.message-actions { display: flex; align-items: center; gap: 3px; }
+.message-actions button { width: 26px; height: 26px; border: 0; border-radius: 50%; color: #aeb8c8; background: #252830; font-size: 12px; cursor: pointer; }
+.message-actions button:hover { background: #343844; color: #ffffff; }
+.reaction-bar { display: flex; align-items: center; gap: 2px; padding: 2px 4px; border-radius: 999px; border: 1px solid #3c414b; background: #20232b; }
+.reaction-bar button { width: 24px; height: 24px; border-radius: 50%; background: transparent; font-size: 14px; line-height: 1; display: grid; place-items: center; }
+.reaction-bar button.active { background: #35507c; }
 .composer { padding: 10px 14px 16px; border-top: 1px solid #303338; background: #202225; }
 .composer-row { display: flex; align-items: center; gap: 7px; padding: 5px 2px; border: 0; border-radius: 0; background: transparent; }
 .composer textarea { min-height: 36px; max-height: 120px; flex: 1; resize: none; padding: 8px 13px; border: 0; border-radius: 19px; outline: 0; color: #e8eaed; background: #303136; }
@@ -118,7 +127,9 @@ a { color: #80b6ff; }
 .participant > div { min-width: 0; display: grid; flex: 1; }
 .participant b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .participant select { border: 0; border-radius: 6px; color: #c8d1de; background: #282c34; }
+.avatar-presence { position: relative; display: inline-flex; flex-shrink: 0; }
 .presence { width: 8px; height: 8px; border: 1px solid #18191d; border-radius: 50%; position: absolute; left: 23px; bottom: 5px; background: #6e7480; z-index: 1; }
+.avatar-presence .presence { left: auto; right: 0; bottom: 0; width: 10px; height: 10px; border: 2px solid #18191d; }
 .presence.online { background: #3fb950; }
 .secondary, .danger, .load-more { width: 100%; margin-top: 9px; border: 1px solid #3a3f4a; border-radius: 8px; padding: 8px; color: #cbd5e5; background: #252830; font-size: 12px; }
 .danger { border-color: #843c46; color: #ff9ea8; }
@@ -142,7 +153,9 @@ a { color: #80b6ff; }
 @media (max-width: 680px) { .zola-light-shell { display: block; }.conversation-pane { height: 100vh; border: 0; }.chat-pane { display: none; height: 100vh; }.zola-light-shell:has(.chat-header) .conversation-pane { display: none; }.zola-light-shell:has(.chat-header) .chat-pane { display: flex; }.mobile-back { display: grid; width: 30px; height: 30px; place-items: center; border: 0; border-radius: 50%; color: #d9e4f3; background: #252a32; font-size: 26px; }.message-list { padding: 14px; }.message-row { max-width: 93%; }.mobile-details { display: block; }.chat-header .avatar { width: 34px; height: 34px; }.composer { padding-bottom: max(14px, env(safe-area-inset-bottom)); } }
 
 .message-options { position: relative; align-self: center; }
-.message-options-toggle { width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; color: #98a0ad; cursor: pointer; }
+.message-options-toggle { width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; color: #98a0ad; cursor: pointer; opacity: 0; transition: opacity .15s ease; }
+.message-row:hover .message-options-toggle, .message-options-toggle:focus-visible, .message-options-toggle[aria-expanded="true"] { opacity: 1; }
+@media (pointer: coarse) { .message-options-toggle { opacity: 1; } }
 .message-options-toggle:hover, .message-options-toggle:focus-visible { background: #272a31; outline: 2px solid #4c98ff; }
 .message-options .message-actions { position: absolute; z-index: 10; bottom: 100%; right: 0; display: flex; background: #202225; padding: 6px; border-radius: 10px; box-shadow: 0 3px 14px #0003; }
 .connection-notice { padding: 10px 16px; display: flex; gap: 12px; align-items: center; background: #272a31; font-size: 13px; }

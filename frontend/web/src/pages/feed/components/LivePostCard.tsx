@@ -164,21 +164,98 @@ function ReactionDialog({ postId, reactionCounts, onClose }: ReactionDialogProps
     }
   }
 
-  const sendFriendRequest = async (userId: string) => {
+  const runFriendAction = async (
+    userId: string,
+    action: () => Promise<Pick<PostReaction, 'relationshipStatus' | 'relationshipRequestId'>>,
+    fallbackError: string,
+  ) => {
     if (friendRequestsRef.current.has(userId)) return
     friendRequestsRef.current.add(userId)
     setRequestingUserIds([...friendRequestsRef.current])
     try {
-      const request = await friendsApi.sendRequest(userId)
+      const nextRelationship = await action()
       if (!mountedRef.current) return
       setReactions((current) => current.map((reaction) => reaction.userId === userId
-        ? { ...reaction, relationshipStatus: 'request_sent', relationshipRequestId: request.id }
+        ? { ...reaction, ...nextRelationship }
         : reaction))
     } catch (requestError) {
-      showToast(requestError instanceof ApiError ? requestError.message : 'Không thể gửi lời mời kết bạn.')
+      showToast(requestError instanceof ApiError ? requestError.message : fallbackError)
     } finally {
       friendRequestsRef.current.delete(userId)
       if (mountedRef.current) setRequestingUserIds([...friendRequestsRef.current])
+    }
+  }
+
+  const sendFriendRequest = (userId: string) => runFriendAction(
+    userId,
+    async () => {
+      const request = await friendsApi.sendRequest(userId)
+      return { relationshipStatus: 'request_sent', relationshipRequestId: request.id }
+    },
+    'Không thể gửi lời mời kết bạn.',
+  )
+
+  const cancelFriendRequest = (userId: string, requestId: string) => runFriendAction(
+    userId,
+    async () => {
+      await friendsApi.cancelRequest(requestId)
+      return { relationshipStatus: 'none', relationshipRequestId: null }
+    },
+    'Không thể hủy lời mời kết bạn.',
+  )
+
+  const acceptFriendRequest = (userId: string, requestId: string) => runFriendAction(
+    userId,
+    async () => {
+      await friendsApi.acceptRequest(requestId)
+      return { relationshipStatus: 'friends', relationshipRequestId: null }
+    },
+    'Không thể chấp nhận lời mời kết bạn.',
+  )
+
+  const declineFriendRequest = (userId: string, requestId: string) => runFriendAction(
+    userId,
+    async () => {
+      await friendsApi.declineRequest(requestId)
+      return { relationshipStatus: 'none', relationshipRequestId: null }
+    },
+    'Không thể từ chối lời mời kết bạn.',
+  )
+
+  const renderRelationshipAction = (reaction: PostReaction) => {
+    const isBusy = requestingUserIds.includes(reaction.userId)
+    switch (reaction.relationshipStatus) {
+      case 'none':
+        return (
+          <button type="button" onClick={() => void sendFriendRequest(reaction.userId)} disabled={isBusy} className="shrink-0 rounded-lg border-0 bg-surface-2 px-3 py-1.5 text-xs font-bold text-text hover:bg-surface-hover disabled:cursor-wait disabled:opacity-70">
+            {isBusy ? 'Đang gửi…' : 'Thêm bạn bè'}
+          </button>
+        )
+      case 'request_sent':
+        return reaction.relationshipRequestId ? (
+          <button type="button" onClick={() => void cancelFriendRequest(reaction.userId, reaction.relationshipRequestId!)} disabled={isBusy} className="shrink-0 rounded-lg border-0 bg-surface-2 px-3 py-1.5 text-xs font-bold text-text hover:bg-surface-hover disabled:cursor-wait disabled:opacity-70">
+            {isBusy ? 'Đang hủy…' : 'Hủy lời mời'}
+          </button>
+        ) : (
+          <span className="shrink-0 rounded-lg bg-surface-2 px-3 py-1.5 text-xs font-semibold text-text-muted">Đã gửi lời mời</span>
+        )
+      case 'request_received':
+        return reaction.relationshipRequestId ? (
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button type="button" onClick={() => void acceptFriendRequest(reaction.userId, reaction.relationshipRequestId!)} disabled={isBusy} className="rounded-lg border-0 bg-primary px-3 py-1.5 text-xs font-bold text-white hover:opacity-90 disabled:cursor-wait disabled:opacity-70">
+              {isBusy ? 'Đang xử lý…' : 'Chấp nhận'}
+            </button>
+            <button type="button" onClick={() => void declineFriendRequest(reaction.userId, reaction.relationshipRequestId!)} disabled={isBusy} className="rounded-lg border-0 bg-surface-2 px-3 py-1.5 text-xs font-bold text-text hover:bg-surface-hover disabled:cursor-wait disabled:opacity-70">
+              Từ chối
+            </button>
+          </div>
+        ) : (
+          <span className="shrink-0 rounded-lg bg-surface-2 px-3 py-1.5 text-xs font-semibold text-text-muted">Chờ phản hồi</span>
+        )
+      case 'friends':
+        return <span className="shrink-0 rounded-lg bg-surface-2 px-3 py-1.5 text-xs font-semibold text-text-muted">Bạn bè</span>
+      default:
+        return null
     }
   }
 
@@ -206,7 +283,7 @@ function ReactionDialog({ postId, reactionCounts, onClose }: ReactionDialogProps
               </div>
               <span className="min-w-0 flex-1 truncate font-semibold text-text">{reaction.displayName}</span>
               </Link>
-              {reaction.relationshipStatus === 'none' && <button type="button" onClick={() => void sendFriendRequest(reaction.userId)} disabled={requestingUserIds.includes(reaction.userId)} className="shrink-0 rounded-lg border-0 bg-surface-2 px-3 py-1.5 text-xs font-bold text-text hover:bg-surface-hover disabled:cursor-wait disabled:opacity-70">{requestingUserIds.includes(reaction.userId) ? 'Đang gửi…' : 'Thêm bạn bè'}</button>}
+              {renderRelationshipAction(reaction)}
               {choice && <span className="shrink-0 text-xl" aria-label={choice.label}>{choice.icon}</span>}
             </div>
           })}

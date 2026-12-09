@@ -336,21 +336,45 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     connection.on('MessageReceived', (incomingMessage: IncomingMessage) => {
       addIncomingMessages([incomingMessage])
     })
-    connection.on('TypingStarted', (typing: MessageTyping) => {
-      if (typing.senderUserId === session.user.id) return
-
-      const previousTimeout = typingTimeouts.get(typing.conversationId)
+    connection.on('MessageEdited', () => {
+      setMessagesRevision((current) => current + 1)
+    })
+    connection.on('MessageDeleted', () => {
+      setMessagesRevision((current) => current + 1)
+    })
+    connection.on('MessageReactionChanged', () => {
+      setMessagesRevision((current) => current + 1)
+    })
+    const markTyping = (conversationId: string, senderUserId: string, isTyping = true) => {
+      if (senderUserId === session.user.id) return
+      const previousTimeout = typingTimeouts.get(conversationId)
       if (previousTimeout) window.clearTimeout(previousTimeout)
-      setTypingConversationIds((current) => new Set(current).add(typing.conversationId))
+      if (!isTyping) {
+        setTypingConversationIds((current) => {
+          if (!current.has(conversationId)) return current
+          const next = new Set(current)
+          next.delete(conversationId)
+          return next
+        })
+        typingTimeouts.delete(conversationId)
+        return
+      }
+      setTypingConversationIds((current) => new Set(current).add(conversationId))
       const timeoutId = window.setTimeout(() => {
         setTypingConversationIds((current) => {
           const next = new Set(current)
-          next.delete(typing.conversationId)
+          next.delete(conversationId)
           return next
         })
-        typingTimeouts.delete(typing.conversationId)
+        typingTimeouts.delete(conversationId)
       }, 3_000)
-      typingTimeouts.set(typing.conversationId, timeoutId)
+      typingTimeouts.set(conversationId, timeoutId)
+    }
+    connection.on('TypingStarted', (typing: MessageTyping) => {
+      markTyping(typing.conversationId, typing.senderUserId, true)
+    })
+    connection.on('TypingChanged', (typing: { conversationId: string; senderUserId: string; isTyping: boolean }) => {
+      markTyping(typing.conversationId, typing.senderUserId, typing.isTyping)
     })
     connection.on('PresenceSnapshot', (snapshot: { userIds: string[] }) => {
       setOnlineUserIds(new Set(snapshot.userIds))
