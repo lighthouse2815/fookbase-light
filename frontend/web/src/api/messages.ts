@@ -1,4 +1,5 @@
 import { apiRequest } from './client'
+import type { MediaReadUrl } from './media'
 
 export interface MessageReaction {
   userId: string
@@ -62,6 +63,9 @@ export interface IncomingMessage {
 }
 
 export const messagesApi = {
+  getMediaReadUrl: (mediaId: string) =>
+    apiRequest<MediaReadUrl>(`/api/messages/media/${mediaId}/read-url`),
+
   getConversations: (limit = 30, offset = 0) =>
     apiRequest<PagedResponse<Conversation>>(
       `/api/messages/conversations?${new URLSearchParams({ offset: String(offset), limit: String(limit) })}`,

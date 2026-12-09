@@ -266,7 +266,7 @@ function MessageAttachments({
   useEffect(() => {
     let active = true
     for (const attachment of ordered) {
-      void mediaApi.getReadUrl(attachment.mediaId)
+      void messagesApi.getMediaReadUrl(attachment.mediaId)
         .then((result) => {
           if (!active) return
           setItems((current) => ({
