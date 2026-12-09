@@ -59,17 +59,17 @@ public sealed class PasswordService(
 
         await using var transaction = await fookbaseUnitOfWork.BeginTransactionAsync(cancellationToken);
 
-        var user = await userRepository.FindByIdentifierAsync(
-            contact,
+        var user = await userRepository.FindActivePhoneAccountForUpdateAsync(
+            contact.Value,
             cancellationToken);
 
-        if (user is null || !user.IsActive)
+        if (user is null)
         {
             throw new BusinessException(ErrorCode.INVALID_PASSWORD_RESET);
         }
 
         var consumed = await passwordResetOtpService.TryConsumeAsync(
-            user.Id,
+            user,
             contact.Value,
             request.Code,
             DateTimeOffset.UtcNow,
@@ -118,7 +118,7 @@ public sealed class PasswordService(
 
         var result = await userManager.ResetPasswordAsync(
             user,
-            request.Token!,
+            request.Token,
             request.Password);
 
         if (!result.Succeeded)
@@ -152,12 +152,12 @@ public sealed class PasswordService(
     {
         await using var transaction = await fookbaseUnitOfWork.BeginTransactionAsync(cancellationToken);
 
-        var user = await userRepository.FindByIdentifierAsync(contact, cancellationToken);
+        var user = await userRepository.FindActivePhoneAccountForUpdateAsync(contact.Value, cancellationToken);
 
-        if (user is null || !user.IsActive) return;
+        if (user is null) return;
 
         var code = await passwordResetOtpService.IssueAsync(
-            user.Id,
+            user,
             contact.Value,
             DateTimeOffset.UtcNow,
             cancellationToken);
@@ -178,42 +178,16 @@ public sealed class PasswordService(
         ResetPasswordRequest request,
         CancellationToken cancellationToken)
     {
-        var token = request.Token;
-
-        if (string.IsNullOrWhiteSpace(token) && string.IsNullOrWhiteSpace(request.Code))
-        {
-            throw new BusinessException(ErrorCode.INVALID_PASSWORD_RESET);
-        }
-
         await using var transaction = await fookbaseUnitOfWork.BeginTransactionAsync(cancellationToken);
 
-        var user = await userRepository.FindByIdentifierAsync(contact, cancellationToken);
-        if (user is null || !user.IsActive)
+        var user = await userRepository.FindActivePhoneAccountForUpdateAsync(contact.Value, cancellationToken);
+        if (user is null)
         {
             throw new BusinessException(ErrorCode.INVALID_PASSWORD_RESET);
         }
 
         var now = DateTimeOffset.UtcNow;
-        if (string.IsNullOrWhiteSpace(token))
-        {
-            var consumed = await passwordResetOtpService.TryConsumeAsync(
-                user.Id,
-                contact.Value,
-                request.Code!,
-                now,
-                cancellationToken);
-
-            if (!consumed)
-            {
-                await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
-                throw new BusinessException(ErrorCode.INVALID_PASSWORD_RESET);
-            }
-
-            token = await userManager.GeneratePasswordResetTokenAsync(user);
-        }
-
-        var reset = await userManager.ResetPasswordAsync(user, token, request.Password);
+        var reset = await userManager.ResetPasswordAsync(user, request.Token, request.Password);
         if (!reset.Succeeded)
         {
             await transaction.RollbackAsync(cancellationToken);

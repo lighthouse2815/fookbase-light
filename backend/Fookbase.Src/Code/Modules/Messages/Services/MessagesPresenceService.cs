@@ -1,6 +1,7 @@
-using Fookbase.Api.Modules.Messages.Repositories;
 using System.Collections.Concurrent;
+using Fookbase.Api.Modules.Friends.Repositories;
 using Fookbase.Api.Modules.Messages.Hubs;
+using Fookbase.Api.Modules.Messages.Repositories;
 using Microsoft.AspNetCore.SignalR;
 
 namespace Fookbase.Api.Modules.Messages.Services;
@@ -52,29 +53,33 @@ public sealed class MessagesPresenceService(
         }
 
         await using var scope = serviceScopeFactory.CreateAsyncScope();
-        var messagesRepository = scope.ServiceProvider.GetRequiredService<MessagesRepository>();
-        var conversationIds = await messagesRepository.LoadActiveConversationIdsAsync(viewerUserId, cancellationToken);
+        var conversationParticipantsRepository = scope.ServiceProvider.GetRequiredService<ConversationParticipantsRepository>();
+        var conversationIds = await conversationParticipantsRepository.LoadActiveConversationIdsAsync(viewerUserId, cancellationToken);
         if (conversationIds.Length == 0)
         {
             return [];
         }
 
-        var blockedUserIds = await messagesRepository.LoadBlockedUserIdsAsync(viewerUserId, cancellationToken);
-        return await messagesRepository.LoadVisibleOnlineParticipantsAsync(conversationIds, onlineUserIds, blockedUserIds, cancellationToken);
+        var userBlockRepository = scope.ServiceProvider.GetRequiredService<UserBlockRepository>();
+        var blockedUserIds = await userBlockRepository.LoadAllBlockedUserIdsAsync(viewerUserId, cancellationToken);
+        return await conversationParticipantsRepository.LoadVisibleOnlineParticipantsAsync(
+            conversationIds, onlineUserIds, blockedUserIds.ToArray(), cancellationToken);
     }
 
     private async Task BroadcastAsync(Guid subjectUserId, bool isOnline, CancellationToken cancellationToken)
     {
         await using var scope = serviceScopeFactory.CreateAsyncScope();
-        var messagesRepository = scope.ServiceProvider.GetRequiredService<MessagesRepository>();
-        var conversationIds = await messagesRepository.LoadActiveConversationIdsAsync(subjectUserId, cancellationToken);
+        var conversationParticipantsRepository = scope.ServiceProvider.GetRequiredService<ConversationParticipantsRepository>();
+        var conversationIds = await conversationParticipantsRepository.LoadActiveConversationIdsAsync(subjectUserId, cancellationToken);
         if (conversationIds.Length == 0)
         {
             return;
         }
 
-        var blockedUserIds = await messagesRepository.LoadBlockedUserIdsAsync(subjectUserId, cancellationToken);
-        var recipients = await messagesRepository.LoadPresenceRecipientsAsync(conversationIds, subjectUserId, blockedUserIds, cancellationToken);
+        var userBlockRepository = scope.ServiceProvider.GetRequiredService<UserBlockRepository>();
+        var blockedUserIds = await userBlockRepository.LoadAllBlockedUserIdsAsync(subjectUserId, cancellationToken);
+        var recipients = await conversationParticipantsRepository.LoadPresenceRecipientsAsync(
+            conversationIds, subjectUserId, blockedUserIds.ToArray(), cancellationToken);
         if (recipients.Length > 0)
         {
             await messagesHubContext.Clients.Users(recipients.Select(userId => userId.ToString())).SendAsync(

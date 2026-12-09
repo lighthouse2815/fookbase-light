@@ -8,5 +8,7 @@ public sealed class IndexFilterAttribute(
 {
     public string Filter { get; } = filter;
 
+    public string? IndexName { get; set; }
+
     public IReadOnlyList<string> PropertyNames { get; } = [propertyName, .. additionalPropertyNames];
 }

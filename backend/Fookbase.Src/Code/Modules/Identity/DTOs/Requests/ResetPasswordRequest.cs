@@ -1,6 +1,5 @@
 using System.ComponentModel.DataAnnotations;
 using Fookbase.Api.Modules.Identity.Common;
-using Fookbase.Api.Modules.Identity.Domain.Enums;
 
 namespace Fookbase.Api.Modules.Identity.DTOs.Requests;
 
@@ -10,9 +9,8 @@ public sealed record ResetPasswordRequest(
     [EmailOrPhoneNumber]
     string Identifier,
 
-    [RequiredForContact(nameof(Identifier), ContactKind.EMAIL,
-        ErrorMessage = "Token là bắt buộc khi đặt lại mật khẩu bằng email.")]
-    string? Token,
+    [Required(ErrorMessage = "Token đặt lại mật khẩu là bắt buộc.")]
+    string Token,
 
     [Required(ErrorMessage = "Mật khẩu mới là bắt buộc.")]
     [MinLength(8, ErrorMessage = "Mật khẩu mới phải có ít nhất 8 ký tự.")]
@@ -20,7 +18,4 @@ public sealed record ResetPasswordRequest(
 
     [Required(ErrorMessage = "Xác nhận mật khẩu là bắt buộc.")]
     [PasswordConfirmation(nameof(Password))]
-    string ConfirmPassword,
-
-    [RegularExpression("[0-9]{6}", ErrorMessage = "Mã OTP phải gồm 6 chữ số.")]
-    string? Code = null);
+    string ConfirmPassword);

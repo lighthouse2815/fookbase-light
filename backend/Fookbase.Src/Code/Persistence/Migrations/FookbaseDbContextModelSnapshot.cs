@@ -765,56 +765,6 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.ToTable("AuthSessions");
                 });
 
-            modelBuilder.Entity("Fookbase.Api.Modules.Identity.Entities.ContactChangeChallenge", b =>
-                {
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("AccountSecurityStamp")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
-
-                    b.Property<string>("CodeHash")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
-
-                    b.Property<bool>("CurrentContactVerified")
-                        .HasColumnType("boolean");
-
-                    b.Property<DateTimeOffset>("ExpiresAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<int>("FailedAttemptCount")
-                        .HasColumnType("integer");
-
-                    b.Property<DateTimeOffset>("NextStartAllowedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Recipient")
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
-
-                    b.Property<int>("StartCount")
-                        .HasColumnType("integer");
-
-                    b.Property<DateTimeOffset>("StartLimitWindowAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<int>("TargetKind")
-                        .HasColumnType("integer");
-
-                    b.Property<string>("TargetValue")
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
-
-                    b.HasKey("UserId");
-
-                    b.ToTable("ContactChangeChallenges");
-                });
-
             modelBuilder.Entity("Fookbase.Api.Modules.Identity.Entities.ExternalLoginTicket", b =>
                 {
                     b.Property<Guid>("Id")
@@ -871,7 +821,7 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.ToTable("ExternalLoginTickets");
                 });
 
-            modelBuilder.Entity("Fookbase.Api.Modules.Identity.Entities.PasswordResetOtp", b =>
+            modelBuilder.Entity("Fookbase.Api.Modules.Identity.Entities.OtpToken", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -885,35 +835,47 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.Property<DateTimeOffset?>("ConsumedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Contact")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
                     b.Property<DateTimeOffset>("ExpiresAtUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("FailedAttemptCount")
                         .HasColumnType("integer");
 
-                    b.Property<DateTimeOffset>("IssuedAtUtc")
+                    b.Property<DateTimeOffset>("NextSendAllowedAtUtc")
                         .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("PhoneNumber")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
 
                     b.Property<int>("SendCount")
                         .HasColumnType("integer");
 
-                    b.Property<DateTimeOffset>("SendLimitWindowStartedAtUtc")
+                    b.Property<DateTimeOffset>("SendWindowStartedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<Guid>("UserId")
+                    b.Property<int>("Type")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("UserId")
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId")
-                        .IsUnique();
+                    b.HasIndex("Contact")
+                        .IsUnique()
+                        .HasFilter("\"UserId\" IS NULL AND \"Type\" = 0");
 
-                    b.ToTable("PasswordResetOtps");
+                    b.HasIndex(new[] { "UserId" }, "IX_OtpTokens_UserId_Email")
+                        .IsUnique()
+                        .HasFilter("\"UserId\" IS NOT NULL AND \"Contact\" LIKE '%@%'");
+
+                    b.HasIndex(new[] { "UserId" }, "IX_OtpTokens_UserId_Phone")
+                        .IsUnique()
+                        .HasFilter("\"UserId\" IS NOT NULL AND \"Contact\" NOT LIKE '%@%'");
+
+                    b.ToTable("OtpTokens");
                 });
 
             modelBuilder.Entity("Fookbase.Api.Modules.Identity.Entities.RefreshToken", b =>
@@ -957,75 +919,6 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.HasIndex("UserId", "ExpiresAt");
 
                     b.ToTable("RefreshTokens");
-                });
-
-            modelBuilder.Entity("Fookbase.Api.Modules.Identity.Entities.RegistrationChallenge", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("CodeHash")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
-
-                    b.Property<DateTimeOffset?>("ConsumedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Contact")
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
-
-                    b.Property<int>("ContactKind")
-                        .HasColumnType("integer");
-
-                    b.Property<DateTimeOffset>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateOnly>("DateOfBirth")
-                        .HasColumnType("date");
-
-                    b.Property<DateTimeOffset>("ExpiresAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<int>("FailedAttemptCount")
-                        .HasColumnType("integer");
-
-                    b.Property<string>("FirstName")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)");
-
-                    b.Property<int>("Gender")
-                        .HasColumnType("integer");
-
-                    b.Property<string>("LastName")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)");
-
-                    b.Property<DateTimeOffset>("NextResendAllowedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("PasswordHash")
-                        .IsRequired()
-                        .HasMaxLength(512)
-                        .HasColumnType("character varying(512)");
-
-                    b.Property<int>("SendCount")
-                        .HasColumnType("integer");
-
-                    b.Property<DateTimeOffset>("SendLimitWindowStartedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("Contact")
-                        .IsUnique();
-
-                    b.ToTable("RegistrationChallenges");
                 });
 
             modelBuilder.Entity("Fookbase.Api.Modules.Identity.Entities.TwoFactorLoginChallenge", b =>
@@ -2856,17 +2749,6 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("Fookbase.Api.Modules.Identity.Entities.ContactChangeChallenge", b =>
-                {
-                    b.HasOne("Fookbase.Api.Modules.Identity.Entities.User", "User")
-                        .WithOne()
-                        .HasForeignKey("Fookbase.Api.Modules.Identity.Entities.ContactChangeChallenge", "UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("User");
-                });
-
             modelBuilder.Entity("Fookbase.Api.Modules.Identity.Entities.ExternalLoginTicket", b =>
                 {
                     b.HasOne("Fookbase.Api.Modules.Identity.Entities.User", "User")
@@ -2878,13 +2760,12 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("Fookbase.Api.Modules.Identity.Entities.PasswordResetOtp", b =>
+            modelBuilder.Entity("Fookbase.Api.Modules.Identity.Entities.OtpToken", b =>
                 {
                     b.HasOne("Fookbase.Api.Modules.Identity.Entities.User", "User")
                         .WithMany()
                         .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Cascade);
 
                     b.Navigation("User");
                 });

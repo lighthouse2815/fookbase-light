@@ -194,8 +194,7 @@ export interface Conversation {
   isMuted: boolean
   isArchived: boolean
 }
-export interface CursorPage<T> { items: T[]; limit: number; nextCursor: string | null }
-export interface MessageHistory { items: Message[]; nextCursor: string | null; hasMore: boolean }
+export interface PagedResponse<T> { items: T[]; offset: number; limit: number; total: number }
 export interface UserProfile { userId: string; displayName: string; avatarUrl: string }
 
 const query = (parameters: Record<string, string | undefined>) => new URLSearchParams(
@@ -207,8 +206,8 @@ export const searchApi = {
 }
 
 export const messengerApi = {
-  conversations: ({ before, includeArchived, search, signal }: { before?: string; includeArchived?: boolean; search?: string; signal?: AbortSignal } = {}) => request<CursorPage<Conversation>>(
-    `/api/messages/conversations?${query({ before, limit: '30', includeArchived: includeArchived ? 'true' : undefined, q: search })}`,
+  conversations: ({ offset = 0, includeArchived, search, signal }: { offset?: number; includeArchived?: boolean; search?: string; signal?: AbortSignal } = {}) => request<PagedResponse<Conversation>>(
+    `/api/messages/conversations?${query({ offset: String(offset), limit: '30', includeArchived: includeArchived ? 'true' : undefined, q: search })}`,
     { signal },
   ),
   conversation: (id: string) => request<Conversation>(`/api/messages/conversations/${id}`),
@@ -221,7 +220,7 @@ export const messengerApi = {
   updateConversation: (id: string, value: object) => request<Conversation>(`/api/messages/conversations/${id}`, {
     method: 'PATCH', body: JSON.stringify(value),
   }),
-  messages: (id: string, before?: string) => request<MessageHistory>(`/api/messages/conversations/${id}/messages?${query({ before, limit: '50' })}`),
+  messages: (id: string, offset = 0) => request<PagedResponse<Message>>(`/api/messages/conversations/${id}/messages?${query({ offset: String(offset), limit: '50' })}`),
   searchMessages: (id: string, value: string) => request<Message[]>(`/api/messages/conversations/${id}/search?${query({ q: value })}`),
   send: (id: string, content: string, mediaIds: string[], replyToMessageId?: string) => request<Message>(`/api/messages/conversations/${id}/messages`, {
     method: 'POST', body: JSON.stringify({ content: content || null, mediaIds, replyToMessageId }),

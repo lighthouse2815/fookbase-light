@@ -26,7 +26,8 @@ public sealed class UserAccountService(
         DateOnly dateOfBirth,
         Gender gender,
         string displayName,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? password = null)
     {
         if ((user.Email is { } email &&
              await userRepository.ContactExistsAsync(new ContactIdentifier(ContactKind.EMAIL, email), cancellationToken)) ||
@@ -39,7 +40,9 @@ public sealed class UserAccountService(
         IdentityResult result;
         try
         {
-            result = await userManager.CreateAsync(user);
+            result = password is null
+                ? await userManager.CreateAsync(user)
+                : await userManager.CreateAsync(user, password);
         }
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException
             { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "EmailIndex" or "PhoneNumberIndex" })

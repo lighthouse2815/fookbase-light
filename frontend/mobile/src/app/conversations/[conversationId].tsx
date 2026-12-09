@@ -5,7 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useIsFocused } from 'expo-router/react-navigation';
 import { HubConnectionState } from '@microsoft/signalr';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { messengerApi, type Message } from '../../api/messages';
+import { messengerApi, nextPageOffset, type Message } from '../../api/messages';
 import { pickMedia, uploadMedia, type PickedMedia } from '../../api/media';
 import { useAuth } from '../../auth/AuthProvider';
 import { Button, Card, ErrorNotice, Field, Label, Loading, Screen, styles, useTheme } from '../../components/ui';
@@ -55,9 +55,9 @@ function ConversationContent() {
   const picking = useRef(false);
   const conversation = useQuery({ queryKey: ['conversation', currentUserId, conversationId], queryFn: () => messengerApi.conversation(conversationId) });
   const query = useInfiniteQuery({
-    queryKey: ['messages', currentUserId, conversationId], initialPageParam: undefined as string | undefined,
+    queryKey: ['messages', currentUserId, conversationId], initialPageParam: 0,
     queryFn: ({ pageParam }) => messengerApi.messages(conversationId, pageParam),
-    getNextPageParam: page => page.hasMore ? page.nextCursor ?? undefined : undefined,
+    getNextPageParam: nextPageOffset,
   });
   const searching = showSearch && !!term;
   const search = useQuery({

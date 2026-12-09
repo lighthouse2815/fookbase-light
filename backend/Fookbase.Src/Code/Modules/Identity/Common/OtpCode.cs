@@ -12,8 +12,8 @@ internal static class OtpCode
     internal static bool IsValid(string? code) =>
         code is { Length: 6 } && code.All(char.IsAsciiDigit);
 
-    internal static string Hash(string code) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(code)));
+    internal static string Hash(string data, string signingKey) =>
+        Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(signingKey), Encoding.UTF8.GetBytes(data)));
 
     internal static bool MatchesHash(string expected, string supplied) =>
         CryptographicOperations.FixedTimeEquals(Convert.FromHexString(expected), Convert.FromHexString(supplied));

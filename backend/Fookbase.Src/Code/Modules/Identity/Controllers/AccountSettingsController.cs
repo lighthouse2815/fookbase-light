@@ -60,9 +60,8 @@ public sealed class AccountSettingsController(AccountSettingsService accountSett
         string field,
         CancellationToken cancellationToken)
     {
-        if (field is not ("email" or "phone")) return Results.NotFound();
+        if (GetContactKind(field) is not { } kind) return Results.NotFound();
 
-        var kind = field == "email" ? ContactKind.EMAIL : ContactKind.PHONE;
         var result = await accountSettingsService.StartContactRemovalAsync(
             User.GetUserId(),
             kind,
@@ -71,31 +70,49 @@ public sealed class AccountSettingsController(AccountSettingsService accountSett
         return Results.Ok(result);
     }
 
-    [HttpPost("contact-change/verify-current")]
+    [HttpPost("{field}/change/verify-current/start")]
+    [EnableRateLimiting("auth-sensitive")]
+    public async Task<IResult> StartCurrentContactVerificationAsync(
+        string field,
+        CancellationToken cancellationToken)
+    {
+        if (GetContactKind(field) is not { } kind) return Results.NotFound();
+
+        var result = await accountSettingsService.StartContactVerificationAsync(User.GetUserId(), kind, cancellationToken);
+        return Results.Ok(result);
+    }
+
+    [HttpPost("{field}/change/verify-current")]
     [EnableRateLimiting("auth-sensitive")]
     public async Task<IResult> VerifyCurrentContactAsync(
+        string field,
         VerifyContactChangeRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await accountSettingsService.VerifyCurrentContactAsync(
-            User.GetUserId(),
-            request,
-            cancellationToken);
+        if (GetContactKind(field) is not { } kind) return Results.NotFound();
 
-        return Results.Ok(result);
+        var (token, expiresAtUtc) = await accountSettingsService.VerifyCurrentContactAsync(
+            User.GetUserId(), kind, request, cancellationToken);
+        return Results.Ok(new { token, expiresAtUtc });
     }
 
-    [HttpPost("contact-change/confirm")]
+    [HttpPost("{field}/change/confirm")]
     [EnableRateLimiting("auth-sensitive")]
     public async Task<IResult> ConfirmContactChangeAsync(
+        string field,
         VerifyContactChangeRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await accountSettingsService.ConfirmContactChangeAsync(
-            User.GetUserId(),
-            request,
-            cancellationToken);
+        if (GetContactKind(field) is not { } kind) return Results.NotFound();
 
+        var result = await accountSettingsService.ConfirmContactChangeAsync(User.GetUserId(), kind, request, cancellationToken);
         return Results.Ok(result);
     }
+
+    private static ContactKind? GetContactKind(string field) => field switch
+    {
+        "email" => ContactKind.EMAIL,
+        "phone" => ContactKind.PHONE,
+        _ => null
+    };
 }

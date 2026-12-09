@@ -7,4 +7,5 @@ public sealed record StartPhoneChangeRequest(
     [Required]
     [TrimmedStringLength(32)]
     [EmailOrPhoneNumber]
-    string PhoneNumber);
+    string PhoneNumber,
+    [MaxLength(1024)] string? Token = null);

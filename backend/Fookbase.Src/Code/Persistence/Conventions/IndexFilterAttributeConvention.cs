@@ -17,7 +17,8 @@ internal sealed class IndexFilterAttributeConvention : IModelFinalizingConventio
             foreach (var attribute in entityType.ClrType.GetCustomAttributes<IndexFilterAttribute>(inherit: true))
             {
                 var index = entityType.GetIndexes().SingleOrDefault(candidate =>
-                    candidate.Properties.Select(property => property.Name).SequenceEqual(attribute.PropertyNames))
+                    candidate.Properties.Select(property => property.Name).SequenceEqual(attribute.PropertyNames) &&
+                    (attribute.IndexName is null || candidate.Name == attribute.IndexName))
                     ?? throw new InvalidOperationException(
                         $"IndexFilter on '{entityType.DisplayName()}' does not match an index for '{string.Join(", ", attribute.PropertyNames)}'.");
 

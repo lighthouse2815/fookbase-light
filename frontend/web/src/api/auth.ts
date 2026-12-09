@@ -45,7 +45,6 @@ export interface RegistrationDetails {
   lastName: string
   dateOfBirth: string
   gender: RegistrationGender
-  contact: string
   password: string
 }
 
@@ -58,10 +57,17 @@ export interface RegistrationChallenge {
 }
 
 export interface ContactChangeChallenge {
+  otpId: string
   verificationChannel: 'email' | 'sms'
-  requiresCurrentVerification: boolean
   expiresAtUtc: string
 }
+
+export interface ContactChangeGrant {
+  token: string
+  expiresAtUtc: string
+}
+
+type AccountContactField = 'email' | 'phone'
 
 export interface ChangePasswordDetails {
   currentPassword: string
@@ -69,21 +75,12 @@ export interface ChangePasswordDetails {
   confirmPassword: string
 }
 
-export interface EmailResetPasswordDetails {
+export interface ResetPasswordDetails {
   identifier: string
   token: string
   password: string
   confirmPassword: string
 }
-
-export interface PhoneResetPasswordDetails {
-  identifier: string
-  code: string
-  password: string
-  confirmPassword: string
-}
-
-export type ResetPasswordDetails = EmailResetPasswordDetails | PhoneResetPasswordDetails
 
 interface PasswordResetResponse { sessionPreserved: boolean }
 
@@ -101,20 +98,20 @@ export const authApi = {
       method: 'POST',
       ...jsonBody({ code, password, client: 'web' } satisfies GoogleLinkRequest),
     }),
-  startRegistration: (details: RegistrationDetails) =>
+  startRegistration: (contact: string) =>
     apiRequest<RegistrationChallenge>('/api/auth/registration/start', {
       method: 'POST',
-      ...jsonBody(details),
+      ...jsonBody({ contact }),
     }),
   resendRegistration: (challengeId: string) =>
     apiRequest<RegistrationChallenge>('/api/auth/registration/resend', {
       method: 'POST',
       ...jsonBody({ challengeId }),
     }),
-  verifyRegistration: (challengeId: string, code: string) =>
+  verifyRegistration: (challengeId: string, code: string, details: RegistrationDetails) =>
     apiRequest<AuthenticationResponse>('/api/auth/registration/verify', {
       method: 'POST',
-      ...jsonBody({ challengeId, code }),
+      ...jsonBody({ challengeId, code, ...details }),
     }),
   login: (credentials: Credentials) =>
     apiRequest<LoginResponse>('/api/auth/login', {
@@ -132,6 +129,11 @@ export const authApi = {
       method: 'POST',
       ...jsonBody({ identifier }),
     }),
+  verifyPasswordResetCode: (identifier: string, code: string) =>
+    apiRequest<{ token: string }>('/api/auth/password/verify-code', {
+      method: 'POST',
+      ...jsonBody({ identifier, code }),
+    }),
   resetPassword: (details: ResetPasswordDetails) =>
     apiRequest<PasswordResetResponse | null>('/api/auth/password/reset', {
       method: 'POST',
@@ -145,16 +147,19 @@ export const authApi = {
   getCurrentUser: (init?: RequestInit) => apiRequest<AuthenticatedUser>('/api/auth/me', init),
   changeUsername: (username: string) =>
     apiRequest<AuthenticatedUser>('/api/auth/account/username', { method: 'PATCH', ...jsonBody({ username }) }),
-  startEmailChange: (email: string) =>
-    apiRequest<ContactChangeChallenge>('/api/auth/account/email/change', { method: 'POST', ...jsonBody({ email }) }),
-  startPhoneChange: (phoneNumber: string) =>
-    apiRequest<ContactChangeChallenge>('/api/auth/account/phone/change', { method: 'POST', ...jsonBody({ phoneNumber }) }),
-  startContactRemoval: (field: 'email' | 'phone') =>
+  startContactChange: (field: AccountContactField, contact: string, token?: string) =>
+    apiRequest<ContactChangeChallenge>(`/api/auth/account/${field}/change`, {
+      method: 'POST',
+      ...jsonBody(field === 'email' ? { email: contact, token } : { phoneNumber: contact, token }),
+    }),
+  startContactRemoval: (field: AccountContactField) =>
     apiRequest<ContactChangeChallenge>(`/api/auth/account/${field}/remove`, { method: 'POST' }),
-  verifyCurrentContact: (code: string) =>
-    apiRequest<ContactChangeChallenge>('/api/auth/account/contact-change/verify-current', { method: 'POST', ...jsonBody({ code }) }),
-  confirmContactChange: (code: string) =>
-    apiRequest<AuthenticatedUser>('/api/auth/account/contact-change/confirm', { method: 'POST', ...jsonBody({ code }) }),
+  startCurrentContactVerification: (field: AccountContactField) =>
+    apiRequest<ContactChangeChallenge>(`/api/auth/account/${field}/change/verify-current/start`, { method: 'POST' }),
+  verifyCurrentContact: (field: AccountContactField, otpId: string, code: string) =>
+    apiRequest<ContactChangeGrant>(`/api/auth/account/${field}/change/verify-current`, { method: 'POST', ...jsonBody({ otpId, code }) }),
+  confirmContactChange: (field: AccountContactField, otpId: string, code: string, token?: string) =>
+    apiRequest<AuthenticatedUser>(`/api/auth/account/${field}/change/confirm`, { method: 'POST', ...jsonBody({ otpId, code, token }) }),
   sessions: () => apiRequest<AuthSessionInfo[]>('/api/auth/sessions'),
   revokeSession: (sessionId: string) => apiRequest<void>(`/api/auth/sessions/${sessionId}`, { method: 'DELETE' }),
   revokeOtherSessions: () => apiRequest<void>('/api/auth/sessions/revoke-others', { method: 'POST' }),

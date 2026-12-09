@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useIsFocused } from 'expo-router/react-navigation';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { messengerApi, type Message } from '../../api/messages';
+import { messengerApi, nextPageOffset, type Message } from '../../api/messages';
 import { pickMedia, uploadMedia, type PickedMedia } from '../../api/media';
 import { useAuth } from '../../auth/AuthProvider';
 import { Button, Card, ErrorNotice, Field, Label, Loading, Screen, styles, useTheme } from '../../components/ui';
@@ -25,7 +25,7 @@ function ConversationContent() {
   const { text, file } = draft; const [error, setError] = useState<unknown>(null); const [progress, setProgress] = useState('');
   const sending = useRef(false); const picking = useRef(false);
   const conversation = useQuery({ queryKey: ['conversation', session?.user.id, conversationId], queryFn: () => messengerApi.conversation(conversationId) });
-  const query = useInfiniteQuery({ queryKey: ['messages', session?.user.id, conversationId], initialPageParam: undefined as string | undefined, queryFn: ({ pageParam }) => messengerApi.messages(conversationId, pageParam), getNextPageParam: p => p.hasMore ? p.nextCursor ?? undefined : undefined });
+  const query = useInfiniteQuery({ queryKey: ['messages', session?.user.id, conversationId], initialPageParam: 0, queryFn: ({ pageParam }) => messengerApi.messages(conversationId, pageParam), getNextPageParam: nextPageOffset });
   const messages = Array.from(new Map(query.data?.pages.flatMap(p => p.items).map(m => [m.id, m])).values()).sort((a,b) => a.createdAtUtc.localeCompare(b.createdAtUtc) || a.id.localeCompare(b.id));
   const focused = useIsFocused();
   const [appState, setAppState] = useState(AppState.currentState);

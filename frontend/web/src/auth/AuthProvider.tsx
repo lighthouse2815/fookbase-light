@@ -40,10 +40,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const completeTwoFactor = async (challenge: string, code: string) => applySession(await authApi.verifyTwoFactor(challenge, code))
 
-  const signUp = (details: RegistrationDetails): Promise<RegistrationChallenge> => authApi.startRegistration(details)
+  const signUp = (contact: string): Promise<RegistrationChallenge> => authApi.startRegistration(contact)
 
-  const completeRegistration = async (challengeId: string, code: string) => {
-    applySession(await authApi.verifyRegistration(challengeId, code))
+  const completeRegistration = async (challengeId: string, code: string, details: RegistrationDetails) => {
+    applySession(await authApi.verifyRegistration(challengeId, code, details))
   }
 
   const resendRegistration = (challengeId: string): Promise<RegistrationChallenge> =>

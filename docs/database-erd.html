@@ -14062,8 +14062,8 @@
       "source": "Services/MessagesService.cs"
     },
     {
-      "text": "History before mặc định limit=50, 1..100; conversations mặc định 20, 1..100, IncludeArchived=false. Cursor qua MessageCursorCodec. Query lấy thời gian/Id giảm dần, response history đảo thứ tự cũ→mới; NextCursor trỏ tin cũ nhất trong trang. Tin xóa mềm vẫn được trả dạng tombstone, tác giả bị chặn được lọc.",
-      "source": "DTOs/Requests/MessageHistoryRequest.cs"
+      "text": "Lịch sử tin nhắn, danh sách hội thoại và thông báo tin nhắn dùng offset mặc định 0 và yêu cầu limit từ 1 đến 100. IncludeArchived mặc định false. Tổng số mục được tính sau khi lọc. Lịch sử lấy trang theo thời gian/Id giảm dần rồi trả tin từ cũ đến mới trong mỗi trang. Tin xóa mềm vẫn xuất hiện dưới dạng tombstone và tin từ tác giả bị chặn được lọc.",
+      "source": "DTOs/Requests/MessagePageRequest.cs"
     },
     {
       "text": "Read cursor trong ConversationParticipants chỉ tiến theo CreatedAtUtc/Id, không lùi. LastReadMessageId bỏ trống chọn tin mới nhất được nhìn thấy; không có tin trả 404. Với DIRECT đồng bộ Messages.ReadAtUtc; đồng bộ MessageNotifications.ReadAtUtc và phát ReadCursorAdvanced/MessagesRead.",
@@ -14179,21 +14179,21 @@
       "group": "messages-conversations",
       "actor": "Người dùng đã đăng nhập",
       "goal": "Lấy danh sách cuộc trò chuyện và tìm theo tên.",
-      "preconditions": "ConversationPageRequest hợp lệ. Tham số q là tùy chọn và tối đa 120 ký tự sau khi bỏ khoảng trắng ở hai đầu.",
+      "preconditions": "MessagePageRequest hợp lệ. Tham số q là tùy chọn và tối đa 120 ký tự sau khi bỏ khoảng trắng ở hai đầu.",
       "steps": [
         "Lấy các cuộc trò chuyện người dùng đang tham gia, xét IncludeArchived và lọc cuộc trò chuyện trực tiếp khi có chặn hai chiều.",
         "Nếu có từ khóa q, lọc theo một phần tên nhóm hoặc tên hiển thị của người kia trong chat riêng, không phân biệt hoa thường.",
-        "Sắp LastMessageAtUtc/Id giảm dần, lấy limit+1.",
+        "Đếm tổng hội thoại sau khi lọc, sắp LastMessageAtUtc/Id giảm dần và lấy trang theo offset/limit.",
         "Nạp participant active, last message và unread count.",
-        "Trả 200 PagedResponse/NextCursor."
+        "Trả 200 với items, offset, limit và total."
       ],
       "alternatives": [
-        "Cursor, limit hoặc độ dài q không hợp lệ trả 400 validation_failed.",
+        "Offset, limit hoặc độ dài q không hợp lệ trả 400 validation_failed.",
         "Không có conversation được phép: Items rỗng."
       ],
       "postconditions": "Không thay đổi dữ liệu.",
       "endpoints": [
-        "GET /api/messages/conversations?q={từ khóa}"
+        "GET /api/messages/conversations?offset=0&limit=20&q={từ khóa}"
       ],
       "tables": [
         "Conversations",
@@ -14203,10 +14203,10 @@
         "BlockedUsers"
       ],
       "sources": [
-        "Controllers/MessagesController.cs",
+        "Controllers/ConversationsController.cs",
         "Services/ConversationsService.cs",
-        "Repositories/MessagesRepository.cs",
-        "DTOs/Requests/ConversationPageRequest.cs"
+        "Repositories/ConversationsRepository.cs",
+        "DTOs/Requests/MessagePageRequest.cs"
       ]
     },
     {
@@ -14431,21 +14431,21 @@
       "name": "Đọc lịch sử tin nhắn",
       "group": "messages-messages",
       "actor": "Thành viên active",
-      "goal": "Lấy trang tin cũ hơn cursor.",
-      "preconditions": "Membership active; quan hệ direct hợp lệ; MessageHistoryRequest hợp lệ.",
+      "goal": "Đọc lịch sử từ trang tin mới nhất và tăng offset để lấy tin cũ hơn.",
+      "preconditions": "Membership active, quan hệ direct hợp lệ và MessagePageRequest hợp lệ.",
       "steps": [
-        "Lọc tác giả bị chặn và cursor.",
-        "Lấy thời gian/Id giảm dần, limit+1.",
+        "Lọc tác giả bị chặn và đếm tổng tin nhắn hiển thị.",
+        "Sắp thời gian/Id giảm dần và lấy trang theo offset/limit.",
         "Nạp reply, attachments, reaction và story reference; đảo trang cũ→mới.",
-        "Trả 200 Items/NextCursor/HasMore."
+        "Trả 200 với items, offset, limit và total."
       ],
       "alternatives": [
-        "Cursor/limit sai: 400 validation_failed; thiếu conversation hoặc quyền: 404/403.",
+        "Offset hoặc limit không hợp lệ trả 400 validation_failed. Thiếu conversation hoặc quyền trả 404/403.",
         "Tin xóa mềm hiện dạng tombstone, không xóa khỏi lịch sử."
       ],
       "postconditions": "Không tự đánh dấu read.",
       "endpoints": [
-        "GET /api/messages/conversations/{conversationId:guid}/messages"
+        "GET /api/messages/conversations/{conversationId:guid}/messages?offset=0&limit=50"
       ],
       "tables": [
         "Messages",
@@ -14458,7 +14458,7 @@
       "sources": [
         "Controllers/MessagesController.cs",
         "Services/MessagesService.cs",
-        "DTOs/Requests/MessageHistoryRequest.cs"
+        "DTOs/Requests/MessagePageRequest.cs"
       ]
     },
     {
@@ -14728,7 +14728,7 @@
       "group": "messages-media",
       "actor": "Người dùng đã đăng nhập",
       "goal": "Lấy tin mới theo offset/limit.",
-      "preconditions": "MessageNotificationPageRequest hợp lệ.",
+      "preconditions": "MessagePageRequest hợp lệ.",
       "steps": [
         "Lọc recipient, unread, membership active, tin chưa xóa và tác giả không bị chặn.",
         "Với cuộc trò chuyện trực tiếp, người còn lại phải đang tham gia và hai người không chặn nhau.",
@@ -14740,7 +14740,7 @@
       ],
       "postconditions": "Không tự đánh dấu đã đọc.",
       "endpoints": [
-        "GET /api/messages/notifications"
+        "GET /api/messages/notifications?offset=0&limit=100"
       ],
       "tables": [
         "MessageNotifications",
@@ -14753,7 +14753,7 @@
       "sources": [
         "Controllers/MessagesController.cs",
         "Services/MessagesService.cs",
-        "DTOs/Requests/MessageNotificationPageRequest.cs"
+        "DTOs/Requests/MessagePageRequest.cs"
       ]
     },
     {

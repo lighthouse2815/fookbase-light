@@ -13,16 +13,6 @@ public sealed class DistinctMessageIdsAttribute : ValidationAttribute
 }
 
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter)]
-public sealed class ValidMessageCursorAttribute<TCursor> : ValidationAttribute where TCursor : class
-{
-    public override bool IsValid(object? value) =>
-        value is null ||
-        value is string text &&
-        (string.IsNullOrWhiteSpace(text) ||
-         text.Length <= MessageCursorCodec.MaximumLength && MessageCursorCodec.TryDecode<TCursor>(text));
-}
-
-[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter)]
 public sealed class ConversationParticipantRoleAttribute : ValidationAttribute
 {
     public override bool IsValid(object? value) =>

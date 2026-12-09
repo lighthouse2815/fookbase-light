@@ -18,6 +18,13 @@ public sealed class UserRepository(FookbaseDbContext dbContext, UserManager<User
             ? await userManager.FindByEmailAsync(contact.Value) is not null
             : await userManager.Users.AnyAsync(user => user.PhoneNumber == contact.Value, cancellationToken);
 
+    internal Task<User?> FindActivePhoneAccountForUpdateAsync(string phoneNumber, CancellationToken cancellationToken) =>
+        dbContext.Users.FromSqlInterpolated($"""
+            SELECT * FROM "AspNetUsers"
+            WHERE "PhoneNumber" = {phoneNumber} AND "IsActive"
+            FOR UPDATE
+            """).SingleOrDefaultAsync(cancellationToken);
+
     internal Task LockAccountAsync(Guid userId, CancellationToken cancellationToken) =>
         dbContext.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT 1 FROM \"AspNetUsers\" WHERE \"Id\" = {userId} FOR UPDATE", cancellationToken);

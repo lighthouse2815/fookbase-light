@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Fookbase.Api.Modules.Identity.Common;
+using Fookbase.Api.Modules.Identity.Config;
 using Fookbase.Api.Modules.Identity.DTOs.Requests;
 using Fookbase.Api.Modules.Identity.DTOs.Responses;
 using Fookbase.Api.Modules.Identity.Domain.Enums;
@@ -17,9 +18,10 @@ public sealed class RegistrationChallengeService(
     UserRepository userRepository,
     UserAccountService userAccountService,
     FookbaseUnitOfWork fookbaseUnitOfWork,
-    RegistrationChallengeRepository registrationChallengeRepository,
+    OtpTokenRepository otpTokenRepository,
     ContactSenderService contactSenderService,
-    AuthenticationService authenticationService)
+    AuthenticationService authenticationService,
+    JwtOptions jwtOptions)
 {
     public async Task<RegistrationChallengeResponse> StartAsync(
         RegistrationStartRequest request,
@@ -27,85 +29,59 @@ public sealed class RegistrationChallengeService(
     {
         var contact = ContactIdentifier.Parse(request.Contact);
 
+        await using var transaction = await fookbaseUnitOfWork.BeginTransactionAsync(cancellationToken);
+        await otpTokenRepository.LockRegistrationContactAsync(contact.Value, cancellationToken);
+        var existingToken = await otpTokenRepository.FindRegistrationForUpdateAsync(contact.Value, cancellationToken);
+
         if (await userRepository.ContactExistsAsync(contact, cancellationToken))
         {
             throw new BusinessException(ErrorCode.DUPLICATE_CONTACT);
         }
 
-        var passwordHash = userManager.PasswordHasher.HashPassword(
-            new User(
-                Guid.NewGuid(),
-                null,
-                "pending",
-                DateTimeOffset.UtcNow),
-            request.Password);
-
-        var firstName = request.FirstName.Trim();
-        var lastName = request.LastName.Trim();
-        var dateOfBirth = request.DateOfBirth!.Value;
-        var gender = request.Gender!.Value;
+        var now = DateTimeOffset.UtcNow;
+        var token = existingToken ?? new OtpToken(null, now);
         var code = OtpCode.Create();
-        var codeHash = OtpCode.Hash(code);
-
-        var challenge = await registrationChallengeRepository.FindAsync(
-            item => item.Contact == contact.Value,
-            includeDetails: false,
-            cancellationToken: cancellationToken);
-
-        if (challenge is null)
-        {
-            challenge = new RegistrationChallenge(
-                contact,
-                codeHash,
-                passwordHash,
-                firstName,
-                lastName,
-                dateOfBirth,
-                gender,
-                DateTimeOffset.UtcNow);
-
-            await registrationChallengeRepository.InsertAsync(
-                challenge,
-                cancellationToken: cancellationToken);
-        }
-        else if (!challenge.TryRestart(codeHash, passwordHash, firstName, lastName, dateOfBirth, gender, DateTimeOffset.UtcNow))
+        var codeHash = HashCode(token.Id, contact.Value, code);
+        if (!token.TryIssue(OtpTokenType.REGISTRATION, contact.Value, codeHash, now))
         {
             throw new BusinessException(ErrorCode.REGISTRATION_SEND_LIMIT);
         }
 
+        if (existingToken is null)
+        {
+            await otpTokenRepository.InsertAsync(token, cancellationToken: cancellationToken);
+        }
+
         await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         await contactSenderService.SendOtpAsync(contact, code, cancellationToken);
 
-        return RegistrationChallengeMapper.ToRegistrationResponse(challenge);
+        return RegistrationChallengeMapper.ToRegistrationResponse(token);
     }
 
     public async Task<RegistrationChallengeResponse> ResendAsync(
         RegistrationResendRequest request,
         CancellationToken cancellationToken = default)
     {
-        var challenge = await registrationChallengeRepository.FindAsync(
-            item => item.Id == request.ChallengeId,
-            includeDetails: false,
-            cancellationToken: cancellationToken)
+        await using var transaction = await fookbaseUnitOfWork.BeginTransactionAsync(cancellationToken);
+        var token = await otpTokenRepository.FindRegistrationForUpdateAsync(request.ChallengeId, cancellationToken)
             ?? throw new BusinessException(ErrorCode.INVALID_REGISTRATION_CODE);
 
         var now = DateTimeOffset.UtcNow;
         var code = OtpCode.Create();
 
-        if (!challenge.TryResend(OtpCode.Hash(code), now))
+        if (!token.TryResend(HashCode(token.Id, token.Contact, code), now))
         {
             throw new BusinessException(ErrorCode.REGISTRATION_RESEND_UNAVAILABLE);
         }
 
-        await contactSenderService.SendOtpAsync(
-            new ContactIdentifier(challenge.ContactKind, challenge.Contact),
-            code,
-            cancellationToken);
-
         await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
-        return RegistrationChallengeMapper.ToRegistrationResponse(challenge);
+        await contactSenderService.SendOtpAsync(ContactIdentifier.Parse(token.Contact), code, cancellationToken);
+
+        return RegistrationChallengeMapper.ToRegistrationResponse(token);
     }
 
     public async Task<AuthenticationResponse> VerifyAsync(
@@ -113,32 +89,25 @@ public sealed class RegistrationChallengeService(
         string? userAgent,
         CancellationToken cancellationToken = default)
     {
-        var codeHash = OtpCode.Hash(request.Code);
-
-        var (challenge, now) = await VerifyRegistrationCodeAsync(
-            request.ChallengeId,
-            codeHash,
-            cancellationToken);
-
-        var displayName = $"{challenge.FirstName} {challenge.LastName}";
-
         await using var transaction = await fookbaseUnitOfWork.BeginTransactionAsync(cancellationToken);
+        var token = await otpTokenRepository.FindRegistrationForUpdateAsync(request.ChallengeId, cancellationToken)
+            ?? throw new BusinessException(ErrorCode.INVALID_REGISTRATION_CODE);
 
-        if (!challenge.TryConsumeAt(now))
+        var now = DateTimeOffset.UtcNow;
+        var codeHash = HashCode(token.Id, token.Contact, request.Code);
+
+        if (!token.TryConsume(OtpTokenType.REGISTRATION, token.Contact, codeHash, now))
         {
+            await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
             throw new BusinessException(ErrorCode.INVALID_REGISTRATION_CODE);
         }
 
-        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
-
-        var contact = new ContactIdentifier(
-            challenge.ContactKind,
-            challenge.Contact);
-
-        var username = await GenerateUsernameAsync(
-            challenge.FirstName,
-            challenge.LastName,
-            cancellationToken);
+        var firstName = request.FirstName.Trim();
+        var lastName = request.LastName.Trim();
+        var displayName = $"{firstName} {lastName}";
+        var contact = ContactIdentifier.Parse(token.Contact);
+        var username = await GenerateUsernameAsync(firstName, lastName, cancellationToken);
 
         var user = new User(
             Guid.NewGuid(),
@@ -146,7 +115,6 @@ public sealed class RegistrationChallengeService(
             username,
             now)
         {
-            PasswordHash = challenge.PasswordHash,
             EmailConfirmed = contact.Kind == ContactKind.EMAIL,
             PhoneNumber = contact.Kind == ContactKind.PHONE ? contact.Value : null,
             PhoneNumberConfirmed = contact.Kind == ContactKind.PHONE
@@ -154,10 +122,11 @@ public sealed class RegistrationChallengeService(
 
         await userAccountService.CreateUserAsync(
             user,
-            challenge.DateOfBirth,
-            challenge.Gender,
+            request.DateOfBirth!.Value,
+            request.Gender!.Value,
             displayName,
-            cancellationToken);
+            cancellationToken,
+            password: request.Password);
 
         var issued = await authenticationService.IssueSessionAsync(
             user,
@@ -169,32 +138,8 @@ public sealed class RegistrationChallengeService(
         return issued;
     }
 
-    private async Task<(RegistrationChallenge Challenge, DateTimeOffset VerifiedAtUtc)> VerifyRegistrationCodeAsync(
-        Guid challengeId,
-        string codeHash,
-        CancellationToken cancellationToken)
-    {
-        var challenge = await registrationChallengeRepository.FindAsync(
-            item => item.Id == challengeId,
-            includeDetails: false,
-            cancellationToken: cancellationToken);
-
-        var now = DateTimeOffset.UtcNow;
-
-        if (challenge is null || !challenge.IsUsableAt(now))
-        {
-            throw new BusinessException(ErrorCode.INVALID_REGISTRATION_CODE);
-        }
-
-        if (!OtpCode.MatchesHash(challenge.CodeHash, codeHash))
-        {
-            challenge.RegisterFailedAttempt(now);
-            await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
-            throw new BusinessException(ErrorCode.INVALID_REGISTRATION_CODE);
-        }
-
-        return (challenge, now);
-    }
+    private string HashCode(Guid tokenId, string contact, string code) =>
+        OtpCode.Hash($"registration-otp:{tokenId:N}:{contact}:{code}", jwtOptions.SigningKey);
 
     private async Task<string> GenerateUsernameAsync(
         string firstName,

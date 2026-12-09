@@ -16,9 +16,6 @@ public sealed class Conversation : Entity
     [Key]
     public Guid Id { get; private set; }
 
-    // Direct conversations retain this canonical pair to preserve existing IDs and
-    // enforce a database-safe uniqueness constraint. Group conversations use rows
-    // in ConversationParticipants instead.
     [Column("UserId1")]
     public Guid? User1Id { get; private set; }
 

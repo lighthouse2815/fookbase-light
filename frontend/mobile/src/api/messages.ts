@@ -48,11 +48,14 @@ export interface Conversation {
   isMuted: boolean
   isArchived: boolean
 }
-export interface CursorPage<T> { items: T[]; limit: number; nextCursor: string | null }
-export interface MessageHistory { items: Message[]; nextCursor: string | null; hasMore: boolean }
+export interface PagedResponse<T> { items: T[]; offset: number; limit: number; total: number }
 export interface UserProfile { userId: string; displayName: string; avatarUrl: string }
 export interface IncomingMessageNotification { conversation: Conversation; message: Message }
-export interface PagedMessages { items: IncomingMessageNotification[]; offset: number; limit: number; total: number; nextCursor?: string | null }
+
+export function nextPageOffset(page: PagedResponse<unknown>) {
+  const end = page.offset + page.items.length;
+  return page.items.length > 0 && end < page.total ? end : undefined;
+}
 
 const query = (parameters: Record<string, string | undefined>) => new URLSearchParams(
   Object.entries(parameters).filter((entry): entry is [string, string] => entry[1] !== undefined),
@@ -62,8 +65,8 @@ export const messengerApi = {
   directLegacy: (userId: string) => request<Conversation>(`/api/messages/conversations/${userId}`, {
     method: 'POST',
   }),
-  conversations: (before?: string, includeArchived = false) => request<CursorPage<Conversation>>(
-    `/api/messages/conversations?${query({ before, limit: '30', includeArchived: includeArchived ? 'true' : undefined })}`,
+  conversations: (offset = 0, includeArchived = false) => request<PagedResponse<Conversation>>(
+    `/api/messages/conversations?${query({ offset: String(offset), limit: '30', includeArchived: includeArchived ? 'true' : undefined })}`,
   ),
   conversation: (id: string) => request<Conversation>(`/api/messages/conversations/${id}`),
   direct: (userId: string) => request<Conversation>('/api/messages/conversations/direct', {
@@ -75,7 +78,7 @@ export const messengerApi = {
   updateConversation: (id: string, value: object) => request<Conversation>(`/api/messages/conversations/${id}`, {
     method: 'PATCH', body: JSON.stringify(value),
   }),
-  messages: (id: string, before?: string) => request<MessageHistory>(`/api/messages/conversations/${id}/messages?${query({ before, limit: '50' })}`),
+  messages: (id: string, offset = 0) => request<PagedResponse<Message>>(`/api/messages/conversations/${id}/messages?${query({ offset: String(offset), limit: '50' })}`),
   searchMessages: (id: string, value: string) => request<Message[]>(
     `/api/messages/conversations/${id}/search?${query({ q: value })}`,
   ),
@@ -97,7 +100,7 @@ export const messengerApi = {
   currentUser: () => request<UserProfile>('/api/user-profiles/me'),
   user: (userId: string) => request<UserProfile>(`/api/user-profiles/${userId}`),
   mediaUrl: (mediaId: string) => request<{ url: string }>(`/api/messages/media/${mediaId}/read-url`).then((result) => result.url),
-  notifications: (offset = 0, limit = 100) => request<PagedMessages>(
+  notifications: (offset = 0, limit = 100) => request<PagedResponse<IncomingMessageNotification>>(
     `/api/messages/notifications?${query({ offset: String(offset), limit: String(limit) })}`,
   ),
 }

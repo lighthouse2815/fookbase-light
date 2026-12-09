@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { authApi, type AuthenticatedUser, type ContactChangeChallenge } from '../../api/auth'
+import { authApi, type AuthenticatedUser, type ContactChangeChallenge, type ContactChangeGrant } from '../../api/auth'
 import { ApiError } from '../../api/client'
 import { getAuthSession, saveAuthSession } from '../../auth/session'
 import { useAuth } from '../../auth/useAuth'
@@ -10,6 +10,10 @@ import { showToast } from '../../shared/toastState'
 
 const accountFields = ['username', 'email', 'phoneNumber'] as const
 type AccountField = typeof accountFields[number]
+type ContactEditStep =
+  | { phase: 'verify-current'; challenge: ContactChangeChallenge }
+  | { phase: 'enter-contact'; grant: ContactChangeGrant }
+  | { phase: 'confirm'; challenge: ContactChangeChallenge; contact: string | null; grant?: ContactChangeGrant }
 
 const fields = {
   username: { label: 'username', edit: 'changeUsername', type: 'text', autoComplete: 'username', maxLength: 50 },
@@ -30,17 +34,25 @@ function AccountEditDialog({ field, previousValue, removing, onClose, onSaved }:
   const { language, t } = usePreferences()
   const config = fields[field]
   const guidanceId = useId()
-  const [value, setValue] = useState(previousValue ?? '')
+  const replacing = field !== 'username' && !removing && Boolean(previousValue)
+  const contactField = field === 'email' ? 'email' : 'phone'
+  const [value, setValue] = useState(field === 'username' ? previousValue ?? '' : '')
   const [code, setCode] = useState('')
-  const [step, setStep] = useState<{ phase: 'current' | 'destination'; challenge: ContactChangeChallenge } | null>(null)
+  const [step, setStep] = useState<ContactEditStep | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const target = value.trim()
-  const canSubmit = !isSubmitting && (step ? code.length === 6 : removing || target.length > 0 && target !== previousValue)
-  const action = step?.phase === 'current'
+  const challenge = step?.phase === 'verify-current' || step?.phase === 'confirm' ? step.challenge : null
+  const destination = step?.phase === 'confirm' ? step.contact : null
+  const grant = step?.phase === 'enter-contact' || step?.phase === 'confirm' ? step.grant : undefined
+  const sendingInitialCode = !step && (removing || replacing)
+  const canSubmit = !isSubmitting && (challenge ? code.length === 6 : sendingInitialCode || target.length > 0 && target !== previousValue)
+  const action = step?.phase === 'verify-current'
     ? 'verifyCode'
-    : step || field === 'username' ? removing ? 'remove' : 'save' : 'sendVerificationCode'
-  const expiresAt = step && new Date(step.challenge.expiresAtUtc).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })
+    : challenge || field === 'username' ? removing ? 'remove' : 'save' : 'sendVerificationCode'
+  const expiresAt = challenge && new Date(Math.min(
+    Date.parse(challenge.expiresAtUtc), grant ? Date.parse(grant.expiresAtUtc) : Infinity,
+  )).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -48,20 +60,39 @@ function AccountEditDialog({ field, previousValue, removing, onClose, onSaved }:
     setIsSubmitting(true)
     setError(null)
     try {
-      if (step?.phase === 'current') {
-        const challenge = await authApi.verifyCurrentContact(code)
-        setStep({ phase: 'destination', challenge })
+      if (step?.phase === 'verify-current') {
+        const grant = await authApi.verifyCurrentContact(contactField, step.challenge.otpId, code)
+        setStep({ phase: 'enter-contact', grant })
         setCode('')
-      } else if (step) {
-        await onSaved(await authApi.confirmContactChange(code))
+      } else if (step?.phase === 'confirm') {
+        await onSaved(await authApi.confirmContactChange(contactField, step.challenge.otpId, code, step.grant?.token))
       } else if (field === 'username') {
         await onSaved(await authApi.changeUsername(target))
+      } else if (removing) {
+        const challenge = await authApi.startContactRemoval(contactField)
+        setStep({ phase: 'confirm', challenge, contact: null })
+      } else if (replacing && !step) {
+        const challenge = await authApi.startCurrentContactVerification(contactField)
+        setStep({ phase: 'verify-current', challenge })
       } else {
-        const challenge = removing
-          ? await authApi.startContactRemoval(field === 'email' ? 'email' : 'phone')
-          : await (field === 'email' ? authApi.startEmailChange(target) : authApi.startPhoneChange(target))
-        setStep({ phase: challenge.requiresCurrentVerification ? 'current' : 'destination', challenge })
+        const challenge = await authApi.startContactChange(contactField, target, grant?.token)
+        setStep({ phase: 'confirm', challenge, contact: target, grant })
       }
+    } catch (reason) {
+      setError(reason instanceof ApiError ? reason.message : t('unableSaveAccountInformation'))
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const resendDestinationCode = async () => {
+    if (isSubmitting || step?.phase !== 'confirm' || !step.grant || !step.contact) return
+    setIsSubmitting(true)
+    setError(null)
+    try {
+      const challenge = await authApi.startContactChange(contactField, step.contact, step.grant.token)
+      setStep({ ...step, challenge })
+      setCode('')
     } catch (reason) {
       setError(reason instanceof ApiError ? reason.message : t('unableSaveAccountInformation'))
     } finally {
@@ -74,31 +105,32 @@ function AccountEditDialog({ field, previousValue, removing, onClose, onSaved }:
   return (
     <AppDialog title={t(removing ? field === 'email' ? 'removeAccountEmail' : 'removeAccountPhone' : config.edit)} onClose={close} closeLabel={t('close')} closeDisabled={isSubmitting}>
       <form onSubmit={(event) => void submit(event)} className="mt-4 space-y-4" aria-busy={isSubmitting}>
-        {step ? (
+        {challenge ? (
           <>
             <p id={guidanceId} role="status" className="break-words text-sm text-text-muted">
-              {step.phase === 'destination' && !removing
-                ? t('newContactCode').replace('{contact}', () => target)
-                : t(step.challenge.verificationChannel === 'email' ? 'currentEmailCode' : 'currentSmsCode')}
+              {destination
+                ? t('newContactCode').replace('{contact}', () => destination)
+                : t(challenge.verificationChannel === 'email' ? 'currentEmailCode' : 'currentSmsCode')}
               <span className="mt-1 block">{t('contactCodeExpiresAt').replace('{time}', expiresAt ?? '')}</span>
             </p>
             <label className="block space-y-1.5 text-sm font-semibold text-text">
               <span>{t('verificationCode')}</span>
-              <input key={step.phase} required autoFocus disabled={isSubmitting} aria-describedby={guidanceId} name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code}
+              <input key={step?.phase} required autoFocus disabled={isSubmitting} aria-describedby={guidanceId} name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code}
                 onChange={(event) => { setCode(event.target.value.replace(/\D/g, '')); setError(null) }} className={inputClass} />
             </label>
           </>
-        ) : removing ? (
-          <p className="text-sm text-text-muted">{t('removeContactVerification')}</p>
+        ) : sendingInitialCode ? (
+          <p className="text-sm text-text-muted">{t(removing ? 'removeContactVerification' : 'verifyContactBeforeReplace')}</p>
         ) : (
           <label className="block space-y-1.5 text-sm font-semibold text-text">
             <span>{t(config.label)}</span>
-            <input data-dialog-initial-focus required disabled={isSubmitting} name={field} type={config.type} autoComplete={config.autoComplete} autoCapitalize="none" spellCheck={false} maxLength={config.maxLength} value={value}
+            <input data-dialog-initial-focus autoFocus={step?.phase === 'enter-contact'} required disabled={isSubmitting} name={field} type={config.type} autoComplete={config.autoComplete} autoCapitalize="none" spellCheck={false} maxLength={config.maxLength} value={value}
               onChange={(event) => { setValue(event.target.value); setError(null) }} className={inputClass} />
           </label>
         )}
         {error && <p role="alert" className="text-sm text-danger">{error}</p>}
         <div className="flex flex-wrap justify-end gap-2">
+          {step?.phase === 'confirm' && step.grant && <button type="button" onClick={() => void resendDestinationCode()} disabled={isSubmitting} className={secondaryButtonClass}>{t('resendCode')}</button>}
           {step ? (
             <button type="button" onClick={() => { setStep(null); setCode(''); setError(null) }} disabled={isSubmitting} className={secondaryButtonClass}>{t('restartContactChange')}</button>
           ) : (

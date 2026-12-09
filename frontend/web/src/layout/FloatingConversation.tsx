@@ -94,6 +94,7 @@ function MessageAttachment({ mediaId }: { mediaId: string }) {
 function FloatingMessageItem({
   message,
   isMine,
+  isGroup,
   preferBelow,
   currentUserId,
   profile,
@@ -106,6 +107,7 @@ function FloatingMessageItem({
 }: {
   message: Message
   isMine: boolean
+  isGroup: boolean
   preferBelow: boolean
   currentUserId: string
   profile?: UserProfile
@@ -187,7 +189,6 @@ function FloatingMessageItem({
               {message.editedAtUtc && <span className="mt-0.5 block text-[10px] opacity-70">(đã chỉnh sửa)</span>}
             </>
           )}
-          {status && <span className="mt-1 block text-right text-[10px] text-white/80" title={status === 'Đã xem' && message.readAtUtc ? `Đã xem lúc ${formatMessageFullTime(message.readAtUtc)}` : undefined}>{status}</span>}
         </div>
         {groupedReactions.length > 0 && (
           <div className="relative z-10 -mt-1.5 flex flex-wrap gap-1 px-1">
@@ -206,6 +207,24 @@ function FloatingMessageItem({
               </button>
             ))}
           </div>
+        )}
+        {status && (
+          status === 'Đã xem' && !isGroup ? (
+            <span
+              className="mt-1 flex h-3.5 w-3.5 items-center justify-center overflow-hidden rounded-full bg-primary text-[7px] font-bold text-white ring-1 ring-bg"
+              title={message.readAtUtc ? `Đã xem lúc ${formatMessageFullTime(message.readAtUtc)}` : 'Đã xem'}
+              aria-label="Đã xem"
+            >
+              {profile?.avatarUrl ? <img src={resolveProfileImageUrl(profile.avatarUrl)} alt="" className="h-full w-full object-cover" /> : initials}
+            </span>
+          ) : (
+            <span
+              className="mt-0.5 block text-right text-[10px] text-text-muted"
+              title={status === 'Đã xem' && message.readAtUtc ? `Đã xem lúc ${formatMessageFullTime(message.readAtUtc)}` : undefined}
+            >
+              {status}
+            </span>
+          )
         )}
       </div>
       <div className="flex shrink-0 items-center gap-1 self-center">
@@ -655,6 +674,7 @@ export default function FloatingConversation({
               <FloatingMessageItem
                 message={message}
                 isMine={isMine}
+                isGroup={conversation.type === 'group'}
                 preferBelow={index === 0}
                 currentUserId={currentUserId}
                 profile={profile}

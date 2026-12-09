@@ -7,13 +7,12 @@ using Fookbase.Api.Modules.Messages.Mappers;
 using Fookbase.Api.Modules.Messages.Repositories;
 using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.AspNetCore.SignalR;
-using Volo.Abp.Domain.Repositories;
 
 namespace Fookbase.Api.Modules.Messages.Services;
 
 public sealed class MessageReactionsService(
     MessagesRepository messagesRepository,
-    IRepository<MessageReaction> messageReactionRepository,
+    MessageReactionsRepository messageReactionsRepository,
     FookbaseUnitOfWork fookbaseUnitOfWork,
     IHubContext<MessagesHub> messagesHubContext,
     ConversationsService conversationsService)
@@ -25,17 +24,18 @@ public sealed class MessageReactionsService(
         CancellationToken cancellationToken = default)
     {
         var type = Enum.Parse<MessageReactionType>(request.Type, true);
-        var message = await messagesRepository.FindMessageAsync(messageId, cancellationToken);
+        var message = await messagesRepository.FindAsync(
+            item => item.Id == messageId, includeDetails: false, cancellationToken: cancellationToken);
         if (message is null || message.DeletedAtUtc is not null)
             throw new BusinessException(ErrorCode.MESSAGE_NOT_FOUND);
 
         var conversation = await GetReactionConversationAsync(actorUserId, message, cancellationToken);
 
-        var reaction = await messagesRepository.FindReactionForUpdateAsync(messageId, actorUserId, cancellationToken);
+        var reaction = await messageReactionsRepository.FindReactionForUpdateAsync(messageId, actorUserId, cancellationToken);
         if (reaction is null)
         {
             reaction = new MessageReaction(messageId, actorUserId, type, DateTimeOffset.UtcNow);
-            await messageReactionRepository.InsertAsync(reaction, cancellationToken: cancellationToken);
+            await messageReactionsRepository.InsertAsync(reaction, cancellationToken: cancellationToken);
         }
         else
         {
@@ -43,7 +43,7 @@ public sealed class MessageReactionsService(
         }
         await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
 
-        var response = MessagesMapper.ToReactionResponse(reaction);
+        var response = MessageReactionMapper.ToReactionResponse(reaction);
         var recipients = await conversationsService.GetVisibleRecipientUserIdsForMessageAsync(
             conversation, actorUserId, message.SenderUserId, cancellationToken);
         if (recipients.Length > 0)
@@ -59,16 +59,16 @@ public sealed class MessageReactionsService(
         Guid messageId,
         CancellationToken cancellationToken = default)
     {
-        var message = await messagesRepository.FindMessageForRemoveReactionAsync(messageId, cancellationToken);
+        var message = await messagesRepository.FindMessageAsync(messageId, cancellationToken);
         if (message is null || message.DeletedAtUtc is not null)
             throw new BusinessException(ErrorCode.MESSAGE_NOT_FOUND);
 
         var conversation = await GetReactionConversationAsync(actorUserId, message, cancellationToken);
 
-        var reaction = await messagesRepository.FindReactionForUpdateAsync(messageId, actorUserId, cancellationToken);
+        var reaction = await messageReactionsRepository.FindReactionForUpdateAsync(messageId, actorUserId, cancellationToken);
         if (reaction is not null)
         {
-            await messageReactionRepository.DeleteAsync(reaction, cancellationToken: cancellationToken);
+            await messageReactionsRepository.DeleteAsync(reaction, cancellationToken: cancellationToken);
             await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
         }
 

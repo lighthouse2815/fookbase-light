@@ -1,6 +1,5 @@
 using Fookbase.Api.Modules.Friends.Services;
 using Fookbase.Api.Modules.Media.Services;
-using Fookbase.Api.Modules.Messages.Common;
 using Fookbase.Api.Modules.Messages.Domain.Enums;
 using Fookbase.Api.Modules.Messages.DTOs.Requests;
 using Fookbase.Api.Modules.Messages.DTOs.Responses;
@@ -16,6 +15,8 @@ using Npgsql;
 namespace Fookbase.Api.Modules.Messages.Services;
 
 public sealed class ConversationsService(
+    ConversationsRepository conversationsRepository,
+    ConversationParticipantsRepository conversationParticipantsRepository,
     MessagesRepository messagesRepository,
     FookbaseUnitOfWork fookbaseUnitOfWork,
     IHubContext<MessagesHub> messagesHubContext,
@@ -35,7 +36,7 @@ public sealed class ConversationsService(
             throw new BusinessException(ErrorCode.CANNOT_MESSAGE_SELF);
 
         await userBlockService.EnsureNotBlockedAsync(actorUserId, participantUserId, cancellationToken, ErrorCode.MESSAGING_BLOCKED);
-        if (await messagesRepository.CountUsersAsync([participantUserId], cancellationToken) == 0)
+        if (await conversationParticipantsRepository.CountUsersAsync([participantUserId], cancellationToken) == 0)
             throw new BusinessException(ErrorCode.USER_NOT_FOUND);
 
         var (conversation, _) = await SaveDirectConversationAsync(actorUserId, participantUserId, cancellationToken);
@@ -59,7 +60,7 @@ public sealed class ConversationsService(
         var conversation = new Conversation(Guid.NewGuid(), actorUserId, participantUserId, now);
         conversation.Participants.Add(new ConversationParticipant(conversation.Id, actorUserId, ConversationParticipantRole.MEMBER, now));
         conversation.Participants.Add(new ConversationParticipant(conversation.Id, participantUserId, ConversationParticipantRole.MEMBER, now));
-        messagesRepository.AddConversation(conversation);
+        conversationsRepository.AddConversation(conversation);
 
         try
         {
@@ -69,7 +70,7 @@ public sealed class ConversationsService(
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException
             { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_Conversations_UserId1_UserId2" })
         {
-            messagesRepository.DetachAddedConversation(conversation);
+            conversationsRepository.DetachAddedConversation(conversation);
             existing = await FindDirectConversationAsync(actorUserId, participantUserId, cancellationToken)
                 ?? throw new BusinessException(ErrorCode.CONVERSATION_CREATION_CONFLICT);
             await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
@@ -82,7 +83,7 @@ public sealed class ConversationsService(
         var participants = conversation.Participants.ToArray();
         foreach (var participant in participants)
         {
-            var response = MessagesMapper.ToConversationResponse(conversation, participant.UserId, participant, null, 0, participants);
+            var response = ConversationMapper.ToConversationResponse(conversation, participant.UserId, participant, null, 0, participants);
             try
             {
                 await messagesHubContext.Clients.User(participant.UserId.ToString()).SendAsync("ConversationCreated", response, cancellationToken);
@@ -99,7 +100,7 @@ public sealed class ConversationsService(
         var participantIds = request.ParticipantUserIds.ToArray();
         if (participantIds.Contains(actorUserId))
             throw new BusinessException(ErrorCode.INVALID_GROUP_PARTICIPANTS);
-        if (await messagesRepository.CountUsersAsync(participantIds, cancellationToken) != participantIds.Length)
+        if (await conversationParticipantsRepository.CountUsersAsync(participantIds, cancellationToken) != participantIds.Length)
             throw new BusinessException(ErrorCode.GROUP_CONVERSATION_PARTICIPANT_NOT_FOUND);
         if (request.PhotoMediaId is not null)
         {
@@ -109,9 +110,9 @@ public sealed class ConversationsService(
         var now = DateTimeOffset.UtcNow;
         var conversation = new Conversation(Guid.NewGuid(), request.Title, now);
         conversation.UpdateGroup(request.Title, request.PhotoMediaId);
-        messagesRepository.AddConversation(conversation);
-        messagesRepository.AddConversationParticipant(new ConversationParticipant(conversation.Id, actorUserId, ConversationParticipantRole.OWNER, now));
-        messagesRepository.AddConversationParticipants(participantIds.Select(id => new ConversationParticipant(conversation.Id, id, ConversationParticipantRole.MEMBER, now)));
+        conversationsRepository.AddConversation(conversation);
+        conversationParticipantsRepository.AddConversationParticipant(new ConversationParticipant(conversation.Id, actorUserId, ConversationParticipantRole.OWNER, now));
+        conversationParticipantsRepository.AddConversationParticipants(participantIds.Select(id => new ConversationParticipant(conversation.Id, id, ConversationParticipantRole.MEMBER, now)));
         await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
 
         var response = await BuildConversationResponseAsync(conversation, actorUserId, cancellationToken);
@@ -119,25 +120,26 @@ public sealed class ConversationsService(
         return response;
     }
 
-    public async Task<PagedResponse<ConversationResponse>> GetConversationsAsync(Guid actorUserId, ConversationPageRequest request, CancellationToken cancellationToken = default)
+    public async Task<PagedResponse<ConversationResponse>> GetConversationsAsync(
+        Guid actorUserId,
+        MessagePageRequest request,
+        bool includeArchived,
+        string? query,
+        CancellationToken cancellationToken = default)
     {
-        var cursor = string.IsNullOrWhiteSpace(request.Before) ? null : MessageCursorCodec.Decode<ConversationCursor>(request.Before);
-        var searchTerm = request.Query?.Trim().ToLowerInvariant();
-        var limit = request.Limit;
+        var searchTerm = query?.Trim().ToLowerInvariant();
 
         var snapshot = await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken);
-        var candidates = await messagesRepository.LoadConversationsForUserAsync(
-            actorUserId, snapshot.BlockedUserIds, request.IncludeArchived, searchTerm, cursor, limit, cancellationToken);
-        var page = candidates.Take(limit).ToArray();
+        var (page, total) = await conversationsRepository.LoadConversationsForUserAsync(
+            actorUserId, snapshot.BlockedUserIds, includeArchived, searchTerm, request.Offset, request.Limit, cancellationToken);
         var ids = page.Select(item => item.Conversation.Id).ToArray();
         var participants = await LoadParticipantMapAsync(ids, cancellationToken);
         var latestMessages = await LoadLatestMessagesAsync(ids, snapshot.BlockedUserIds, cancellationToken);
         var unreadCounts = await GetUnreadCountsAsync(actorUserId, ids, snapshot.BlockedUserIds, cancellationToken);
-        var items = page.Select(item => MessagesMapper.ToConversationResponse(item.Conversation, actorUserId, item.Participant,
+        var items = page.Select(item => ConversationMapper.ToConversationResponse(item.Conversation, actorUserId, item.Participant,
             latestMessages.GetValueOrDefault(item.Conversation.Id), unreadCounts.GetValueOrDefault(item.Conversation.Id),
             participants.GetValueOrDefault(item.Conversation.Id, []))).ToArray();
-        var nextCursor = candidates.Count > limit && page.Length > 0 ? EncodeConversationCursor(page[^1].Conversation) : null;
-        return new PagedResponse<ConversationResponse>(items, 0, limit, items.Length, nextCursor);
+        return new PagedResponse<ConversationResponse>(items, request.Offset, request.Limit, total);
     }
 
     public async Task<ConversationResponse> GetConversationAsync(Guid actorUserId, Guid conversationId, CancellationToken cancellationToken = default)
@@ -170,90 +172,11 @@ public sealed class ConversationsService(
         return response;
     }
 
-    public async Task<ConversationResponse> AddParticipantsAsync(Guid actorUserId, Guid conversationId, AddConversationParticipantsRequest request, CancellationToken cancellationToken = default)
-    {
-        var userIds = request.UserIds.ToArray();
-        var (conversation, actor) = await GetActiveConversationAccessAsync(actorUserId, conversationId, cancellationToken);
-        if (conversation.Type != ConversationType.GROUP || !CanManageConversation(actor.Role)) throw new BusinessException(ErrorCode.CONVERSATION_ACCESS_DENIED);
-        var existing = await messagesRepository.LoadConversationParticipantsForUpdateAsync(conversationId, cancellationToken);
-        var newIds = userIds.Except(existing.Where(participant => participant.LeftAtUtc is null).Select(participant => participant.UserId)).ToArray();
-        if (existing.Count(participant => participant.LeftAtUtc is null) + newIds.Length > MaximumGroupSize)
-        {
-            throw new BusinessException(ErrorCode.CONVERSATION_GROUP_SIZE_LIMIT with
-            {
-                Message = $"Cuộc trò chuyện nhóm chỉ có thể có tối đa {MaximumGroupSize} thành viên."
-            });
-        }
-        if (await messagesRepository.CountUsersAsync(newIds, cancellationToken) != newIds.Length) throw new BusinessException(ErrorCode.GROUP_CONVERSATION_PARTICIPANT_NOT_FOUND);
-        var now = DateTimeOffset.UtcNow;
-        var latest = await messagesRepository.FindLatestMessageAsync(conversationId, cancellationToken);
-        foreach (var userId in newIds)
-        {
-            var target = existing.SingleOrDefault(participant => participant.UserId == userId);
-            if (target is null) { target = new ConversationParticipant(conversationId, userId, ConversationParticipantRole.MEMBER, now); messagesRepository.AddConversationParticipant(target); }
-            else target.Rejoin(ConversationParticipantRole.MEMBER, now);
-            if (latest is not null) target.AdvanceReadCursor(latest.Id, latest.CreatedAtUtc, now);
-        }
-        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
-        var response = await BuildConversationResponseAsync(conversation, actorUserId, cancellationToken);
-        await messagesHubContext.Clients.Users(newIds.Select(id => id.ToString())).SendAsync("ParticipantAdded", new { ConversationId = conversationId, UserIds = newIds }, cancellationToken);
-        await NotifyActiveParticipantsAsync(conversation, actorUserId, "ConversationUpdated", response, cancellationToken);
-        return response;
-    }
-
-    public async Task RemoveParticipantAsync(Guid actorUserId, Guid conversationId, Guid userId, CancellationToken cancellationToken = default)
-    {
-        var (conversation, actor) = await GetActiveConversationAccessAsync(actorUserId, conversationId, cancellationToken);
-        if (conversation.Type != ConversationType.GROUP) throw new BusinessException(ErrorCode.INVALID_CONVERSATION_TYPE);
-        var target = await messagesRepository.FindParticipantForUpdateAsync(conversationId, userId, cancellationToken);
-        if (target is null) throw new BusinessException(ErrorCode.CONVERSATION_PARTICIPANT_NOT_FOUND);
-        if (!CanRemoveParticipant(actor.Role, target.Role, actorUserId == userId)) throw new BusinessException(ErrorCode.CONVERSATION_ACCESS_DENIED);
-        target.Leave(DateTimeOffset.UtcNow);
-        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
-        await messagesHubContext.Clients.User(userId.ToString()).SendAsync("ParticipantRemoved", new { ConversationId = conversationId, UserId = userId }, cancellationToken);
-        await NotifyActiveParticipantsAsync(conversation, actorUserId, "ParticipantRemoved", new { ConversationId = conversationId, UserId = userId }, cancellationToken);
-    }
-
-    public async Task ChangeParticipantRoleAsync(Guid actorUserId, Guid conversationId, Guid userId, ChangeConversationParticipantRoleRequest request, CancellationToken cancellationToken = default)
-    {
-        var role = Enum.Parse<ConversationParticipantRole>(request.Role, true);
-        var (conversation, actor) = await GetActiveConversationAccessAsync(actorUserId, conversationId, cancellationToken);
-        if (conversation.Type != ConversationType.GROUP || actor.Role != ConversationParticipantRole.OWNER) throw new BusinessException(ErrorCode.CONVERSATION_ACCESS_DENIED);
-        var target = await messagesRepository.FindParticipantForUpdateAsync(conversationId, userId, cancellationToken);
-        if (target is null) throw new BusinessException(ErrorCode.CONVERSATION_PARTICIPANT_NOT_FOUND);
-        if (target.Role == ConversationParticipantRole.OWNER) throw new BusinessException(ErrorCode.CONVERSATION_OWNER_ROLE_PROTECTED);
-        target.ChangeRole(role);
-        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
-        await NotifyActiveParticipantsAsync(conversation, actorUserId, "ConversationUpdated", new { ConversationId = conversationId, UserId = userId, Role = role.ToString().ToLowerInvariant() }, cancellationToken);
-    }
-
-    public async Task LeaveConversationAsync(Guid actorUserId, Guid conversationId, CancellationToken cancellationToken = default)
-    {
-        var (conversation, participant) = await GetActiveConversationAccessAsync(actorUserId, conversationId, cancellationToken);
-        if (conversation.Type != ConversationType.GROUP) throw new BusinessException(ErrorCode.INVALID_CONVERSATION_TYPE);
-        if (participant.Role == ConversationParticipantRole.OWNER) throw new BusinessException(ErrorCode.CONVERSATION_OWNER_MUST_TRANSFER);
-        participant.Leave(DateTimeOffset.UtcNow);
-        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
-        await NotifyActiveParticipantsAsync(conversation, actorUserId, "ParticipantRemoved", new { ConversationId = conversationId, UserId = actorUserId }, cancellationToken);
-    }
-
-    public async Task TransferOwnershipAsync(Guid actorUserId, Guid conversationId, TransferConversationOwnershipRequest request, CancellationToken cancellationToken = default)
-    {
-        var (conversation, owner) = await GetActiveConversationAccessAsync(actorUserId, conversationId, cancellationToken);
-        if (conversation.Type != ConversationType.GROUP || owner.Role != ConversationParticipantRole.OWNER) throw new BusinessException(ErrorCode.CONVERSATION_ACCESS_DENIED);
-        var target = await messagesRepository.FindActiveParticipantAsync(conversationId, request.UserId, cancellationToken);
-        if (target is null || target.UserId == actorUserId) throw new BusinessException(ErrorCode.INVALID_CONVERSATION_OWNERSHIP_TARGET);
-        owner.ChangeRole(ConversationParticipantRole.ADMIN);
-        target.ChangeRole(ConversationParticipantRole.OWNER);
-        await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
-        await NotifyActiveParticipantsAsync(conversation, actorUserId, "ConversationUpdated", new { ConversationId = conversationId, OwnerUserId = target.UserId }, cancellationToken);
-    }
-
     internal async Task<(Conversation Conversation, ConversationParticipant Participant)> GetActiveConversationAccessAsync(Guid actorUserId, Guid conversationId, CancellationToken cancellationToken)
     {
-        var conversation = await messagesRepository.FindActiveConversationAsync(conversationId, cancellationToken);
+        var conversation = await conversationsRepository.FindActiveConversationAsync(conversationId, cancellationToken);
         if (conversation is null) throw new BusinessException(ErrorCode.CONVERSATION_NOT_FOUND);
-        var participant = await messagesRepository.FindActiveParticipantAsync(conversationId, actorUserId, cancellationToken);
+        var participant = await conversationParticipantsRepository.FindActiveParticipantAsync(conversationId, actorUserId, cancellationToken);
         if (participant is null) throw new BusinessException(ErrorCode.CONVERSATION_ACCESS_DENIED);
         return (conversation, participant);
     }
@@ -267,7 +190,7 @@ public sealed class ConversationsService(
     internal async Task<ErrorCode?> GetConversationRelationshipErrorAsync(Conversation conversation, Guid actorUserId, CancellationToken cancellationToken)
     {
         if (conversation.Type != ConversationType.DIRECT) return null;
-        var otherUserId = await messagesRepository.FindOtherUserIdAsync(conversation, actorUserId, cancellationToken);
+        var otherUserId = await conversationParticipantsRepository.FindOtherUserIdAsync(conversation, actorUserId, cancellationToken);
         if (otherUserId is null) return ErrorCode.CONVERSATION_ACCESS_DENIED;
         return await userBlockService.IsBlockedAsync(actorUserId, otherUserId.Value, cancellationToken)
             ? ErrorCode.MESSAGING_BLOCKED
@@ -283,7 +206,7 @@ public sealed class ConversationsService(
 
     internal async Task<Guid[]> GetVisibleRecipientUserIdsAsync(Conversation conversation, Guid senderUserId, CancellationToken cancellationToken)
     {
-        var recipients = await messagesRepository.LoadRecipientsAsync(conversation, senderUserId, cancellationToken);
+        var recipients = await conversationParticipantsRepository.LoadRecipientsAsync(conversation, senderUserId, cancellationToken);
         // Group membership survives blocks, while Direct conversations may remain in storage after a block.
         // In both cases a block filters realtime delivery for that pair.
         var blocked = (await userBlockService.GetAccessSnapshotAsync(senderUserId, cancellationToken)).BlockedUserIds;
@@ -311,18 +234,18 @@ public sealed class ConversationsService(
 
     internal async Task<ConversationResponse> BuildConversationResponseAsync(Conversation conversation, Guid actorUserId, CancellationToken cancellationToken)
     {
-        var actor = await messagesRepository.LoadActorAsync(conversation, actorUserId, cancellationToken);
-        var participants = await messagesRepository.LoadParticipantsAsync(conversation, cancellationToken);
+        var actor = await conversationParticipantsRepository.LoadActorAsync(conversation, actorUserId, cancellationToken);
+        var participants = await conversationParticipantsRepository.LoadParticipantsAsync(conversation, cancellationToken);
         var blocked = (await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
         var latest = (await LoadLatestMessagesAsync([conversation.Id], blocked, cancellationToken)).GetValueOrDefault(conversation.Id);
         var unread = (await GetUnreadCountsAsync(actorUserId, [conversation.Id], blocked, cancellationToken)).GetValueOrDefault(conversation.Id);
-        return MessagesMapper.ToConversationResponse(conversation, actorUserId, actor, latest, unread, participants);
+        return ConversationMapper.ToConversationResponse(conversation, actorUserId, actor, latest, unread, participants);
     }
 
     internal async Task<Dictionary<Guid, IReadOnlyList<ConversationParticipant>>> LoadParticipantMapAsync(IReadOnlyCollection<Guid> conversationIds, CancellationToken cancellationToken)
     {
         if (conversationIds.Count == 0) return [];
-        var participants = await messagesRepository.LoadConversationParticipantsAsync(conversationIds, cancellationToken);
+        var participants = await conversationParticipantsRepository.LoadConversationParticipantsAsync(conversationIds, cancellationToken);
         return participants.GroupBy(item => item.ConversationId).ToDictionary(group => group.Key, group => (IReadOnlyList<ConversationParticipant>)group.ToArray());
     }
 
@@ -342,13 +265,8 @@ public sealed class ConversationsService(
     private async Task<Conversation?> FindDirectConversationAsync(Guid firstUserId, Guid secondUserId, CancellationToken cancellationToken)
     {
         var (userId1, userId2) = firstUserId.CompareTo(secondUserId) < 0 ? (firstUserId, secondUserId) : (secondUserId, firstUserId);
-        return await messagesRepository.FindDirectConversationAsync(userId1, userId2, cancellationToken);
+        return await conversationsRepository.FindDirectConversationAsync(userId1, userId2, cancellationToken);
     }
 
-    private static bool CanManageConversation(ConversationParticipantRole role) => role is ConversationParticipantRole.OWNER or ConversationParticipantRole.ADMIN;
-
-    private static bool CanRemoveParticipant(ConversationParticipantRole actor, ConversationParticipantRole target, bool self) => target != ConversationParticipantRole.OWNER && (actor == ConversationParticipantRole.OWNER || (actor == ConversationParticipantRole.ADMIN && target == ConversationParticipantRole.MEMBER && !self));
-
-    private static string EncodeConversationCursor(Conversation conversation) =>
-        MessageCursorCodec.Encode(new ConversationCursor(conversation.LastMessageAtUtc, conversation.Id));
+    internal static bool CanManageConversation(ConversationParticipantRole role) => role is ConversationParticipantRole.OWNER or ConversationParticipantRole.ADMIN;
 }

@@ -245,12 +245,8 @@ builder.Services.AddSingleton(TimeProvider.System);
 
 // Identity
 builder.Services.AddScoped<UserRepository>();
-builder.Services.AddScoped<RegistrationChallengeRepository>(
-    Program.CreateAbpRepository<RegistrationChallenge, RegistrationChallengeRepository>);
-builder.Services.AddScoped<ContactChangeChallengeRepository>(
-    Program.CreateAbpRepository<ContactChangeChallenge, ContactChangeChallengeRepository>);
-builder.Services.AddScoped<PasswordResetOtpRepository>(
-    Program.CreateAbpRepository<PasswordResetOtp, PasswordResetOtpRepository>);
+builder.Services.AddScoped<OtpTokenRepository>(
+    Program.CreateAbpRepository<OtpToken, OtpTokenRepository>);
 builder.Services.AddScoped<AuthSessionRepository>(
     Program.CreateAbpRepository<AuthSession, AuthSessionRepository>);
 builder.Services.AddScoped<TwoFactorLoginChallengeRepository>(
@@ -328,14 +324,25 @@ builder.Services.AddScoped<PhotoAlbumService>();
 builder.Services.AddScoped<AlbumMediaService>();
 
 // Messages
+builder.Services.AddScoped<ConversationsRepository>(Program.CreateAbpRepository<Conversation, ConversationsRepository>);
+builder.Services.AddScoped<ConversationParticipantsRepository>(
+    Program.CreateAbpRepository<ConversationParticipant, ConversationParticipantsRepository>);
 builder.Services.AddScoped<MessagesRepository>(Program.CreateAbpRepository<Message, MessagesRepository>);
-builder.Services.AddScoped<IRepository<MessageReaction>>(
-    Program.CreateAbpRepository<MessageReaction, EfCoreRepository<FookbaseDbContext, MessageReaction>>);
+builder.Services.AddScoped<MessageAttachmentsRepository>(
+    Program.CreateAbpRepository<MessageAttachment, MessageAttachmentsRepository>);
+builder.Services.AddScoped<MessageReactionsRepository>(
+    Program.CreateAbpRepository<MessageReaction, MessageReactionsRepository>);
+builder.Services.AddScoped<MessageNotificationsRepository>(
+    Program.CreateAbpRepository<MessageNotification, MessageNotificationsRepository>);
 builder.Services.AddSingleton<IUserIdProvider, SubjectUserIdProvider>();
 builder.Services.AddSingleton<MessagesPresenceService>();
 builder.Services.AddScoped<ConversationsService>();
+builder.Services.AddScoped<ConversationParticipantsService>();
 builder.Services.AddScoped<MessagesService>();
+builder.Services.AddScoped<MessageResponseLoader>();
+builder.Services.AddScoped<MessageAttachmentsService>();
 builder.Services.AddScoped<MessageReactionsService>();
+builder.Services.AddScoped<MessageNotificationsService>();
 
 // Notifications
 builder.Services.AddScoped<NotificationsRepository>(
@@ -658,7 +665,7 @@ builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
         if (ApiResponse.AppliesTo(context.HttpContext))
         {
             var details = invalidBody ? null : new ValidationProblemDetails(context.ModelState).Errors.ToDictionary();
-            var dateOfBirthField = nameof(RegistrationStartRequest.DateOfBirth);
+            var dateOfBirthField = nameof(RegistrationVerifyRequest.DateOfBirth);
             // Nedo prefixes age errors with its validation code.
             if (details?.TryGetValue(dateOfBirthField, out var dateOfBirthErrors) == true &&
                 dateOfBirthErrors is [var ageError] &&
@@ -854,7 +861,8 @@ public partial class Program
             .AddRoles<IdentityRole<Guid>>()
             .AddEntityFrameworkStores<FookbaseDbContext>()
             .AddErrorDescriber<VietnameseIdentityErrorDescriber>()
-            .AddDefaultTokenProviders();
+            .AddDefaultTokenProviders()
+            .AddTokenProvider<ContactChangeTokenProvider>(ContactChangeTokenProvider.ProviderName);
 
         services.AddSingleton(jwtOptions);
         services.AddSingleton(emailOptions);
@@ -873,7 +881,7 @@ public partial class Program
         services.AddScoped<JwtTokenService>();
         services.AddScoped<IdentityAuthenticationService>();
         services.AddScoped<AuthSessionService>();
-        services.AddScoped<ContactChangeChallengeService>();
+        services.AddScoped<ContactChangeOtpService>();
         services.AddScoped<UserAccountService>();
         services.AddScoped<AccountSettingsService>();
         services.AddScoped<TwoFactorService>();

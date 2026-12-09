@@ -115,8 +115,15 @@ function Composer({ conversationId, draft, sending, onDraftChange, replyTo, onCa
   </div>
 }
 
-function MessageBubble({ message, mine, ownReaction, avatar, deliveryStatus, onReply, onEdit, onDelete, onReact }: {
-  message: Message; mine: boolean; ownReaction?: string; avatar?: React.ReactNode; deliveryStatus?: 'sending' | 'sent' | 'seen'; onReply: () => void; onEdit: () => void; onDelete: () => void; onReact: (type: string | null) => Promise<void>
+interface SeenReader {
+  userId: string
+  name: string
+  avatarUrl?: string | null
+  readAtUtc?: string | null
+}
+
+function MessageBubble({ message, mine, ownReaction, avatar, deliveryStatus, seenReaders, onReply, onEdit, onDelete, onReact }: {
+  message: Message; mine: boolean; ownReaction?: string; avatar?: React.ReactNode; deliveryStatus?: 'sending' | 'sent' | 'seen'; seenReaders?: SeenReader[]; onReply: () => void; onEdit: () => void; onDelete: () => void; onReact: (type: string | null) => Promise<void>
 }) {
   const [showActions, setShowActions] = useState(false)
   const [isUpdatingReaction, setIsUpdatingReaction] = useState(false)
@@ -156,7 +163,18 @@ function MessageBubble({ message, mine, ownReaction, avatar, deliveryStatus, onR
         </>}
       </div>
       {groupedReactions.length > 0 && <div className="reactions">{groupedReactions.map((item) => <button key={item.type} type="button" className={item.reactedByMe ? 'active' : ''} disabled={isUpdatingReaction} aria-label={`${item.label} (${item.count})`} title={item.reactedByMe ? `Bỏ ${item.label}` : item.label} onClick={() => void changeReaction(item.reactedByMe ? null : item.type)}><span>{item.emoji}</span>{item.count > 1 && <b>{item.count}</b>}</button>)}</div>}
-      {deliveryStatus && <small className={`delivery-status ${deliveryStatus}`} title={deliveryTitle}>{deliveryLabel}</small>}
+      {seenReaders && seenReaders.length > 0 ? (
+        <div className="seen-avatars" aria-label="Đã xem">
+          {seenReaders.slice(0, 4).map((reader) => (
+            <span key={reader.userId} className="seen-avatar" title={`${reader.name} đã xem${reader.readAtUtc ? ` lúc ${messageFullTime(reader.readAtUtc)}` : ''}`}>
+              {reader.avatarUrl ? <img src={resolveApiUrl(reader.avatarUrl)} alt={reader.name} /> : reader.name.slice(0, 2).toUpperCase()}
+            </span>
+          ))}
+          {seenReaders.length > 4 && <span className="seen-more">+{seenReaders.length - 4}</span>}
+        </div>
+      ) : (
+        deliveryStatus && <small className={`delivery-status ${deliveryStatus}`} title={deliveryTitle}>{deliveryLabel}</small>
+      )}
     </div>
     <time className="message-hover-time" dateTime={message.createdAtUtc} title={messageFullTime(message.createdAtUtc)}>{messageClock(message.createdAtUtc)}</time>
     {!message.deletedAtUtc && <div className="message-options"><button ref={actionButtonRef} type="button" className="message-options-toggle" aria-label="Tùy chọn tin nhắn" aria-expanded={showActions} aria-controls={actionsId} onClick={() => setShowActions((current) => !current)}>⋯</button>{showActions && <div id={actionsId} className="message-actions">
@@ -752,10 +770,28 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
         {messagesError && <div role="alert" className="alert">{messagesError}<button type="button" onClick={() => activeId && void loadMessages(activeId)}>Thử lại</button></div>}
         {nextMessageOffset !== null && <button className="load-more" disabled={isLoadingMessages || isLoadingMoreMessages} onClick={() => activeId && void loadMessages(activeId, nextMessageOffset)}>{isLoadingMoreMessages ? 'Đang tải…' : 'Tải tin cũ hơn'}</button>}
         {!isLoadingMessages && !messagesError && messages.length === 0 && <p className="empty-history">Chưa có tin nhắn. Hãy gửi lời chào.</p>}
-        {messages.map((message, index) => <Fragment key={message.id}>
-          {(index === 0 || !sameMessageDay(messages[index - 1].createdAtUtc, message.createdAtUtc)) && <div className="message-day"><time dateTime={message.createdAtUtc} title={messageFullTime(message.createdAtUtc)}>{messageDay(message.createdAtUtc)}</time></div>}
-          <MessageBubble message={message} mine={message.senderUserId === session.user.id} ownReaction={message.reactions?.find((reaction) => reaction.userId === session.user.id)?.type} avatar={<ConversationAvatar conversation={active} profiles={profiles} />} deliveryStatus={deliveryStatus(message)} onReply={() => setReplyTo(message)} onReact={(type) => updateMessageReaction(message, type)} onEdit={() => setEditingMessage(message)} onDelete={() => setConfirmation({ title: 'Gỡ tin nhắn?', description: 'Tin nhắn sẽ bị gỡ khỏi cuộc trò chuyện.', confirmLabel: 'Gỡ tin nhắn', onConfirm: () => deleteMessage(message) })} />
-        </Fragment>)}
+        {messages.map((message, index) => {
+          const status = deliveryStatus(message)
+          const readers: SeenReader[] = active.type === 'group'
+            ? active.participants
+                .filter((participant) => participant.userId !== session.user.id && participant.lastReadMessageId === message.id)
+                .map((participant) => {
+                  const readerProfile = profiles.get(participant.userId)
+                  return { userId: participant.userId, name: readerProfile?.displayName ?? 'Người dùng', avatarUrl: readerProfile?.avatarUrl, readAtUtc: participant.lastReadAtUtc }
+                })
+            : status === 'seen' && active.participantUserId
+              ? [{
+                  userId: active.participantUserId,
+                  name: displayConversation(active, profiles),
+                  avatarUrl: profiles.get(active.participantUserId)?.avatarUrl,
+                  readAtUtc: message.readAtUtc,
+                }]
+              : []
+          return <Fragment key={message.id}>
+            {(index === 0 || !sameMessageDay(messages[index - 1].createdAtUtc, message.createdAtUtc)) && <div className="message-day"><time dateTime={message.createdAtUtc} title={messageFullTime(message.createdAtUtc)}>{messageDay(message.createdAtUtc)}</time></div>}
+            <MessageBubble message={message} mine={message.senderUserId === session.user.id} ownReaction={message.reactions?.find((reaction) => reaction.userId === session.user.id)?.type} avatar={<ConversationAvatar conversation={active} profiles={profiles} />} deliveryStatus={status} seenReaders={readers} onReply={() => setReplyTo(message)} onReact={(type) => updateMessageReaction(message, type)} onEdit={() => setEditingMessage(message)} onDelete={() => setConfirmation({ title: 'Gỡ tin nhắn?', description: 'Tin nhắn sẽ bị gỡ khỏi cuộc trò chuyện.', confirmLabel: 'Gỡ tin nhắn', onConfirm: () => deleteMessage(message) })} />
+          </Fragment>
+        })}
       </div>
       {hasNewMessages && <button type="button" className="new-messages" onClick={() => { autoScrollRef.current = true; if (messageListRef.current) messageListRef.current.scrollTop = messageListRef.current.scrollHeight; setHasNewMessages(false); readVisibleMessages() }}>Có tin nhắn mới ↓</button>}
       {readError && <p role="alert" className="alert">{readError}<button type="button" onClick={readVisibleMessages}>Thử lại</button></p>}
