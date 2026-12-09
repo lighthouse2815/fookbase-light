@@ -2,11 +2,18 @@ name: Zola Android preview APK
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Tag của GitHub Release để đính kèm APK'
+        required: false
+        default: 'zola-android-latest'
 
 jobs:
   apk:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    permissions:
+      contents: write
     env:
       EXPO_PUBLIC_API_BASE_URL: ${{ vars.ZOLA_MOBILE_API_BASE_URL }}
       EXPO_PUBLIC_MOBILE_CALLBACK_URL: ${{ vars.ZOLA_MOBILE_CALLBACK_URL }}
@@ -42,3 +49,19 @@ jobs:
           name: zola-android-preview-${{ github.sha }}
           path: frontend/zola-mobile/android/app/build/outputs/apk/release/*.apk
           retention-days: 14
+      - name: Publish APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag || 'zola-android-latest' }}
+        run: |
+          APK_FILE=$(ls android/app/build/outputs/apk/release/*.apk | head -n 1)
+          test -f "$APK_FILE"
+          cp "$APK_FILE" zola-android.apk
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" zola-android.apk --clobber
+          else
+            gh release create "$RELEASE_TAG" zola-android.apk \
+              --title "Zola Android Preview" \
+              --notes "Bản build APK nội bộ từ commit ${GITHUB_SHA}." \
+              --prerelease
+          fi
