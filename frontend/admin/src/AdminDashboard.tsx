@@ -338,14 +338,14 @@ export default function AdminDashboard({ username, onSignOut, onSessionChanged, 
                   return (
                     <article key={report.id} className="p-4">
                       <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="rounded bg-surface-2 px-2 py-0.5 text-[11px] font-bold uppercase text-text-muted">{t(report.targetType)}</span>
                             <span className="rounded bg-warning/15 px-2 py-0.5 text-[11px] font-bold text-warning">{t(report.status)}</span>
                             <time dateTime={report.createdAtUtc} className="text-xs text-text-light">{formatDate(report.createdAtUtc)}</time>
                           </div>
                           <p className="mt-2 text-sm font-semibold">{t('reason')}: <span className="capitalize">{report.reason}</span></p>
-                          {report.details && <p className="mt-1 whitespace-pre-wrap break-words text-sm text-text-muted">{report.details}</p>}
+                          {report.details && !expanded && <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-sm text-text-muted [overflow-wrap:anywhere]">{report.details}</p>}
                           <p className="mt-2 text-xs text-text-light">
                             {t('target')}: <span title={report.targetId}>{shortId(report.targetId)}</span>
                             {report.reporterUserId && <> {' · '}{t('reporter')}: <span title={report.reporterUserId}>{shortId(report.reporterUserId)}</span></>}

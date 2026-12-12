@@ -2,6 +2,7 @@ using Fookbase.Api.Modules.Admin.DTOs.Responses;
 using Fookbase.Api.Modules.Admin.Domain.Enums;
 using Fookbase.Api.Modules.Admin.Entities;
 using Fookbase.Api.Modules.Identity.Entities;
+using Fookbase.Api.Modules.Media.DTOs.Responses;
 using Fookbase.Api.Shared.Common;
 using Riok.Mapperly.Abstractions;
 
@@ -23,7 +24,8 @@ internal static partial class AdminMapper
 
     internal static partial ReportDetailResponse ToReportDetailResponse(
         ContentReport report, string? targetPreview, Guid? subjectUserId,
-        IReadOnlyList<ModerationActionResponse> recentActions, int reportCount);
+        IReadOnlyList<ModerationActionResponse> recentActions, int reportCount,
+        IReadOnlyList<MediaReadUrlResponse> postMedia);
 
     internal static partial ModerationQueueReportResponse ToQueueReportResponse(
         ContentReport report, string? targetPreview, Guid? subjectUserId, int reportCount);

@@ -10,6 +10,8 @@ using Fookbase.Api.Modules.Admin.Entities;
 using Fookbase.Api.Shared.ErrorHandling;
 using Fookbase.Api.Modules.Identity.Entities;
 using Fookbase.Api.Modules.Identity.Services;
+using Fookbase.Api.Modules.Media.DTOs.Responses;
+using Fookbase.Api.Modules.Media.Services;
 using Fookbase.Api.Modules.Notifications.Services;
 using Fookbase.Api.Modules.Posts.Services;
 using Microsoft.AspNetCore.Identity;
@@ -23,6 +25,7 @@ public sealed class ModerationService(
     FookbaseUnitOfWork fookbaseUnitOfWork,
     UserManager<User> userManager,
     PostsService postsService,
+    MediaReadService mediaRead,
     NotificationService notificationService)
 {
     public const int MaximumPageSize = 100;
@@ -37,8 +40,12 @@ public sealed class ModerationService(
         var actions = await adminRepository.QueryActionsForReport(report, subjectUserId)
             .Select(action => AdminMapper.ToActionResponse(action)).ToListAsync(cancellationToken);
         var count = await adminRepository.CountTargetReportsAsync(report, cancellationToken);
+        var postMedia = report.TargetType == ReportTargetType.POST && preview is not null
+            ? (await adminRepository.LoadReportedPostMediaAsync(report.TargetId, cancellationToken))
+                .Select(asset => mediaRead.BuildReadUrl(asset, poster: false)).OfType<MediaReadUrlResponse>().ToArray()
+            : [];
         return AdminMapper.ToReportDetailResponse(
-            report, preview, subjectUserId, actions, count);
+            report, preview, subjectUserId, actions, count, postMedia);
     }
 
     public async Task<ModerationQueuePageResponse> GetQueueAsync(AdminReportPageRequest request, CancellationToken cancellationToken = default)

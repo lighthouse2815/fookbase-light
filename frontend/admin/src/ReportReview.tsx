@@ -93,6 +93,7 @@ export default function ReportReview({ id, reportId, working, onWorkingChange, o
   const canRestrict = (detail?.targetType === 'page' || detail?.targetType === 'group')
     && (isPending || detail.status === 'reviewed') && !!detail.targetPreview
   const targetPreview = detail?.targetPreview?.trim()
+  const postMedia = detail?.postMedia ?? []
   const actionClass = 'rounded-lg border border-border px-3 py-1.5 text-xs font-semibold disabled:opacity-60'
 
   return (
@@ -105,11 +106,40 @@ export default function ReportReview({ id, reportId, working, onWorkingChange, o
         <p className="text-sm text-text-muted" role="status">{t('loadingReportDetails')}</p>
       ) : (
         <>
-          <h3 className="text-sm font-semibold">{t('reportedTarget')}</h3>
-          <p className="mt-1 whitespace-pre-wrap break-words text-sm text-text-muted">
-            {detail.targetType === 'user' && targetPreview && '@'}
-            {targetPreview || t(isPost && detail.targetPreview !== null ? 'reportedPostNoText' : 'reportedTargetUnavailable')}
-          </p>
+          <section>
+            <h3 className="text-sm font-semibold">{t('reportNarrative')}</h3>
+            <p className="mt-1 text-sm">{t('reason')}: {detail.reason}</p>
+            <p className="mt-1 whitespace-pre-wrap text-sm text-text-muted [overflow-wrap:anywhere]">
+              {detail.details?.trim() || t('noReportNarrative')}
+            </p>
+          </section>
+          <section className="mt-4 border-t border-border pt-3">
+            <h3 className="text-sm font-semibold">{t(isPost ? 'reportedPost' : 'reportedTarget')}</h3>
+            {(targetPreview || postMedia.length === 0) && (
+              <p className="mt-1 whitespace-pre-wrap text-sm text-text-muted [overflow-wrap:anywhere]">
+                {detail.targetType === 'user' && targetPreview && '@'}
+                {targetPreview || t(isPost && detail.targetPreview !== null ? 'reportedPostNoText' : 'reportedTargetUnavailable')}
+              </p>
+            )}
+            {postMedia.length > 0 && (
+              <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+                {postMedia.map((media, index) => (
+                  <li key={media.mediaId} className="min-w-0">
+                    {media.mediaType === 'video' ? (
+                      <video src={media.url} controls playsInline preload="metadata"
+                        aria-label={`${t('reportedPostVideo')} ${index + 1}`}
+                        className="w-full rounded-lg" />
+                    ) : (
+                      <a href={media.url} target="_blank" rel="noopener noreferrer" className="block">
+                        <img src={media.url} loading="lazy" alt={`${t('reportedPostImage')} ${index + 1}`}
+                          className="max-h-80 w-full rounded-lg object-contain" />
+                      </a>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
           <p className="mt-2 text-xs text-text-muted">{t('reportsForTarget').replace('{count}', detail.reportCount.toLocaleString(language))}</p>
           <h3 className="mb-1 mt-4 text-sm font-semibold">{t('recentModerationHistory')}</h3>
           <ModerationHistoryList items={detail.recentActions} />

@@ -88,6 +88,7 @@ export interface ReportDetail extends ModerationReport {
   subjectUserId: string | null
   recentActions: ModerationAction[]
   reportCount: number
+  postMedia?: { mediaId: string; url: string; mediaType: 'image' | 'video' }[]
 }
 
 export interface ModerationReport {

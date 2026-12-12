@@ -3,6 +3,7 @@ using Fookbase.Api.Modules.Admin.DTOs.Responses;
 using Fookbase.Api.Modules.Groups.Domain.Enums;
 using Fookbase.Api.Modules.Groups.Entities;
 using Fookbase.Api.Modules.Media.Domain.Enums;
+using Fookbase.Api.Modules.Media.Entities;
 using Fookbase.Api.Modules.Pages.Domain.Enums;
 using Fookbase.Api.Modules.Pages.Entities;
 using Fookbase.Api.Modules.Admin.Entities;
@@ -103,6 +104,13 @@ public sealed class AdminRepository(FookbaseDbContextProvider fookbaseDbContextP
 
     internal Task<string?> FindReportedPostContentAsync(ContentReport report, CancellationToken cancellationToken) =>
         dbContext.Posts.AsNoTracking().Where(post => post.Id == report.TargetId).Select(post => post.Content).SingleOrDefaultAsync(cancellationToken);
+
+    internal Task<List<MediaAsset>> LoadReportedPostMediaAsync(Guid postId, CancellationToken cancellationToken) =>
+        dbContext.PostMedia.AsNoTracking()
+            .Where(attachment => attachment.PostId == postId && attachment.Post.DeletedAtUtc == null)
+            .OrderBy(attachment => attachment.SortOrder)
+            .Select(attachment => attachment.Media)
+            .ToListAsync(cancellationToken);
 
     internal IQueryable<ContentReport> QueryContentReports() =>
         dbContext.ContentReports.AsNoTracking();

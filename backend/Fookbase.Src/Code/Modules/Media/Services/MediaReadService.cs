@@ -32,7 +32,7 @@ public sealed class MediaReadService(
         return BuildReadUrl(asset, poster) ?? throw new BusinessException(ErrorCode.MEDIA_NOT_FOUND);
     }
 
-    private MediaReadUrlResponse? BuildReadUrl(MediaAsset? asset, bool poster)
+    internal MediaReadUrlResponse? BuildReadUrl(MediaAsset? asset, bool poster)
     {
         if (asset is not { IsReady: true })
         {

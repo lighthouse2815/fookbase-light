@@ -1,3 +1,5 @@
+using Fookbase.Api.Modules.Media.DTOs.Responses;
+
 namespace Fookbase.Api.Modules.Admin.DTOs.Responses;
 
 public sealed record ReportDetailResponse(
@@ -13,4 +15,5 @@ public sealed record ReportDetailResponse(
     string? TargetPreview,
     Guid? SubjectUserId,
     IReadOnlyList<ModerationActionResponse> RecentActions,
-    int ReportCount);
+    int ReportCount,
+    IReadOnlyList<MediaReadUrlResponse> PostMedia);
