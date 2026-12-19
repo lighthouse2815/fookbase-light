@@ -23,6 +23,11 @@ public sealed class SearchRepository(FookbaseDbContextProvider dbContextProvider
 {
     private readonly FookbaseDbContext dbContext = dbContextProvider.Context;
 
+    internal IQueryable<PostMedia> QueryPostImages(IQueryable<Post> visiblePosts) =>
+        dbContext.PostMedia.AsNoTracking()
+            .Where(reference => reference.Media.DeletedAtUtc == null && reference.Media.MediaType == MediaType.IMAGE &&
+                visiblePosts.Any(post => post.Id == reference.PostId));
+
     private IQueryable<UserProfile> QueryMatchingProfiles(IReadOnlySet<Guid> blockedUserIds, string contains) =>
         dbContext.UserProfiles.AsNoTracking()
             .Where(profile => !blockedUserIds.Contains(profile.UserId))

@@ -40,6 +40,13 @@ public sealed class MediaAsset : Entity
 
     public bool ProcessingFailed { get; private set; }
 
+    public float[]? ImageEmbedding { get; private set; }
+
+    [MaxLength(200)]
+    public string? ImageEmbeddingModel { get; private set; }
+
+    public DateTimeOffset? ImageEmbeddingRetryAtUtc { get; private set; }
+
     internal bool IsReady => DeletedAtUtc is null && (MediaType == MediaType.IMAGE || DurationMs is not null);
 
     internal bool IsProcessingVideo => MediaType == MediaType.VIDEO && DeletedAtUtc is null &&

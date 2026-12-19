@@ -1067,6 +1067,16 @@ namespace Fookbase.Api.Persistence.Migrations
                     b.Property<int?>("Height")
                         .HasColumnType("integer");
 
+                    b.PrimitiveCollection<float[]>("ImageEmbedding")
+                        .HasColumnType("real[]");
+
+                    b.Property<string>("ImageEmbeddingModel")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset?>("ImageEmbeddingRetryAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("MediaType")
                         .HasColumnType("integer");
 

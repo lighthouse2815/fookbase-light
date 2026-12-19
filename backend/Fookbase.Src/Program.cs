@@ -902,6 +902,10 @@ public partial class Program
         }
 
         services.AddScoped<AiChatService>();
+        services.AddScoped<AiImageEmbeddingService>();
+        services.AddScoped<AiImageRerankingService>();
+        services.AddHttpClient("ai-image-download", client => client.Timeout = TimeSpan.FromSeconds(30));
+        services.AddHostedService<AiImageIndexWorker>();
     }
 
     internal static void AddGameServices(IServiceCollection services)

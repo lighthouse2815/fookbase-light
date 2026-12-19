@@ -17,6 +17,7 @@ public sealed class AiChatOptions
     public int RequestTimeoutSeconds { get; init; } = 45;
     public int MaximumInputCharacters { get; init; } = 4_000;
     public int MaximumHistoryMessages { get; init; } = 10;
+    public AiImageSearchOptions ImageSearch { get; init; } = new();
 
     public void Validate()
     {
@@ -39,7 +40,24 @@ public sealed class AiChatOptions
         }
 
         Gemini.Validate();
+        if (ImageSearch.Enabled && (string.IsNullOrWhiteSpace(ImageSearch.Model) || ImageSearch.Model.Length > 180 ||
+            !double.IsFinite(ImageSearch.MinimumSimilarity) || ImageSearch.MinimumSimilarity is < 0 or > 1 ||
+            ImageSearch.CandidateLimit is < 5 or > 20))
+        {
+            throw new InvalidOperationException("Cấu hình tìm kiếm ảnh AI không hợp lệ.");
+        }
     }
+}
+
+public sealed class AiImageSearchOptions
+{
+    public bool Enabled { get; init; } = true;
+    public string Model { get; init; } = "gemini-embedding-2";
+    public double MinimumSimilarity { get; init; } = 0.5;
+    public int CandidateLimit { get; init; } = 20;
+
+    // Include preprocessing and dimension in the key so changing models rebuilds the index.
+    internal string IndexKey => $"{Model}:768:jpeg-v1";
 }
 
 public sealed class AiChatProviderOptions

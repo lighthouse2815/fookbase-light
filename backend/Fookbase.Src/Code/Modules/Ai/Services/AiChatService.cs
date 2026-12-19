@@ -9,6 +9,8 @@ using Fookbase.Api.Modules.Search.Services;
 using Fookbase.Api.Shared.ErrorHandling;
 using Google.GenAI;
 using Google.GenAI.Types;
+using Fookbase.Api.Modules.Media.Domain.Enums;
+using Fookbase.Api.Modules.Media.Repositories;
 
 namespace Fookbase.Api.Modules.Ai.Services;
 
@@ -16,6 +18,9 @@ public sealed class AiChatService(
     IHttpClientFactory httpClientFactory,
     AiChatOptions aiChatOptions,
     SearchService searchService,
+    MediaRepository mediaRepository,
+    AiImageEmbeddingService imageEmbeddingService,
+    AiImageRerankingService imageRerankingService,
     ILogger<AiChatService> logger)
 {
     private const string SearchUsersFunction = "search_users";
@@ -33,7 +38,12 @@ public sealed class AiChatService(
             throw new BusinessException(ErrorCode.AI_CHAT_PROVIDER_NOT_CONFIGURED);
         }
 
-        var input = BuildInput(request.History, request.Message.Trim());
+        if (request.ImageMediaId is { } imageMediaId)
+        {
+            return await SearchImageAsync(imageMediaId, viewerUserId, cancellationToken);
+        }
+
+        var input = BuildInput(request.History, request.Message!.Trim());
         using var client = new Client(
             vertexAI: false,
             apiKey: provider.ApiKey,
@@ -107,6 +117,46 @@ public sealed class AiChatService(
             }
         ]
     };
+
+    private async Task<AiChatResponse> SearchImageAsync(Guid mediaId, Guid viewerUserId, CancellationToken cancellationToken)
+    {
+        if (!aiChatOptions.ImageSearch.Enabled)
+        {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST with { Message = "Chức năng tìm bài bằng ảnh chưa được bật." });
+        }
+
+        var asset = await mediaRepository.FindAssetAsync(mediaId, cancellationToken);
+        if (asset is not { IsReady: true, MediaType: MediaType.IMAGE } || asset.OwnerUserId != viewerUserId)
+        {
+            throw new BusinessException(ErrorCode.INVALID_ATTACHMENT_MEDIA);
+        }
+
+        try
+        {
+            var queryImage = await imageEmbeddingService.DownloadAsync(asset, cancellationToken);
+            var embedding = asset.ImageEmbeddingModel == aiChatOptions.ImageSearch.IndexKey && asset.ImageEmbedding is not null
+                ? asset.ImageEmbedding
+                : await imageEmbeddingService.CreateAsync(queryImage, cancellationToken);
+            var (candidates, pending) = await searchService.SearchPostsByImageAsync(viewerUserId, embedding,
+                aiChatOptions.ImageSearch.IndexKey, aiChatOptions.ImageSearch.MinimumSimilarity,
+                aiChatOptions.ImageSearch.CandidateLimit, cancellationToken);
+            var posts = await imageRerankingService.RankAsync(queryImage, candidates, cancellationToken);
+            var content = posts.Count == 0
+                ? "Chưa tìm thấy bài viết có ảnh đủ tương đồng với ảnh bạn gửi."
+                : $"Tìm thấy {posts.Count} bài viết có ảnh tương tự. Bạn có thể mở bài bên dưới.";
+            if (pending) content += " Một số ảnh bài viết đang được lập chỉ mục; bạn có thể thử lại sau để có thêm kết quả.";
+            return new AiChatResponse(content, aiChatOptions.ImageSearch.Model) { Posts = posts };
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is not BusinessException)
+        {
+            logger.LogWarning(exception, "Image search failed for media {MediaId}.", mediaId);
+            throw new BusinessException(ErrorCode.AI_CHAT_PROVIDERS_UNAVAILABLE);
+        }
+    }
 
     private async Task<AiChatResponse> SearchUsersAsync(
         FunctionCall functionCall,

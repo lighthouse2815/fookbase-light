@@ -19,6 +19,7 @@ using Fookbase.Api.Modules.Profile.Repositories;
 using Fookbase.Api.Shared.ErrorHandling;
 using ProfileImageUrls = Fookbase.Api.Modules.Profile.Common.ProfileImageUrls;
 using Microsoft.EntityFrameworkCore;
+using Fookbase.Api.Modules.Media.Entities;
 
 namespace Fookbase.Api.Modules.Search.Services;
 
@@ -38,6 +39,43 @@ public sealed class SearchService(
     private const int MaximumQueryLength = 100;
     private const int AllPreviewLimit = 5;
     private const string CursorVersion = "search-v1";
+
+    internal async Task<(IReadOnlyList<(ImageSearchPostResponse Post, MediaAsset Media)> Candidates, bool IndexingPending)> SearchPostsByImageAsync(
+        Guid viewerUserId, float[] embedding, string indexKey, double minimumSimilarity, int candidateLimit,
+        CancellationToken cancellationToken)
+    {
+        var context = await CreateContextAsync(viewerUserId, cancellationToken);
+        var visiblePosts = VisibleStandardPosts(context);
+        var images = repository.QueryPostImages(visiblePosts);
+        var pending = await images.AnyAsync(reference => reference.Media.ImageEmbedding == null ||
+            reference.Media.ImageEmbeddingModel != indexKey, cancellationToken);
+        var candidates = images
+            .Where(reference => reference.Media.ImageEmbedding != null && reference.Media.ImageEmbeddingModel == indexKey)
+            .Select(reference => new { reference.PostId, reference.Media });
+        // Keep individual photos until visual verification: another photo in the same post may be the true match.
+        var best = new List<(Guid PostId, double Score, MediaAsset Media)>();
+        await foreach (var candidate in candidates.AsAsyncEnumerable().WithCancellation(cancellationToken))
+        {
+            if (candidate.Media.ImageEmbedding!.Length != embedding.Length) continue;
+            var score = candidate.Media.ImageEmbedding.Zip(embedding, (left, right) => (double)left * right).Sum();
+            if (!double.IsFinite(score) || score < minimumSimilarity) continue;
+            best.Add((candidate.PostId, score, candidate.Media));
+            best = best.OrderByDescending(item => item.Score).ThenBy(item => item.PostId)
+                .ThenBy(item => item.Media.Id).Take(candidateLimit).ToList();
+        }
+
+        var ids = best.Select(item => item.PostId).ToArray();
+        var posts = await visiblePosts.Where(post => ids.Contains(post.Id)).ToListAsync(cancellationToken);
+        var responses = (await postResponses.LoadResponsesAsync(posts, viewerUserId, cancellationToken))
+            .ToDictionary(post => post.Id);
+        var results = best.Where(item => responses.ContainsKey(item.PostId)).Select(item =>
+        {
+            var post = responses[item.PostId];
+            var snippet = post.Content.Length > 240 ? post.Content[..240] + "…" : post.Content;
+            return (new ImageSearchPostResponse(post.Id, snippet, post.DisplayAuthor?.Name, item.Media.Url), item.Media);
+        }).ToList();
+        return (results, pending);
+    }
 
     public async Task<PagedResponse<UserProfileSummaryResponse>> SearchProfilesAsync(
         string? query,

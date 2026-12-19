@@ -9,6 +9,7 @@ namespace Fookbase.Api.Modules.Ai.Mappers;
 internal static partial class AiMapper
 {
     [MapperIgnoreTarget(nameof(AiChatResponse.Users))]
+    [MapperIgnoreTarget(nameof(AiChatResponse.Posts))]
     internal static partial AiChatResponse ToChatResponse(AiChatProviderOptions provider, string content);
 
     internal static partial AiUserSearchResponse ToUserSearchResponse(SearchPersonResponse person);

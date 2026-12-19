@@ -84,3 +84,4 @@ Solution `FookbaseLight.sln` chứa project API. CI thủ công chạy build, li
 - [Deploy, cấu hình production và xử lý sự cố EC2](docs/production-deployment.md)
 - [Backup và restore PostgreSQL/media](docs/backup-restore.md)
 - [Quy ước migration EF Core](docs/migration-history.md)
+- [Tìm bài viết bằng ảnh trong chat AI](docs/ai-image-search.md)

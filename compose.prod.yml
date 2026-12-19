@@ -55,6 +55,10 @@ services:
       AiChat__RequestTimeoutSeconds: ${AiChat__RequestTimeoutSeconds:-45}
       AiChat__MaximumInputCharacters: ${AiChat__MaximumInputCharacters:-4000}
       AiChat__MaximumHistoryMessages: ${AiChat__MaximumHistoryMessages:-10}
+      AiChat__ImageSearch__Enabled: ${AiChat__ImageSearch__Enabled:-true}
+      AiChat__ImageSearch__Model: ${AiChat__ImageSearch__Model:-gemini-embedding-2}
+      AiChat__ImageSearch__MinimumSimilarity: ${AiChat__ImageSearch__MinimumSimilarity:-0.5}
+      AiChat__ImageSearch__CandidateLimit: ${AiChat__ImageSearch__CandidateLimit:-20}
       RateLimiting__PermitLimit: ${RateLimiting__PermitLimit:-120}
       RateLimiting__AuthenticatedReadPermitLimit: ${RateLimiting__AuthenticatedReadPermitLimit:-240}
       RateLimiting__WindowSeconds: ${RateLimiting__WindowSeconds:-60}

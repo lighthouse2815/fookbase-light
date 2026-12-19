@@ -3,7 +3,7 @@ import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Link } from 'react-router-dom'
 import { aiApi, type AiChatMessage } from '../../api/ai'
-import { ApiError } from '../../api/client'
+import { mediaApi } from '../../api/media'
 
 const suggestions = [
   'Giúp mình lên kế hoạch cho ngày hôm nay.',
@@ -28,7 +28,36 @@ export default function AiChatPage() {
   const [draft, setDraft] = useState('')
   const [isSending, setIsSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [image, setImage] = useState<{ file: File, url: string } | null>(null)
+  const imageInputRef = useRef<HTMLInputElement>(null)
+  const previewUrls = useRef(new Set<string>())
   const bottomRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const urls = previewUrls.current
+    return () => { urls.forEach((url) => URL.revokeObjectURL(url)) }
+  }, [])
+
+  const removeImage = () => {
+    if (image) {
+      URL.revokeObjectURL(image.url)
+      previewUrls.current.delete(image.url)
+    }
+    setImage(null)
+  }
+
+  const selectImage = (file?: File) => {
+    if (!file || isSending) return
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) {
+      setError('Hãy chọn ảnh JPEG, PNG hoặc WebP không quá 10 MB.')
+      return
+    }
+    removeImage()
+    const url = URL.createObjectURL(file)
+    previewUrls.current.add(url)
+    setImage({ file, url })
+    setError(null)
+  }
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
@@ -36,20 +65,34 @@ export default function AiChatPage() {
 
   const sendMessage = async (value = draft) => {
     const message = value.trim()
-    if (!message || isSending) return
+    if ((!message && !image) || isSending) return
 
     setDraft('')
     setError(null)
     setIsSending(true)
-    setMessages((current) => [...current, { role: 'user', content: message }])
+    setMessages((current) => [...current, {
+      role: 'user', content: message || 'Tìm bài viết có ảnh tương tự.', imageUrl: image?.url,
+    }])
 
+    let uploadedImageId: string | undefined
     try {
-      const response = await aiApi.chat(message, messages.slice(-10))
-      setMessages((current) => [...current, { role: 'assistant', content: response.content, users: response.users }])
+      if (image) uploadedImageId = await mediaApi.uploadFile(image.file)
+      const response = await aiApi.chat(message, messages.slice(-10), uploadedImageId)
+      setImage(null)
+      setMessages((current) => [...current, { role: 'assistant', content: response.content, users: response.users, posts: response.posts }])
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : 'Không thể gửi tin nhắn đến trợ lý AI.')
+      setDraft(message)
+      // The sent preview is retained in the conversation, so retries use a separate object URL.
+      if (image) {
+        const url = URL.createObjectURL(image.file)
+        previewUrls.current.add(url)
+        setImage({ file: image.file, url })
+      }
+      setError(cause instanceof Error ? cause.message : 'Không thể gửi tin nhắn đến trợ lý AI.')
     } finally {
       setIsSending(false)
+      // Search uploads are temporary and do not belong to a post or chat attachment.
+      if (uploadedImageId) void mediaApi.delete(uploadedImageId).catch(() => {})
     }
   }
 
@@ -66,7 +109,11 @@ export default function AiChatPage() {
           </div>
           <button
             type="button"
-            onClick={() => { setMessages([]); setError(null) }}
+            onClick={() => {
+              setMessages([]); setError(null); setImage(null); setDraft('')
+              previewUrls.current.forEach((url) => URL.revokeObjectURL(url))
+              previewUrls.current.clear()
+            }}
             disabled={messages.length === 0 || isSending}
             className="rounded-lg border border-border bg-surface-2 px-3 py-2 text-sm font-semibold text-text transition hover:bg-surface-hover disabled:opacity-50"
           >
@@ -78,7 +125,7 @@ export default function AiChatPage() {
           {messages.length === 0 && <div className="mx-auto flex max-w-xl flex-col items-center py-12 text-center">
             <span className="mb-4 grid h-16 w-16 place-items-center rounded-3xl bg-primary/15 text-3xl text-primary" aria-hidden="true">✦</span>
             <h1 className="font-heading text-2xl font-bold text-text">Bạn cần hỗ trợ gì?</h1>
-            <p className="mt-2 text-text-muted">Hỏi đáp hoặc nhập tên để tìm người dùng trong Fookbase.</p>
+            <p className="mt-2 text-text-muted">Hỏi đáp, tìm người dùng hoặc gửi ảnh để tìm bài viết có ảnh tương tự.</p>
             <div className="mt-6 flex flex-wrap justify-center gap-2">
               {suggestions.map((suggestion) => <button
                 key={suggestion}
@@ -95,6 +142,7 @@ export default function AiChatPage() {
           {messages.map((chatMessage, index) => <article key={`${chatMessage.role}-${index}`} className={`flex ${chatMessage.role === 'user' ? 'justify-end' : 'justify-start'}`}>
             {chatMessage.role === 'user' ? (
               <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-primary px-4 py-3 leading-6 text-white">
+                {chatMessage.imageUrl && <img src={chatMessage.imageUrl} alt="Ảnh dùng để tìm bài viết" className="mb-2 max-h-64 max-w-full rounded-xl object-contain" />}
                 {chatMessage.content}
               </div>
             ) : (
@@ -117,6 +165,18 @@ export default function AiChatPage() {
                     </Link>
                   </li>)}
                 </ul>}
+                {!!chatMessage.posts?.length && <ul className="mt-3 space-y-2" aria-label="Bài viết có ảnh tương tự">
+                  {chatMessage.posts.map((post) => <li key={post.postId}>
+                    <Link to={`/posts/${encodeURIComponent(post.postId)}`} className="flex items-center gap-3 rounded-xl border border-border bg-surface p-3 transition hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                      <img src={post.imageUrl} alt="Ảnh tương tự trong bài viết" loading="lazy" className="h-20 w-20 shrink-0 rounded-lg object-cover" />
+                      <span className="min-w-0">
+                        <span className="block font-semibold text-text">{post.authorName || 'Bài viết'}</span>
+                        {post.snippet && <span className="line-clamp-2 break-words text-sm text-text-muted">{post.snippet}</span>}
+                        <span className="text-xs text-primary">Xem bài viết</span>
+                      </span>
+                    </Link>
+                  </li>)}
+                </ul>}
               </div>
             )}
           </article>)}
@@ -129,9 +189,37 @@ export default function AiChatPage() {
         <form
           className="border-t border-border p-4 sm:px-7"
           onSubmit={(event) => { event.preventDefault(); void sendMessage() }}
+          onPaste={(event) => {
+            if (isSending) return
+            const file = Array.from(event.clipboardData.items)
+              .find((item) => item.kind === 'file' && item.type.startsWith('image/'))?.getAsFile()
+              ?? Array.from(event.clipboardData.files).find((item) => item.type.startsWith('image/'))
+            if (!file) return
+            event.preventDefault()
+            selectImage(file)
+          }}
         >
           <label className="sr-only" htmlFor="ai-chat-message">Tin nhắn cho trợ lý AI</label>
+          {image && <div className="mb-3 flex items-center gap-3 rounded-xl border border-border p-2">
+            <img src={image.url} alt="Ảnh đã chọn" className="h-20 w-20 rounded-lg object-cover" />
+            <span className="min-w-0 flex-1 truncate text-sm text-text">{image.file.name}</span>
+            <button type="button" onClick={removeImage} disabled={isSending} className="rounded-lg px-3 py-2 text-sm text-danger disabled:opacity-50">Bỏ ảnh</button>
+          </div>}
           <div className="flex items-end gap-3 rounded-2xl border border-border bg-bg p-2 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/25">
+            <input
+              ref={imageInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="sr-only"
+              aria-label="Chọn ảnh để tìm bài viết"
+              disabled={isSending}
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                event.target.value = ''
+                selectImage(file)
+              }}
+            />
+            <button type="button" onClick={() => imageInputRef.current?.click()} disabled={isSending} className="rounded-xl border border-border px-3 py-2.5 text-sm font-semibold text-text disabled:opacity-50">Chọn ảnh</button>
             <textarea
               id="ai-chat-message"
               value={draft}
@@ -145,14 +233,14 @@ export default function AiChatPage() {
               rows={1}
               maxLength={4000}
               disabled={isSending}
-              placeholder="Nhắn cho Trợ lý AI…"
+              placeholder={image ? 'Gửi ảnh để tìm bài viết tương tự…' : 'Nhắn tin hoặc dán ảnh vào đây…'}
               className="max-h-40 min-h-11 min-w-0 flex-1 resize-y border-0 bg-transparent px-3 py-2 text-text outline-none placeholder:text-text-light disabled:opacity-60"
             />
-            <button type="submit" disabled={!draft.trim() || isSending} className="rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-white transition hover:bg-primary-dark disabled:cursor-not-allowed disabled:opacity-50">
+            <button type="submit" disabled={(!draft.trim() && !image) || isSending} className="rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-white transition hover:bg-primary-dark disabled:cursor-not-allowed disabled:opacity-50">
               Gửi
             </button>
           </div>
-          <p className="mt-2 px-2 text-xs text-text-light">Enter để gửi · Shift + Enter để xuống dòng</p>
+          <p className="mt-2 px-2 text-xs text-text-light">Enter để gửi · Shift + Enter để xuống dòng · Ctrl + V để dán ảnh · Một ảnh mỗi lượt, tìm tối đa 5 bài</p>
         </form>
       </div>
     </main>
