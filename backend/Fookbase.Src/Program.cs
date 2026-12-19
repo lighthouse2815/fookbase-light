@@ -1,6 +1,5 @@
 using Fookbase.Api.Modules.Identity.Config;
 using System.IdentityModel.Tokens.Jwt;
-using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text;
 using CloudinaryDotNet;
@@ -894,20 +893,13 @@ public partial class Program
     {
         services.AddSingleton(options);
         services.AddHttpClient();
-        foreach (var provider in options.GetConfiguredProviders())
+        if (!string.IsNullOrWhiteSpace(options.Gemini.ApiKey))
         {
-            services.AddHttpClient(provider.HttpClientName, client =>
+            services.AddHttpClient("ai-chat-gemini", client =>
             {
-                client.BaseAddress = new Uri(provider.Options.ApiBaseUrl.TrimEnd('/') + "/");
+                client.BaseAddress = new Uri(options.Gemini.ApiBaseUrl.TrimEnd('/') + "/");
                 client.Timeout = TimeSpan.FromSeconds(options.RequestTimeoutSeconds);
-                if (provider.Protocol == AiChatProviderProtocol.GEMINI)
-                {
-                    client.DefaultRequestHeaders.Add("x-goog-api-key", provider.Options.ApiKey);
-                    return;
-                }
-
-                client.DefaultRequestHeaders.Authorization =
-                    new AuthenticationHeaderValue("Bearer", provider.Options.ApiKey);
+                client.DefaultRequestHeaders.Add("x-goog-api-key", options.Gemini.ApiKey);
             });
         }
 

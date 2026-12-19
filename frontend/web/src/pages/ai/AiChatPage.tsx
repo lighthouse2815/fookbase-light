@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { Link } from 'react-router-dom'
 import { aiApi, type AiChatMessage } from '../../api/ai'
 import { ApiError } from '../../api/client'
 
@@ -8,6 +9,7 @@ const suggestions = [
   'Giúp mình lên kế hoạch cho ngày hôm nay.',
   'Viết một caption ngắn cho bài đăng du lịch.',
   'Giải thích một chủ đề theo cách dễ hiểu.',
+  'Tìm người dùng tên Nguyễn Văn An.',
 ]
 
 const markdownComponents: Components = {
@@ -43,7 +45,7 @@ export default function AiChatPage() {
 
     try {
       const response = await aiApi.chat(message, messages.slice(-10))
-      setMessages((current) => [...current, { role: 'assistant', content: response.content }])
+      setMessages((current) => [...current, { role: 'assistant', content: response.content, users: response.users }])
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : 'Không thể gửi tin nhắn đến trợ lý AI.')
     } finally {
@@ -76,7 +78,7 @@ export default function AiChatPage() {
           {messages.length === 0 && <div className="mx-auto flex max-w-xl flex-col items-center py-12 text-center">
             <span className="mb-4 grid h-16 w-16 place-items-center rounded-3xl bg-primary/15 text-3xl text-primary" aria-hidden="true">✦</span>
             <h1 className="font-heading text-2xl font-bold text-text">Bạn cần hỗ trợ gì?</h1>
-            <p className="mt-2 text-text-muted">Trợ lý AI không lưu nội dung trò chuyện tại dịch vụ AI.</p>
+            <p className="mt-2 text-text-muted">Hỏi đáp hoặc nhập tên để tìm người dùng trong Fookbase.</p>
             <div className="mt-6 flex flex-wrap justify-center gap-2">
               {suggestions.map((suggestion) => <button
                 key={suggestion}
@@ -102,6 +104,19 @@ export default function AiChatPage() {
                     {chatMessage.content}
                   </ReactMarkdown>
                 </div>
+                {!!chatMessage.users?.length && <ul className="mt-3 space-y-2" aria-label="Người dùng tìm thấy">
+                  {chatMessage.users.map((user) => <li key={user.userId}>
+                    <Link to={`/profile/${encodeURIComponent(user.userId)}`} className="flex items-center gap-3 rounded-xl border border-border bg-surface p-3 transition hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                      {user.avatarUrl
+                        ? <img src={user.avatarUrl} alt="" loading="lazy" className="h-10 w-10 shrink-0 rounded-full object-cover" />
+                        : <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary/15 text-primary">{user.displayName.charAt(0)}</span>}
+                      <span className="min-w-0">
+                        <span className="block break-words font-semibold text-text">{user.displayName}</span>
+                        <span className="text-xs text-text-muted">Xem hồ sơ</span>
+                      </span>
+                    </Link>
+                  </li>)}
+                </ul>}
               </div>
             )}
           </article>)}

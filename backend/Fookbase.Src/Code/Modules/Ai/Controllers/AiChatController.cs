@@ -18,7 +18,6 @@ public sealed class AiChatController(AiChatService aiChatService) : ControllerBa
         AiChatRequest request,
         CancellationToken cancellationToken)
     {
-        _ = User.GetUserId();
-        return Results.Ok(await aiChatService.ChatAsync(request, cancellationToken));
+        return Results.Ok(await aiChatService.ChatAsync(request, User.GetUserId(), cancellationToken));
     }
 }

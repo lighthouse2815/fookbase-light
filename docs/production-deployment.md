@@ -115,6 +115,26 @@ Không dùng Traccar Local Service qua Internet công khai; nếu cần endpoint
 
 OTP gồm sáu số, hết hạn sau 10 phút, chỉ dùng một lần, có cooldown gửi lại 60 giây và tối đa năm lần gửi hoặc thử mã trong một giờ/challenge. Theo dõi phản hồi nhà cung cấp nhưng không log số điện thoại đầy đủ, OTP, mật khẩu hoặc Cloud Token.
 
+## Chat Gemini và tìm người dùng
+
+Chat chỉ dùng Gemini. Đặt các biến sau trong file môi trường production ngoài Git:
+
+```dotenv
+AiChat__Enabled=true
+AiChat__Gemini__ApiKey=<gemini-api-key>
+AiChat__Gemini__Model=gemini-3.5-flash-lite
+```
+
+Giữ API key ở backend, không đặt trong biến `VITE_*` hoặc bundle web. Khi đổi
+key/model, recreate service `api` để container nhận cấu hình mới. Kiểm tra một
+lệnh `generateContent` thực tế: model có thể còn xuất hiện trong metadata nhưng
+không còn cho phép key hiện tại gọi sinh nội dung.
+
+Người dùng đã đăng nhập có thể nhập “Tìm người dùng tên Nguyễn Văn An” trong
+chat. Gemini trích xuất tên qua `search_users`; backend dùng chức năng Search
+hiện có với tài khoản đang đăng nhập và trả tối đa 5 hồ sơ. Kết quả hồ sơ không
+gửi lại cho Gemini. Tính năng này không cần migration database mới.
+
 ## Reverse proxy, HTTPS và CORS
 
 Đặt proxy đáng tin cậy trước API, chuyển WebSocket cho `/hubs/messages` và `/hubs/notifications`, và không public PostgreSQL. Nếu proxy terminate TLS, bật forwarded headers và chỉ khai báo IP trực tiếp của proxy:

@@ -2,20 +2,28 @@ import { apiRequest } from './client'
 
 export type AiChatRole = 'user' | 'assistant'
 
+export interface AiUserSearchResult {
+  userId: string
+  displayName: string
+  avatarUrl: string | null
+}
+
 export interface AiChatMessage {
   role: AiChatRole
   content: string
+  users?: AiUserSearchResult[]
 }
 
 export interface AiChatResponse {
   content: string
   model: string
+  users?: AiUserSearchResult[]
 }
 
 export const aiApi = {
   chat: (message: string, history: AiChatMessage[]) =>
     apiRequest<AiChatResponse>('/api/ai/chat', {
       method: 'POST',
-      body: JSON.stringify({ message, history }),
+      body: JSON.stringify({ message, history: history.map(({ role, content }) => ({ role, content })) }),
     }),
 }

@@ -47,7 +47,7 @@ public sealed record ErrorCode(string Code, string Message, ApplicationErrorType
     };
     public static readonly ErrorCode AI_CHAT_PROVIDER_NOT_CONFIGURED = HTTP_ERROR with
     {
-        Message = "Chưa cấu hình nhà cung cấp AI.",
+        Message = "Chưa cấu hình Gemini.",
         Type = ApplicationErrorType.SERVICE_UNAVAILABLE
     };
     public static readonly ErrorCode AI_CHAT_PROVIDER_FAILED = HTTP_ERROR with
@@ -57,7 +57,7 @@ public sealed record ErrorCode(string Code, string Message, ApplicationErrorType
     };
     public static readonly ErrorCode AI_CHAT_PROVIDERS_UNAVAILABLE = HTTP_ERROR with
     {
-        Message = "Các dịch vụ AI hiện tạm thời không khả dụng.",
+        Message = "Dịch vụ Gemini hiện tạm thời không khả dụng.",
         Type = ApplicationErrorType.SERVICE_UNAVAILABLE
     };
     public static readonly ErrorCode INVALID_ACCESS_TOKEN = new(
