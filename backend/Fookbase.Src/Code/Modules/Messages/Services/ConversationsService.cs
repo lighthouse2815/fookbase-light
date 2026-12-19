@@ -7,6 +7,7 @@ using Fookbase.Api.Modules.Messages.Entities;
 using Fookbase.Api.Modules.Messages.Hubs;
 using Fookbase.Api.Modules.Messages.Mappers;
 using Fookbase.Api.Modules.Messages.Repositories;
+using Fookbase.Api.Modules.Profile.Repositories;
 using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
@@ -22,6 +23,7 @@ public sealed class ConversationsService(
     IHubContext<MessagesHub> messagesHubContext,
     UserBlockService userBlockService,
     MediaService mediaService,
+    UserProfileRepository userProfileRepository,
     ILogger<ConversationsService> logger)
 {
     public const int MaximumGroupSize = 50;
@@ -129,17 +131,65 @@ public sealed class ConversationsService(
     {
         var searchTerm = query?.Trim().ToLowerInvariant();
 
-        var snapshot = await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken);
+        var blockedUserIds = await userBlockService.GetBlockedUserIdsAsync(
+            actorUserId,
+            cancellationToken);
+
         var (page, total) = await conversationsRepository.LoadConversationsForUserAsync(
-            actorUserId, snapshot.BlockedUserIds, includeArchived, searchTerm, request.Offset, request.Limit, cancellationToken);
+            actorUserId,
+            blockedUserIds,
+            includeArchived,
+            searchTerm,
+            request.Offset,
+            request.Limit,
+            cancellationToken);
+
         var ids = page.Select(item => item.Conversation.Id).ToArray();
-        var participants = await LoadParticipantMapAsync(ids, cancellationToken);
-        var latestMessages = await LoadLatestMessagesAsync(ids, snapshot.BlockedUserIds, cancellationToken);
-        var unreadCounts = await GetUnreadCountsAsync(actorUserId, ids, snapshot.BlockedUserIds, cancellationToken);
-        var items = page.Select(item => ConversationMapper.ToConversationResponse(item.Conversation, actorUserId, item.Participant,
-            latestMessages.GetValueOrDefault(item.Conversation.Id), unreadCounts.GetValueOrDefault(item.Conversation.Id),
-            participants.GetValueOrDefault(item.Conversation.Id, []))).ToArray();
-        return new PagedResponse<ConversationResponse>(items, request.Offset, request.Limit, total);
+
+        var participants = await LoadParticipantMapAsync(
+            ids,
+            cancellationToken);
+
+        var latestMessages = await LoadLatestMessagesAsync(
+            ids,
+            blockedUserIds,
+            cancellationToken);
+
+        var unreadCounts = await GetUnreadCountsAsync(
+            actorUserId,
+            ids,
+            blockedUserIds,
+            cancellationToken);
+
+        var items = page.Select(item =>
+            ConversationMapper.ToConversationResponse(
+                item.Conversation,
+                actorUserId,
+                item.Participant,
+                latestMessages.GetValueOrDefault(item.Conversation.Id),
+                unreadCounts.GetValueOrDefault(item.Conversation.Id),
+                participants.GetValueOrDefault(item.Conversation.Id, []))).ToArray();
+
+        var participantProfiles = await userProfileRepository.LoadAuthorIdentitiesAsync(
+            items.Select(item => item.ParticipantUserId).OfType<Guid>(),
+            cancellationToken,
+            viewerUserId: actorUserId);
+
+        for (var index = 0; index < items.Length; index++)
+        {
+            var item = items[index];
+            if (item.ParticipantUserId is Guid participantUserId &&
+                participantProfiles.TryGetValue(participantUserId, out var profile))
+            {
+                items[index] = item with { ParticipantProfile = profile };
+            }
+        }
+
+        return new PagedResponse<ConversationResponse>(
+            items,
+            request.Offset,
+            request.Limit,
+            total);
     }
 
     public async Task<ConversationResponse> GetConversationAsync(Guid actorUserId, Guid conversationId, CancellationToken cancellationToken = default)
@@ -172,58 +222,86 @@ public sealed class ConversationsService(
         return response;
     }
 
-    internal async Task<(Conversation Conversation, ConversationParticipant Participant)> GetActiveConversationAccessAsync(Guid actorUserId, Guid conversationId, CancellationToken cancellationToken)
+    internal async Task<(Conversation Conversation, ConversationParticipant Participant)> GetActiveConversationAccessAsync(
+        Guid actorUserId,
+        Guid conversationId,
+        CancellationToken cancellationToken)
     {
-        var conversation = await conversationsRepository.FindActiveConversationAsync(conversationId, cancellationToken);
-        if (conversation is null) throw new BusinessException(ErrorCode.CONVERSATION_NOT_FOUND);
-        var participant = await conversationParticipantsRepository.FindActiveParticipantAsync(conversationId, actorUserId, cancellationToken);
-        if (participant is null) throw new BusinessException(ErrorCode.CONVERSATION_ACCESS_DENIED);
+        var conversation = await conversationsRepository.FindAsync(
+            item => item.Id == conversationId,
+            cancellationToken: cancellationToken)
+        ?? throw new BusinessException(ErrorCode.CONVERSATION_NOT_FOUND);
+
+        var participant = await conversationParticipantsRepository.FindAsync(
+            item => item.ConversationId == conversationId && item.UserId == actorUserId && item.LeftAtUtc == null,
+            includeDetails: false,
+            cancellationToken: cancellationToken)
+        ?? throw new BusinessException(ErrorCode.CONVERSATION_ACCESS_DENIED);
+
         return (conversation, participant);
     }
 
-    internal async Task EnsureConversationRelationshipAsync(Conversation conversation, Guid actorUserId, CancellationToken cancellationToken)
+    internal async Task EnsureConversationRelationshipAsync(
+        Conversation conversation,
+        Guid actorUserId,
+        CancellationToken cancellationToken)
     {
-        var errorCode = await GetConversationRelationshipErrorAsync(conversation, actorUserId, cancellationToken);
-        if (errorCode is not null) throw new BusinessException(errorCode);
+        if (conversation.Type != ConversationType.DIRECT)
+        {
+            return;
+        }
+
+        if (!conversation.Contains(actorUserId))
+        {
+            throw new BusinessException(ErrorCode.CONVERSATION_ACCESS_DENIED);
+        }
+
+        var otherUserId = conversation.OtherUserId(actorUserId);
+
+        if (await userBlockService.IsBlockedAsync(actorUserId, otherUserId, cancellationToken))
+        {
+            throw new BusinessException(ErrorCode.MESSAGING_BLOCKED);
+        }
     }
 
-    internal async Task<ErrorCode?> GetConversationRelationshipErrorAsync(Conversation conversation, Guid actorUserId, CancellationToken cancellationToken)
-    {
-        if (conversation.Type != ConversationType.DIRECT) return null;
-        var otherUserId = await conversationParticipantsRepository.FindOtherUserIdAsync(conversation, actorUserId, cancellationToken);
-        if (otherUserId is null) return ErrorCode.CONVERSATION_ACCESS_DENIED;
-        return await userBlockService.IsBlockedAsync(actorUserId, otherUserId.Value, cancellationToken)
-            ? ErrorCode.MESSAGING_BLOCKED
-            : null;
-    }
-
-    internal async Task EnsureMessageVisibleAsync(Guid actorUserId, Message message, CancellationToken cancellationToken)
+    internal async Task EnsureMessageVisibleAsync(
+        Guid actorUserId,
+        Message message,
+        CancellationToken cancellationToken)
     {
         if (message.SenderUserId == actorUserId) return;
-        var blockedUserIds = (await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
-        if (blockedUserIds.Contains(message.SenderUserId)) throw new BusinessException(ErrorCode.MESSAGE_ACCESS_DENIED);
+
+        await userBlockService.EnsureNotBlockedAsync(
+            actorUserId,
+            message.SenderUserId,
+            cancellationToken,
+            ErrorCode.MESSAGE_ACCESS_DENIED);
     }
 
-    internal async Task<Guid[]> GetVisibleRecipientUserIdsAsync(Conversation conversation, Guid senderUserId, CancellationToken cancellationToken)
+    internal async Task<Guid[]> GetVisibleRecipientUserIdsAsync(
+        Conversation conversation,
+        Guid senderUserId,
+        CancellationToken cancellationToken)
     {
-        var recipients = await conversationParticipantsRepository.LoadRecipientsAsync(conversation, senderUserId, cancellationToken);
-        // Group membership survives blocks, while Direct conversations may remain in storage after a block.
-        // In both cases a block filters realtime delivery for that pair.
-        var blocked = (await userBlockService.GetAccessSnapshotAsync(senderUserId, cancellationToken)).BlockedUserIds;
+        var recipients = await conversationParticipantsRepository.LoadRecipientsAsync(
+            conversation,
+            senderUserId,
+            cancellationToken);
+
+        var blocked = await userBlockService.GetBlockedUserIdsAsync(
+            senderUserId,
+            cancellationToken);
+
         return recipients.Where(userId => !blocked.Contains(userId)).ToArray();
     }
 
     internal async Task<Guid[]> GetVisibleRecipientUserIdsForMessageAsync(Conversation conversation, Guid senderUserId, Guid messageSenderUserId, CancellationToken cancellationToken)
     {
         var recipients = await GetVisibleRecipientUserIdsAsync(conversation, senderUserId, cancellationToken);
-        if (recipients.Length == 0) return recipients;
-        var visibleRecipients = new List<Guid>(recipients.Length);
-        foreach (var recipient in recipients)
-        {
-            var blockedUserIds = (await userBlockService.GetAccessSnapshotAsync(recipient, cancellationToken)).BlockedUserIds;
-            if (!blockedUserIds.Contains(messageSenderUserId)) visibleRecipients.Add(recipient);
-        }
-        return visibleRecipients.ToArray();
+        if (recipients.Length == 0 || senderUserId == messageSenderUserId) return recipients;
+
+        var blockedUserIds = await userBlockService.GetBlockedUserIdsAsync(messageSenderUserId, cancellationToken);
+        return recipients.Where(recipient => !blockedUserIds.Contains(recipient)).ToArray();
     }
 
     internal async Task NotifyActiveParticipantsAsync(Conversation conversation, Guid actorUserId, string eventName, object payload, CancellationToken cancellationToken)
@@ -236,7 +314,7 @@ public sealed class ConversationsService(
     {
         var actor = await conversationParticipantsRepository.LoadActorAsync(conversation, actorUserId, cancellationToken);
         var participants = await conversationParticipantsRepository.LoadParticipantsAsync(conversation, cancellationToken);
-        var blocked = (await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
+        var blocked = await userBlockService.GetBlockedUserIdsAsync(actorUserId, cancellationToken);
         var latest = (await LoadLatestMessagesAsync([conversation.Id], blocked, cancellationToken)).GetValueOrDefault(conversation.Id);
         var unread = (await GetUnreadCountsAsync(actorUserId, [conversation.Id], blocked, cancellationToken)).GetValueOrDefault(conversation.Id);
         return ConversationMapper.ToConversationResponse(conversation, actorUserId, actor, latest, unread, participants);

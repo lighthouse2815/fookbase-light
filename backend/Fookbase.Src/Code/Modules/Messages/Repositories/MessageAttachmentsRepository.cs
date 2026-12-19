@@ -1,3 +1,6 @@
+using Fookbase.Api.Modules.Media.Domain.Enums;
+using Fookbase.Api.Modules.Media.Repositories;
+using Fookbase.Api.Modules.Messages.DTOs.Responses;
 using Fookbase.Api.Modules.Messages.Entities;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
@@ -26,11 +29,19 @@ public sealed class MessageAttachmentsRepository(FookbaseDbContextProvider fookb
                         !blockedUserIds.Contains(message.SenderUserId))))
          select conversation).Distinct().ToListAsync(cancellationToken);
 
-    internal Task<List<MessageAttachment>> LoadAttachmentsAsync(Guid[] ids, CancellationToken cancellationToken) =>
-        dbContext.MessageAttachments.AsNoTracking().Where(attachment => ids.Contains(attachment.MessageId)).ToListAsync(cancellationToken);
+    internal async Task<ILookup<Guid, MessageAttachmentResponse>> LoadAttachmentsAsync(
+        Guid[] messageIds, CancellationToken cancellationToken)
+    {
+        var readyMedia = MediaRepository.ReadyAssets(dbContext.MediaAssets.AsNoTracking());
+        var rows = await (from attachment in dbContext.MessageAttachments.AsNoTracking()
+                          join media in readyMedia on attachment.MediaId equals media.Id
+                          where messageIds.Contains(attachment.MessageId)
+                          select new { attachment.MessageId, attachment.SortOrder, media.Url, media.MediaType })
+            .ToListAsync(cancellationToken);
 
-    internal void AddMessageAttachments(IEnumerable<MessageAttachment> items) =>
-        dbContext.MessageAttachments.AddRange(items);
+        return rows.ToLookup(row => row.MessageId, row => new MessageAttachmentResponse(
+            row.Url, row.SortOrder, row.MediaType == MediaType.VIDEO ? "video" : "image"));
+    }
 
     internal Task<int> DeleteMessageAttachmentsAsync(Guid messageId, CancellationToken cancellationToken) =>
         dbContext.MessageAttachments.Where(attachment => attachment.MessageId == messageId).ExecuteDeleteAsync(cancellationToken);

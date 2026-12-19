@@ -20,17 +20,21 @@ public sealed class MessageResponseLoader(
         CancellationToken cancellationToken)
     {
         var messages = source.ToArray();
+
         if (messages.Length == 0) return [];
+
         var ids = messages.Select(message => message.Id).ToArray();
+
         var replyIds = messages.Where(message => message.ReplyToMessageId is not null).Select(message => message.ReplyToMessageId!.Value).Distinct().ToArray();
         var attachments = await messageAttachmentsRepository.LoadAttachmentsAsync(ids, cancellationToken);
         var reactions = await messageReactionsRepository.LoadReactionsAsync(ids, blockedUserIds, cancellationToken);
         var replies = replyIds.Length == 0 ? [] : await messagesRepository.LoadRepliesAsync(replyIds, blockedUserIds, cancellationToken);
         var stories = await LoadStoryReferencesAsync(messages, viewerUserId, blockedUserIds, cancellationToken);
+
         return messages.Select(message => MessageMapper.ToMessageResponse(
             message,
             replies.GetValueOrDefault(message.ReplyToMessageId ?? Guid.Empty),
-            attachments.Where(attachment => attachment.MessageId == message.Id),
+            attachments[message.Id],
             reactions.Where(reaction => reaction.MessageId == message.Id),
             stories.GetValueOrDefault(message.Id))).ToArray();
     }

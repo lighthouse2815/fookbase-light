@@ -36,9 +36,6 @@ public sealed class MessageNotificationsRepository(FookbaseDbContextProvider foo
         return (items, total);
     }
 
-    internal void AddMessageNotification(MessageNotification item) =>
-        dbContext.MessageNotifications.Add(item);
-
     internal Task<int> MarkMessageNotificationsReadAsync(
         Guid actorUserId,
         Guid conversationId,

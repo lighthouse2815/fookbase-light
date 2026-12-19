@@ -1,3 +1,5 @@
+using Fookbase.Api.Modules.Profile.Projections;
+
 namespace Fookbase.Api.Modules.Messages.DTOs.Responses;
 
 public sealed record ConversationResponse(
@@ -12,4 +14,5 @@ public sealed record ConversationResponse(
     Guid? PhotoMediaId = null,
     IReadOnlyList<ConversationParticipantResponse>? Participants = null,
     bool IsMuted = false,
-    bool IsArchived = false);
+    bool IsArchived = false,
+    AuthorDisplayIdentity? ParticipantProfile = null);

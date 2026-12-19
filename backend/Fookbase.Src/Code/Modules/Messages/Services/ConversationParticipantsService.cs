@@ -23,7 +23,7 @@ public sealed class ConversationParticipantsService(
     {
         var (conversation, participant) = await conversationsService.GetActiveConversationAccessAsync(actorUserId, conversationId, cancellationToken);
         await conversationsService.EnsureConversationRelationshipAsync(conversation, actorUserId, cancellationToken);
-        var blockedUserIds = (await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
+        var blockedUserIds = await userBlockService.GetBlockedUserIdsAsync(actorUserId, cancellationToken);
         var lastRead = request.LastReadMessageId is null
             ? await messagesRepository.FindLatestVisibleMessageAsync(conversationId, blockedUserIds, cancellationToken)
             : await messagesRepository.FindVisibleMessageForUpdateAsync(conversationId, request.LastReadMessageId.Value, blockedUserIds, cancellationToken);
@@ -88,7 +88,10 @@ public sealed class ConversationParticipantsService(
     {
         var (conversation, actor) = await conversationsService.GetActiveConversationAccessAsync(actorUserId, conversationId, cancellationToken);
         if (conversation.Type != ConversationType.GROUP) throw new BusinessException(ErrorCode.INVALID_CONVERSATION_TYPE);
-        var target = await conversationParticipantsRepository.FindActiveParticipantAsync(conversationId, userId, cancellationToken);
+        var target = await conversationParticipantsRepository.FindAsync(
+            item => item.ConversationId == conversationId && item.UserId == userId && item.LeftAtUtc == null,
+            includeDetails: false,
+            cancellationToken: cancellationToken);
         if (target is null) throw new BusinessException(ErrorCode.CONVERSATION_PARTICIPANT_NOT_FOUND);
         if (!CanRemoveParticipant(actor.Role, target.Role, actorUserId == userId)) throw new BusinessException(ErrorCode.CONVERSATION_ACCESS_DENIED);
         target.Leave(DateTimeOffset.UtcNow);
@@ -102,7 +105,10 @@ public sealed class ConversationParticipantsService(
         var role = Enum.Parse<ConversationParticipantRole>(request.Role, true);
         var (conversation, actor) = await conversationsService.GetActiveConversationAccessAsync(actorUserId, conversationId, cancellationToken);
         if (conversation.Type != ConversationType.GROUP || actor.Role != ConversationParticipantRole.OWNER) throw new BusinessException(ErrorCode.CONVERSATION_ACCESS_DENIED);
-        var target = await conversationParticipantsRepository.FindActiveParticipantAsync(conversationId, userId, cancellationToken);
+        var target = await conversationParticipantsRepository.FindAsync(
+            item => item.ConversationId == conversationId && item.UserId == userId && item.LeftAtUtc == null,
+            includeDetails: false,
+            cancellationToken: cancellationToken);
         if (target is null) throw new BusinessException(ErrorCode.CONVERSATION_PARTICIPANT_NOT_FOUND);
         if (target.Role == ConversationParticipantRole.OWNER) throw new BusinessException(ErrorCode.CONVERSATION_OWNER_ROLE_PROTECTED);
         target.ChangeRole(role);
@@ -124,7 +130,10 @@ public sealed class ConversationParticipantsService(
     {
         var (conversation, owner) = await conversationsService.GetActiveConversationAccessAsync(actorUserId, conversationId, cancellationToken);
         if (conversation.Type != ConversationType.GROUP || owner.Role != ConversationParticipantRole.OWNER) throw new BusinessException(ErrorCode.CONVERSATION_ACCESS_DENIED);
-        var target = await conversationParticipantsRepository.FindActiveParticipantAsync(conversationId, request.UserId, cancellationToken);
+        var target = await conversationParticipantsRepository.FindAsync(
+            item => item.ConversationId == conversationId && item.UserId == request.UserId && item.LeftAtUtc == null,
+            includeDetails: false,
+            cancellationToken: cancellationToken);
         if (target is null || target.UserId == actorUserId) throw new BusinessException(ErrorCode.INVALID_CONVERSATION_OWNERSHIP_TARGET);
         owner.ChangeRole(ConversationParticipantRole.ADMIN);
         target.ChangeRole(ConversationParticipantRole.OWNER);

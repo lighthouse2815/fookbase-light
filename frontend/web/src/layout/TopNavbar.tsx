@@ -5,8 +5,8 @@ import { useAuth } from '../auth/useAuth'
 import { useRealtime } from '../realtime/useRealtime'
 import { PreferenceControls, usePreferences } from '../preferences'
 import type { AppNotification } from '../api/notifications'
-import { currentProfileQueryKey, resolveProfileImageUrl, usersApi, type UserProfile } from '../api/users'
-import { messagesApi, type Conversation, type Message } from '../api/messages'
+import { currentProfileQueryKey, resolveProfileImageUrl, usersApi } from '../api/users'
+import { messagesApi, type Conversation, type ConversationProfile, type Message } from '../api/messages'
 import { getNotificationPresentation } from '../shared/notificationPresentation'
 import { dismissToast, showToast } from '../shared/toastState'
 import NotificationCenter from '../shared/components/NotificationCenter'
@@ -113,9 +113,9 @@ function BackIcon() {
 
 type MessageFilter = 'all' | 'unread' | 'group'
 
-function conversationName(conversation: Conversation, profiles: ReadonlyMap<string, UserProfile>) {
+function conversationName(conversation: Conversation, profiles: ReadonlyMap<string, ConversationProfile>) {
   if (conversation.type === 'group') return conversation.title ?? 'Nhóm không tên'
-  return conversation.participantUserId ? profiles.get(conversation.participantUserId)?.displayName ?? 'Người dùng' : 'Cuộc trò chuyện'
+  return conversation.participantUserId ? (conversation.participantProfile ?? profiles.get(conversation.participantUserId))?.displayName ?? 'Người dùng' : 'Cuộc trò chuyện'
 }
 
 function conversationPreview(conversation: Conversation) {
@@ -136,7 +136,7 @@ function formatConversationTime(value: string) {
 
 function MessagesPopover({ conversations, profiles, onlineUserIds, filter, onFilterChange, query, onQueryChange, isLoading, error, onOpenConversation }: {
   conversations: Conversation[]
-  profiles: ReadonlyMap<string, UserProfile>
+  profiles: ReadonlyMap<string, ConversationProfile>
   onlineUserIds: ReadonlySet<string>
   filter: MessageFilter
   onFilterChange: (filter: MessageFilter) => void
@@ -160,7 +160,7 @@ function MessagesPopover({ conversations, profiles, onlineUserIds, filter, onFil
     <div className="flex gap-1 px-4 pb-2">{([['all', 'Tất cả'], ['unread', 'Chưa đọc'], ['group', 'Nhóm']] as const).map(([value, label]) => <button type="button" key={value} onClick={() => onFilterChange(value)} className={`rounded-full border-0 px-3 py-2 text-sm font-semibold transition-colors ${filter === value ? 'bg-primary/20 text-primary' : 'bg-transparent text-text hover:bg-surface-2'}`}>{label}</button>)}</div>
     <div className="max-h-[min(34rem,calc(100vh-10rem))] overflow-y-auto px-2 pb-2">
       {isLoading ? <p className="px-4 py-8 text-center text-sm text-text-muted">Đang tải đoạn chat…</p> : error ? <p className="px-4 py-8 text-center text-sm text-[#ff8a9b]">{error}</p> : visibleConversations.length === 0 ? <p className="px-4 py-8 text-center text-sm text-text-muted">Không có đoạn chat phù hợp.</p> : visibleConversations.map((conversation) => {
-        const profile = conversation.participantUserId ? profiles.get(conversation.participantUserId) : null
+        const profile = conversation.participantProfile ?? (conversation.participantUserId ? profiles.get(conversation.participantUserId) : null)
         const name = conversationName(conversation, profiles)
         const showPresence = conversation.type !== 'group' && Boolean(conversation.participantUserId)
         const isOnline = showPresence && onlineUserIds.has(conversation.participantUserId!)
@@ -205,7 +205,7 @@ export default function TopNavbar() {
   const displayName = currentProfile?.displayName ?? 'Tài khoản của bạn'
   const [profileSubmenu, setProfileSubmenu] = useState<'settings' | 'appearance' | null>(null)
   const [conversations, setConversations] = useState<Conversation[]>([])
-  const [messageProfiles, setMessageProfiles] = useState<ReadonlyMap<string, UserProfile>>(new Map())
+  const [messageProfiles, setMessageProfiles] = useState<ReadonlyMap<string, ConversationProfile>>(new Map())
   const [messageFilter, setMessageFilter] = useState<MessageFilter>('all')
   const [messageQuery, setMessageQuery] = useState('')
   const [isLoadingMessages, setIsLoadingMessages] = useState(false)
@@ -268,10 +268,16 @@ export default function TopNavbar() {
     if (!isMessagesOpen) return
     let isCurrent = true
     void messagesApi.getConversations().then(async (page) => {
-      const userIds = [...new Set(page.items.flatMap((conversation) => conversation.type === 'direct' && conversation.participantUserId ? [conversation.participantUserId] : []))]
-      const profiles = await Promise.all(userIds.map((userId) => usersApi.getById(userId).catch(() => null)))
       if (!isCurrent) return
       setConversations(page.items)
+      setIsLoadingMessages(false)
+      const userIds = [...new Set(page.items.flatMap((conversation) =>
+        conversation.type === 'direct' && conversation.participantUserId && conversation.participantProfile === undefined
+          ? [conversation.participantUserId]
+          : []))]
+      if (userIds.length === 0) return
+      const profiles = await Promise.all(userIds.map((userId) => usersApi.getById(userId).catch(() => null)))
+      if (!isCurrent) return
       setMessageProfiles((current) => {
         const next = new Map(current)
         profiles.forEach((profile) => { if (profile) next.set(profile.userId, profile) })
@@ -555,7 +561,7 @@ export default function TopNavbar() {
           <button type="button" onClick={() => setIsConversationMinimized(false)} className="rounded-full border-0 bg-transparent p-0 shadow-2xl ring-2 ring-surface transition-transform hover:scale-105" title={conversationName(openConversation, messageProfiles)} aria-label={`Mở đoạn chat với ${conversationName(openConversation, messageProfiles)}`}>
             <ChatAvatar
               name={conversationName(openConversation, messageProfiles)}
-              avatarUrl={messageProfiles.get(openConversation.participantUserId ?? '')?.avatarUrl}
+              avatarUrl={(openConversation.participantProfile ?? messageProfiles.get(openConversation.participantUserId ?? ''))?.avatarUrl}
               sizeClass="h-12 w-12 text-sm"
               dotClass="h-3 w-3"
               showPresence={openConversation.type !== 'group' && Boolean(openConversation.participantUserId)}
@@ -568,7 +574,7 @@ export default function TopNavbar() {
         <FloatingConversation
           key={openConversation.id}
           conversation={openConversation}
-          profile={openConversation.participantUserId ? messageProfiles.get(openConversation.participantUserId) : undefined}
+          profile={openConversation.participantProfile ?? messageProfiles.get(openConversation.participantUserId ?? '')}
           currentUserId={session!.user.id}
           incomingMessages={incomingMessages}
           isOnline={openConversation.participantUserId !== null && onlineUserIds.has(openConversation.participantUserId)}

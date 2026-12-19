@@ -200,7 +200,7 @@ function ConversationContent() {
           {!message.deletedAtUtc && message.replyTo && <Label muted>↪ {message.replyTo.isDeleted ? 'Tin nhắn đã thu hồi' : message.replyTo.content ?? 'Tệp đính kèm'}</Label>}
           {(message.deletedAtUtc || message.content) && <Label>{messagePreview(message)}</Label>}
           {!message.deletedAtUtc && message.story && <Button secondary compact disabled={!message.story.isAvailable} title={message.story.isAvailable ? 'Mở tin được trả lời' : 'Tin đã hết hạn'} onPress={() => router.push(`/stories/${message.story!.storyId}`)} />}
-          {!message.deletedAtUtc && message.attachments.map(attachment => <MediaView key={attachment.mediaId} path={`/api/messages/media/${attachment.mediaId}/read-url`} />)}
+          {!message.deletedAtUtc && message.attachments.map(attachment => <MediaView key={attachment.sortOrder} media={attachment} />)}
           {!message.deletedAtUtc && !!message.reactions?.length && <Label muted>{message.reactions.map(reaction => reactionLabels[reaction.type as Reaction] ?? reaction.type).join(' · ')}</Label>}
           {message.readAtUtc && <Label muted>Đã đọc</Label>}
           {!message.deletedAtUtc && <Button title="Thao tác với tin nhắn" compact secondary onPress={() => selectMessage(message)} />}

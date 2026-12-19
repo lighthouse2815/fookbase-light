@@ -45,40 +45,11 @@ public sealed class ConversationParticipantsRepository(FookbaseDbContextProvider
     internal Task<int> CountUsersAsync(Guid[] participantIds, CancellationToken cancellationToken) =>
         dbContext.Users.AsNoTracking().CountAsync(user => participantIds.Contains(user.Id), cancellationToken);
 
-    internal Task<List<ConversationParticipant>> LoadRecipientParticipantsAsync(
-        Guid conversationId,
-        Guid[] recipients,
-        CancellationToken cancellationToken) =>
-        dbContext.ConversationParticipants
-            .Where(participant => participant.ConversationId == conversationId &&
-                                  participant.LeftAtUtc == null &&
-                                  recipients.Contains(participant.UserId))
-            .ToListAsync(cancellationToken);
-
     internal Task<List<ConversationParticipant>> LoadConversationParticipantsForUpdateAsync(
         Guid conversationId,
         CancellationToken cancellationToken) =>
         dbContext.ConversationParticipants.Where(participant => participant.ConversationId == conversationId)
             .ToListAsync(cancellationToken);
-
-    internal Task<ConversationParticipant?> FindActiveParticipantAsync(
-        Guid conversationId,
-        Guid userId,
-        CancellationToken cancellationToken) =>
-        dbContext.ConversationParticipants.SingleOrDefaultAsync(
-            participant => participant.ConversationId == conversationId &&
-                           participant.UserId == userId &&
-                           participant.LeftAtUtc == null,
-            cancellationToken);
-
-    internal Task<Guid?> FindOtherUserIdAsync(
-        Conversation conversation,
-        Guid actorUserId,
-        CancellationToken cancellationToken) =>
-        dbContext.ConversationParticipants.AsNoTracking()
-            .Where(participant => participant.ConversationId == conversation.Id && participant.UserId != actorUserId && participant.LeftAtUtc == null)
-            .Select(participant => (Guid?)participant.UserId)
-            .SingleOrDefaultAsync(cancellationToken);
 
     internal Task<ConversationParticipant> LoadActorAsync(
         Conversation conversation,

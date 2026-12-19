@@ -81,7 +81,7 @@ function ConversationContent() {
       ListEmptyComponent={query.isPending ? <Loading /> : <Label muted>Chưa có tin nhắn.</Label>}
       ListFooterComponent={query.hasNextPage ? <Button secondary title="Tin nhắn trước" disabled={query.isFetchingNextPage} onPress={() => void query.fetchNextPage()} /> : null}
       refreshing={query.isRefetching} onRefresh={() => void query.refetch()}
-      renderItem={({ item: m }) => <Card><Label muted>{m.senderUserId === session?.user.id ? 'Bạn' : 'Thành viên'} · {new Date(m.createdAtUtc).toLocaleString('vi-VN')}</Label><Label>{m.deletedAtUtc ? 'Tin nhắn đã thu hồi' : m.content}</Label>{!m.deletedAtUtc && m.attachments.map(a => <MediaView key={a.mediaId} path={`/api/messages/media/${a.mediaId}/read-url`} />)}{m.readAtUtc && <Label muted>Đã đọc</Label>}</Card>} />
+      renderItem={({ item: m }) => <Card><Label muted>{m.senderUserId === session?.user.id ? 'Bạn' : 'Thành viên'} · {new Date(m.createdAtUtc).toLocaleString('vi-VN')}</Label><Label>{m.deletedAtUtc ? 'Tin nhắn đã thu hồi' : m.content}</Label>{!m.deletedAtUtc && m.attachments.map(a => <MediaView key={a.sortOrder} media={a} />)}{m.readAtUtc && <Label muted>Đã đọc</Label>}</Card>} />
     <View style={{ padding: 12, gap: 8 }}><Field label="Tin nhắn" multiline value={text} onChangeText={value => setDraft(previous => ({ ...previous, text: value }))} editable={!send.isPending} style={{ maxHeight: 100 }} />
       {file && <><PickedMediaPreview key={file.uri} file={file} /><Button title={`Bỏ ${file.name}`} secondary onPress={() => setDraft(previous => ({ ...previous, file: null, uploadedId: null }))} disabled={send.isPending} /></>}
       <View style={styles.row}><Button title="Đính kèm" secondary disabled={send.isPending} onPress={() => {

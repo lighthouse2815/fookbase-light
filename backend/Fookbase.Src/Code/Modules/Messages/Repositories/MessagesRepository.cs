@@ -110,8 +110,4 @@ public sealed class MessagesRepository(FookbaseDbContextProvider fookbaseDbConte
         Guid conversationId, Guid messageId, IReadOnlySet<Guid> blockedUserIds, CancellationToken cancellationToken) =>
         FindAsync(message => message.ConversationId == conversationId &&
             message.Id == messageId && !blockedUserIds.Contains(message.SenderUserId), includeDetails: false, cancellationToken: cancellationToken);
-
-    internal Task<Message?> FindConversationMessageAsync(Guid conversationId, Guid messageId, CancellationToken cancellationToken) =>
-        dbContext.Messages.AsNoTracking().SingleOrDefaultAsync(
-            message => message.Id == messageId && message.ConversationId == conversationId, cancellationToken);
 }

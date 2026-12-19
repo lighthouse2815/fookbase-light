@@ -1,5 +1,5 @@
 import { apiRequest as request } from './client'
-export interface MessageAttachment { mediaId: string; sortOrder: number }
+export interface MessageAttachment { url: string; sortOrder: number; mediaType: 'image' | 'video' }
 export interface MessageReaction { userId: string; type: string }
 export interface MessageReplyPreview { id: string; senderUserId: string; content: string | null; type: string; isDeleted: boolean }
 export interface MessageStoryReference {
@@ -99,7 +99,6 @@ export const messengerApi = {
   transferOwnership: (id: string, userId: string) => request<void>(`/api/messages/conversations/${id}/transfer-ownership`, { method: 'POST', body: JSON.stringify({ userId }) }),
   currentUser: () => request<UserProfile>('/api/user-profiles/me'),
   user: (userId: string) => request<UserProfile>(`/api/user-profiles/${userId}`),
-  mediaUrl: (mediaId: string) => request<{ url: string }>(`/api/messages/media/${mediaId}/read-url`).then((result) => result.url),
   notifications: (offset = 0, limit = 100) => request<PagedResponse<IncomingMessageNotification>>(
     `/api/messages/notifications?${query({ offset: String(offset), limit: String(limit) })}`,
   ),

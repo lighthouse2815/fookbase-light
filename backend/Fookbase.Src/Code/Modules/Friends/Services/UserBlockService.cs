@@ -94,12 +94,15 @@ public sealed class UserBlockService(
         return statuses;
     }
 
+    internal Task<HashSet<Guid>> GetBlockedUserIdsAsync(Guid userId, CancellationToken cancellationToken) =>
+        userBlockRepository.LoadAllBlockedUserIdsAsync(userId, cancellationToken);
+
     public async Task<RelationshipAccessSnapshot> GetAccessSnapshotAsync(
         Guid userId,
         CancellationToken cancellationToken = default)
     {
         var friendUserIds = await friendshipRepository.LoadAllFriendUserIdsAsync(userId, cancellationToken);
-        var blockedUserIds = await userBlockRepository.LoadAllBlockedUserIdsAsync(userId, cancellationToken);
+        var blockedUserIds = await GetBlockedUserIdsAsync(userId, cancellationToken);
         var followedUserIds = await userFollowRepository.LoadFollowedUserIdsAsync(userId, cancellationToken);
 
         return new RelationshipAccessSnapshot(friendUserIds, blockedUserIds, followedUserIds);

@@ -25,6 +25,7 @@ internal static partial class ConversationMapper
             isMuted: actor.MutedUntilUtc is not null && actor.MutedUntilUtc > DateTimeOffset.UtcNow,
             isArchived: actor.ArchivedAtUtc is not null);
 
+    [MapperIgnoreTarget(nameof(ConversationResponse.ParticipantProfile))]
     private static partial ConversationResponse MapConversation(
         Conversation conversation, Guid? participantUserId, MessageResponse? lastMessage, int unreadCount,
         IReadOnlyList<ConversationParticipantResponse> participants, bool isMuted, bool isArchived);

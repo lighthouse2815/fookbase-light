@@ -33,17 +33,18 @@ function Video({ url, height, nativeControls, borderRadius, contentFit, autoPlay
     {!nativeControls && <Pressable accessibilityRole="button" accessibilityLabel={isPlaying ? 'Tạm dừng video' : 'Phát video'} accessibilityState={{ disabled: status === 'loading' }} disabled={status === 'loading'} onPress={() => isPlaying ? player.pause() : player.play()} style={({ pressed }) => [videoStyles.control, { opacity: pressed ? 0.7 : 1 }]}><Text style={videoStyles.controlText}>{isPlaying ? 'Tạm dừng' : 'Phát video'}</Text></Pressable>}
   </View>;
 }
-export function MediaView({ path, height, nativeControls = true, borderRadius = 12, contentFit = 'contain', autoPlay = false, loop = false, onProgress, onEnd }: { path: string; height?: number; nativeControls?: boolean; borderRadius?: number; contentFit?: VideoContentFit; autoPlay?: boolean; loop?: boolean; onProgress?: (milliseconds: number) => void; onEnd?: () => void }) {
+export function MediaView({ path, media, height, nativeControls = true, borderRadius = 12, contentFit = 'contain', autoPlay = false, loop = false, onProgress, onEnd }: ({ path: string; media?: never } | { path?: never; media: Pick<MediaReadUrl, 'url' | 'mediaType'> }) & { height?: number; nativeControls?: boolean; borderRadius?: number; contentFit?: VideoContentFit; autoPlay?: boolean; loop?: boolean; onProgress?: (milliseconds: number) => void; onEnd?: () => void }) {
   const { session } = useAuth();
   const [imageFailed, setImageFailed] = useState(false);
   const [videoAttempt, setVideoAttempt] = useState(0);
-  useEffect(() => setImageFailed(false), [path]);
-  const query = useQuery({ queryKey: ['media', session?.user.id, path], queryFn: () => apiRequest<MediaReadUrl>(path), staleTime: 0 });
+  useEffect(() => setImageFailed(false), [path, media?.url]);
+  const query = useQuery({ queryKey: ['media', session?.user.id, path], queryFn: () => apiRequest<MediaReadUrl>(path!), enabled: path !== undefined, staleTime: 0 });
+  const resolvedMedia = media ?? query.data;
   if (query.error) return <ErrorNotice error={query.error} retry={() => void query.refetch()} />;
-  if (!query.data) return <Loading />;
-  if (imageFailed) return <ErrorNotice error={new Error('Không tải được ảnh.')} retry={() => { setImageFailed(false); void query.refetch(); }} />;
-  const mediaHeight = height ?? (query.data.mediaType.toLowerCase() === 'video' ? 300 : 280);
-  return query.data.mediaType.toLowerCase() === 'video' ? <Video key={`${path}-${query.data.url}-${videoAttempt}`} url={query.data.url} height={mediaHeight} nativeControls={nativeControls} borderRadius={borderRadius} contentFit={contentFit} autoPlay={autoPlay} loop={loop} onProgress={onProgress} onEnd={onEnd} retry={() => { setVideoAttempt(value => value + 1); void query.refetch(); }} /> : <Image accessibilityLabel="Ảnh đính kèm" source={{ uri: query.data.url }} style={{ width: '100%', height: mediaHeight, borderRadius }} resizeMode="contain" onError={() => setImageFailed(true)} />;
+  if (!resolvedMedia) return <Loading />;
+  if (imageFailed) return <ErrorNotice error={new Error('Không tải được ảnh.')} retry={() => { setImageFailed(false); if (path) void query.refetch(); }} />;
+  const mediaHeight = height ?? (resolvedMedia.mediaType.toLowerCase() === 'video' ? 300 : 280);
+  return resolvedMedia.mediaType.toLowerCase() === 'video' ? <Video key={`${path}-${resolvedMedia.url}-${videoAttempt}`} url={resolvedMedia.url} height={mediaHeight} nativeControls={nativeControls} borderRadius={borderRadius} contentFit={contentFit} autoPlay={autoPlay} loop={loop} onProgress={onProgress} onEnd={onEnd} retry={() => { setVideoAttempt(value => value + 1); if (path) void query.refetch(); }} /> : <Image accessibilityLabel="Ảnh đính kèm" source={{ uri: resolvedMedia.url }} style={{ width: '100%', height: mediaHeight, borderRadius }} resizeMode="contain" onError={() => setImageFailed(true)} />;
 }
 
 const videoStyles = StyleSheet.create({

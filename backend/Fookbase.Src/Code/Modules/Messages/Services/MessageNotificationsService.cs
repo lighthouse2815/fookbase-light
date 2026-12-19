@@ -16,7 +16,7 @@ public sealed class MessageNotificationsService(
 {
     public async Task<PagedResponse<IncomingMessageResponse>> GetUnreadNotificationsAsync(Guid actorUserId, MessagePageRequest request, CancellationToken cancellationToken = default)
     {
-        var blocked = (await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
+        var blocked = await userBlockService.GetBlockedUserIdsAsync(actorUserId, cancellationToken);
         var (notifications, total) = await messageNotificationsRepository.LoadUnreadNotificationsPageAsync(
             actorUserId, blocked, request.Offset, request.Limit, cancellationToken);
         var conversationIds = notifications.Select(notification => notification.ConversationId).Distinct().ToArray();

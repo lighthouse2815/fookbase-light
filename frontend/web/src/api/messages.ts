@@ -1,5 +1,5 @@
 import { apiRequest } from './client'
-import type { MediaReadUrl } from './media'
+import type { UserProfile } from './users'
 
 export interface MessageReaction {
   userId: string
@@ -34,14 +34,17 @@ export interface Message {
   replyTo?: MessageReplyPreview | null
   editedAtUtc?: string | null
   deletedAtUtc?: string | null
-  attachments?: { mediaId: string; sortOrder: number }[]
+  attachments?: { url: string; sortOrder: number; mediaType: 'image' | 'video' }[]
   reactions?: MessageReaction[]
   story?: MessageStoryReference | null
 }
 
+export type ConversationProfile = Pick<UserProfile, 'userId' | 'displayName' | 'avatarUrl'>
+
 export interface Conversation {
   id: string
   participantUserId: string | null
+  participantProfile?: ConversationProfile | null
   createdAtUtc: string
   lastMessageAtUtc: string
   lastMessage: Message | null
@@ -63,9 +66,6 @@ export interface IncomingMessage {
 }
 
 export const messagesApi = {
-  getMediaReadUrl: (mediaId: string) =>
-    apiRequest<MediaReadUrl>(`/api/messages/media/${mediaId}/read-url`),
-
   getConversations: (limit = 30, offset = 0) =>
     apiRequest<PagedResponse<Conversation>>(
       `/api/messages/conversations?${new URLSearchParams({ offset: String(offset), limit: String(limit) })}`,

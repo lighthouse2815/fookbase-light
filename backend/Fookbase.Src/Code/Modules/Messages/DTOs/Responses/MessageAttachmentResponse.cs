@@ -1,3 +1,3 @@
 namespace Fookbase.Api.Modules.Messages.DTOs.Responses;
 
-public sealed record MessageAttachmentResponse(Guid MediaId, int SortOrder);
+public sealed record MessageAttachmentResponse(string Url, int SortOrder, string MediaType);

@@ -14,15 +14,23 @@ public sealed class MessageAttachmentsService(
 {
     public async Task<MediaReadUrlResponse> CreateMessageMediaReadUrlAsync(Guid actorUserId, Guid mediaId, CancellationToken cancellationToken = default)
     {
-        var blockedUserIds = (await userBlockService.GetAccessSnapshotAsync(actorUserId, cancellationToken)).BlockedUserIds;
+        var blockedUserIds = await userBlockService.GetBlockedUserIdsAsync(actorUserId, cancellationToken);
         var candidates = await messageAttachmentsRepository.LoadConversationsWithMediaAsync(actorUserId, mediaId, blockedUserIds, cancellationToken);
         foreach (var conversation in candidates)
         {
-            if (await conversationsService.GetConversationRelationshipErrorAsync(conversation, actorUserId, cancellationToken) is null)
+            try
             {
-                return await mediaReadService.FindReadUrlAsync(mediaId, cancellationToken)
-                    ?? throw new BusinessException(ErrorCode.MESSAGE_MEDIA_NOT_FOUND);
+                await conversationsService.EnsureConversationRelationshipAsync(conversation, actorUserId, cancellationToken);
             }
+            catch (BusinessException exception) when (
+                exception.Error.Code == ErrorCode.CONVERSATION_ACCESS_DENIED.Code ||
+                exception.Error.Code == ErrorCode.MESSAGING_BLOCKED.Code)
+            {
+                continue;
+            }
+
+            return await mediaReadService.FindReadUrlAsync(mediaId, cancellationToken)
+                ?? throw new BusinessException(ErrorCode.MESSAGE_MEDIA_NOT_FOUND);
         }
 
         throw new BusinessException(ErrorCode.MESSAGE_MEDIA_ACCESS_DENIED);

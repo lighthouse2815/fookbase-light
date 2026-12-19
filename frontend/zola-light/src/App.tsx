@@ -265,50 +265,27 @@ function ChatImageLightbox({ images, initialIndex, onClose }: { images: readonly
   )
 }
 
-interface ResolvedAttachment {
-  mediaId: string
-  status: 'loading' | 'ready' | 'error'
-  url?: string
-  mediaType?: string
-}
-
 function MessageAttachments({ attachments, mine, hasText, onOpenLightbox }: {
-  attachments: readonly { mediaId: string; sortOrder: number }[]
+  attachments: readonly { url: string; sortOrder: number; mediaType: 'image' | 'video' }[]
   mine: boolean
   hasText: boolean
   onOpenLightbox: (images: readonly LightboxImage[], index: number) => void
 }) {
   const ordered = useMemo(() => [...attachments].sort((a, b) => a.sortOrder - b.sortOrder), [attachments])
-  const [items, setItems] = useState<Record<string, ResolvedAttachment>>({})
-  const [attempts, setAttempts] = useState<Record<string, number>>({})
-
-  useEffect(() => {
-    let alive = true
-    for (const attachment of ordered) {
-      const attempt = attempts[attachment.mediaId] ?? 0
-      void attempt
-      void messengerApi.mediaAccess(attachment.mediaId).then((result) => {
-        if (!alive) return
-        setItems((current) => ({ ...current, [attachment.mediaId]: { mediaId: attachment.mediaId, status: 'ready', url: result.url, mediaType: result.mediaType } }))
-      }).catch(() => {
-        if (!alive) return
-        setItems((current) => ({ ...current, [attachment.mediaId]: { mediaId: attachment.mediaId, status: 'error' } }))
-      })
-    }
-    return () => { alive = false }
-  }, [ordered, attempts])
-
-  const retryAttachment = (mediaId: string) => {
-    setItems((current) => ({ ...current, [mediaId]: { mediaId, status: 'loading' } }))
-    setAttempts((current) => ({ ...current, [mediaId]: (current[mediaId] ?? 0) + 1 }))
-  }
-
-  const resolvedList = ordered.map((attachment) => items[attachment.mediaId] ?? { mediaId: attachment.mediaId, status: 'loading' as const })
-  const videoItems = resolvedList.filter((item) => item.status === 'ready' && item.mediaType === 'video')
-  const nonVideoItems = resolvedList.filter((item) => !(item.status === 'ready' && item.mediaType === 'video'))
+  const [failedImages, setFailedImages] = useState<Readonly<Record<number, string>>>({})
+  const videoItems = ordered.filter((item) => item.mediaType === 'video')
+  const nonVideoItems = ordered.filter((item) => item.mediaType !== 'video')
   const lightboxImages: LightboxImage[] = nonVideoItems
-    .filter((item): item is ResolvedAttachment & { url: string } => item.status === 'ready' && Boolean(item.url))
-    .map((item) => ({ mediaId: item.mediaId, url: item.url }))
+    .filter((item) => failedImages[item.sortOrder] !== item.url)
+    .map((item) => ({ mediaId: String(item.sortOrder), url: item.url }))
+
+  const retryImage = (sortOrder: number) => {
+    setFailedImages((current) => {
+      const next = { ...current }
+      delete next[sortOrder]
+      return next
+    })
+  }
 
   const isSingle = nonVideoItems.length === 1
   const gridClass = nonVideoItems.length === 2 || nonVideoItems.length === 4 ? 'cols-2' : 'cols-3'
@@ -316,32 +293,26 @@ function MessageAttachments({ attachments, mine, hasText, onOpenLightbox }: {
   return <div className={`attachment-gallery ${mine ? 'mine' : ''} ${hasText ? 'with-text' : ''}`}>
     {nonVideoItems.length > 0 && (isSingle ? (() => {
       const item = nonVideoItems[0]
-      if (item.status === 'error') {
-        return <span className="attachment-loading" role="alert">Không thể tải tệp đính kèm. <button type="button" onClick={() => retryAttachment(item.mediaId)}>Thử lại</button></span>
-      }
-      if (item.status !== 'ready' || !item.url) {
-        return <span className="attachment-skeleton single" role="status" aria-label="Đang tải media" />
+      if (failedImages[item.sortOrder] === item.url) {
+        return <span className="attachment-loading" role="alert">Không thể tải tệp đính kèm. <button type="button" onClick={() => retryImage(item.sortOrder)}>Thử lại</button></span>
       }
       return <button type="button" className="attachment-single-button" aria-label="Xem ảnh lớn" onClick={() => onOpenLightbox(lightboxImages, 0)}>
-        <img src={item.url} alt="Tệp đính kèm" onError={() => setItems((current) => ({ ...current, [item.mediaId]: { mediaId: item.mediaId, status: 'error' } }))} />
+        <img src={item.url} alt="Tệp đính kèm" onError={() => setFailedImages((current) => ({ ...current, [item.sortOrder]: item.url }))} />
       </button>
     })() : (
       <div className={`attachment-grid ${gridClass}`}>
         {nonVideoItems.map((item) => {
-          if (item.status === 'error') {
-            return <button key={item.mediaId} type="button" className="attachment-grid-error" onClick={() => retryAttachment(item.mediaId)}>Lỗi ảnh · Thử lại</button>
+          if (failedImages[item.sortOrder] === item.url) {
+            return <button key={item.sortOrder} type="button" className="attachment-grid-error" onClick={() => retryImage(item.sortOrder)}>Lỗi ảnh · Thử lại</button>
           }
-          if (item.status !== 'ready' || !item.url) {
-            return <span key={item.mediaId} className="attachment-skeleton tile" aria-label="Đang tải media" />
-          }
-          const imageIndex = lightboxImages.findIndex((image) => image.mediaId === item.mediaId)
-          return <button key={item.mediaId} type="button" className="attachment-grid-item" aria-label="Xem ảnh lớn" onClick={() => onOpenLightbox(lightboxImages, Math.max(0, imageIndex))}>
-            <img src={item.url} alt="Tệp đính kèm" onError={() => setItems((current) => ({ ...current, [item.mediaId]: { mediaId: item.mediaId, status: 'error' } }))} />
+          const imageIndex = lightboxImages.findIndex((image) => image.mediaId === String(item.sortOrder))
+          return <button key={item.sortOrder} type="button" className="attachment-grid-item" aria-label="Xem ảnh lớn" onClick={() => onOpenLightbox(lightboxImages, Math.max(0, imageIndex))}>
+            <img src={item.url} alt="Tệp đính kèm" onError={() => setFailedImages((current) => ({ ...current, [item.sortOrder]: item.url }))} />
           </button>
         })}
       </div>
     ))}
-    {videoItems.map((item) => <video key={item.mediaId} src={item.url} controls playsInline className="attachment-video" />)}
+    {videoItems.map((item) => <video key={item.sortOrder} src={item.url} controls playsInline className="attachment-video" />)}
   </div>
 }
 
@@ -584,7 +555,7 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
   const [typingUserIds, setTypingUserIds] = useState<string[]>([])
   const [lightbox, setLightbox] = useState<{ images: readonly LightboxImage[]; index: number } | null>(null)
   const [onlineIds, setOnlineIds] = useState<ReadonlySet<string>>(new Set())
-  const [profiles, setProfiles] = useState<ReadonlyMap<string, UserProfile>>(new Map())
+  const [loadedProfiles, setProfiles] = useState<ReadonlyMap<string, UserProfile>>(new Map())
   const [error, setError] = useState<string | null>(null)
   const [showCreate, setShowCreate] = useState(false)
   const [showAddParticipants, setShowAddParticipants] = useState(false)
@@ -617,6 +588,14 @@ function AppShell({ session, onSignOut }: { session: AuthSession; onSignOut: () 
   const visibleArchivedConversations = searching ? matchingConversations?.filter((item) => item.isArchived) ?? [] : archivedConversations
   const visibleNextOffset = searching ? currentSearch?.nextOffset ?? null : nextConversationOffset
   const allConversations = useMemo(() => [...conversations, ...archivedConversations, ...(matchingConversations ?? []), ...(selectedConversation ? [selectedConversation] : [])], [archivedConversations, conversations, matchingConversations, selectedConversation])
+  const profiles = useMemo(() => {
+    const next = new Map(loadedProfiles)
+    for (const conversation of allConversations) {
+      const profile = conversation.participantProfile
+      if (profile) next.set(profile.userId, profile)
+    }
+    return next
+  }, [allConversations, loadedProfiles])
   const active = allConversations.find((conversation) => conversation.id === activeId) ?? null
   const currentUserProfile = profiles.get(session.user.id)
 

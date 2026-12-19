@@ -9,6 +9,7 @@ using Fookbase.Api.Modules.Messages.Repositories;
 using Fookbase.Api.Modules.Mobile.Services;
 using Fookbase.Api.Shared.ErrorHandling;
 using Microsoft.AspNetCore.SignalR;
+using Volo.Abp.Domain.Repositories;
 
 namespace Fookbase.Api.Modules.Messages.Services;
 
@@ -42,9 +43,9 @@ public sealed class MessagesService(
             actorUserId,
             cancellationToken);
 
-        var blockedUserIds = (await userBlockService.GetAccessSnapshotAsync(
+        var blockedUserIds = await userBlockService.GetBlockedUserIdsAsync(
             actorUserId,
-            cancellationToken)).BlockedUserIds;
+            cancellationToken);
 
         var (page, total) = await messagesRepository.LoadConversationMessagesPageAsync(
             conversationId,
@@ -104,7 +105,6 @@ public sealed class MessagesService(
         CancellationToken cancellationToken)
     {
         var attachmentIds = request.MediaIds?.ToArray() ?? [];
-
         var content = request.Content?.Trim();
 
         var (conversation, _) = await conversationsService.GetActiveConversationAccessAsync(
@@ -117,17 +117,15 @@ public sealed class MessagesService(
             actorUserId,
             cancellationToken);
 
-        if (request.ReplyToMessageId is not null)
+        if (request.ReplyToMessageId is { } replyToMessageId)
         {
-            var replyTo = await messagesRepository.FindConversationMessageAsync(
-                conversationId,
-                request.ReplyToMessageId.Value,
-                cancellationToken);
+            using var noTracking = messagesRepository.DisableTracking();
 
-            if (replyTo is null)
-            {
-                throw new BusinessException(ErrorCode.INVALID_MESSAGE_REPLY);
-            }
+            var replyTo = await messagesRepository.FindAsync(
+                message => message.Id == replyToMessageId && message.ConversationId == conversationId,
+                includeDetails: false,
+                cancellationToken: cancellationToken)
+                ?? throw new BusinessException(ErrorCode.INVALID_MESSAGE_REPLY);
 
             await conversationsService.EnsureMessageVisibleAsync(
                 actorUserId,
@@ -161,36 +159,43 @@ public sealed class MessagesService(
             message,
             cancellationToken: cancellationToken);
 
-        messageAttachmentsRepository.AddMessageAttachments(
-            attachmentIds.Select((mediaId, index) => new MessageAttachment(message.Id, mediaId, index)));
+        await messageAttachmentsRepository.InsertManyAsync(
+            attachmentIds.Select((mediaId, index) => new MessageAttachment(message.Id, mediaId, index)),
+            autoSave: false,
+            cancellationToken: cancellationToken);
 
         var recipients = await conversationsService.GetVisibleRecipientUserIdsAsync(
             conversation,
             actorUserId,
             cancellationToken);
 
-        var recipientParticipants = await conversationParticipantsRepository.LoadRecipientParticipantsAsync(
-            conversationId,
-            recipients,
-            cancellationToken);
+        var recipientParticipants = await conversationParticipantsRepository.GetListAsync(
+            participant => participant.ConversationId == conversationId &&
+                           participant.LeftAtUtc == null &&
+                           recipients.Contains(participant.UserId),
+            includeDetails: false,
+            cancellationToken: cancellationToken);
 
         foreach (var recipient in recipientParticipants)
         {
             recipient.MarkDelivered(message.Id);
-            messageNotificationsRepository.AddMessageNotification(
-                new MessageNotification(
-                    Guid.NewGuid(),
-                    recipient.UserId,
-                    conversationId,
-                    message.Id,
-                    now));
         }
+
+        await messageNotificationsRepository.InsertManyAsync(
+            recipientParticipants.Select(recipient => new MessageNotification(
+                Guid.NewGuid(),
+                recipient.UserId,
+                conversationId,
+                message.Id,
+                now)),
+            autoSave: false,
+            cancellationToken: cancellationToken);
 
         await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
 
-        var actorBlockedUserIds = (await userBlockService.GetAccessSnapshotAsync(
+        var actorBlockedUserIds = await userBlockService.GetBlockedUserIdsAsync(
             actorUserId,
-            cancellationToken)).BlockedUserIds;
+            cancellationToken);
 
         var response = (await messageResponseLoader.BuildMessageResponsesAsync(
             [message],
@@ -200,9 +205,9 @@ public sealed class MessagesService(
 
         foreach (var recipient in recipients)
         {
-            var recipientBlockedUserIds = (await userBlockService.GetAccessSnapshotAsync(
+            var recipientBlockedUserIds = await userBlockService.GetBlockedUserIdsAsync(
                 recipient,
-                cancellationToken)).BlockedUserIds;
+                cancellationToken);
 
             var recipientResponse = (await messageResponseLoader.BuildMessageResponsesAsync(
                 [message],
@@ -268,9 +273,9 @@ public sealed class MessagesService(
 
         await fookbaseUnitOfWork.SaveChangesAsync(cancellationToken);
 
-        var actorBlockedUserIds = (await userBlockService.GetAccessSnapshotAsync(
+        var actorBlockedUserIds = await userBlockService.GetBlockedUserIdsAsync(
             actorUserId,
-            cancellationToken)).BlockedUserIds;
+            cancellationToken);
 
         var response = (await messageResponseLoader.BuildMessageResponsesAsync(
             [message],
@@ -357,9 +362,9 @@ public sealed class MessagesService(
             actorUserId,
             cancellationToken);
 
-        var blocked = (await userBlockService.GetAccessSnapshotAsync(
+        var blocked = await userBlockService.GetBlockedUserIdsAsync(
             actorUserId,
-            cancellationToken)).BlockedUserIds;
+            cancellationToken);
 
         var messages = await messagesRepository.SearchConversationMessagesAsync(
             conversationId,
@@ -384,10 +389,16 @@ public sealed class MessagesService(
             conversationId,
             cancellationToken);
 
-        if (await conversationsService.GetConversationRelationshipErrorAsync(
-            conversation,
-            actorUserId,
-            cancellationToken) is not null) return;
+        try
+        {
+            await conversationsService.EnsureConversationRelationshipAsync(conversation, actorUserId, cancellationToken);
+        }
+        catch (BusinessException exception) when (
+            exception.Error.Code == ErrorCode.CONVERSATION_ACCESS_DENIED.Code ||
+            exception.Error.Code == ErrorCode.MESSAGING_BLOCKED.Code)
+        {
+            return;
+        }
 
         var typing = new MessageTypingResponse(
             conversationId,
@@ -423,9 +434,9 @@ public sealed class MessagesService(
 
         foreach (var recipient in recipients)
         {
-            var blockedUserIds = (await userBlockService.GetAccessSnapshotAsync(
+            var blockedUserIds = await userBlockService.GetBlockedUserIdsAsync(
                 recipient,
-                cancellationToken)).BlockedUserIds;
+                cancellationToken);
 
             var response = (await messageResponseLoader.BuildMessageResponsesAsync(
                 [message],

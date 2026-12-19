@@ -11,14 +11,14 @@ internal static partial class MessageMapper
     internal static MessageResponse ToMessageResponse(
         Message message,
         Message? replyTo,
-        IEnumerable<MessageAttachment> attachments,
+        IEnumerable<MessageAttachmentResponse> attachments,
         IEnumerable<MessageReaction> reactions,
         MessageStoryReferenceResponse? story = null) => MapMessage(
             message,
             content: VisibleContent(message),
             replyTo: replyTo is null ? null : MapReplyPreview(replyTo, VisibleContent(replyTo), replyTo.DeletedAtUtc is not null),
             attachments: message.DeletedAtUtc is null
-                ? attachments.OrderBy(attachment => attachment.SortOrder).Select(MessageAttachmentMapper.ToAttachmentResponse).ToArray()
+                ? attachments.OrderBy(attachment => attachment.SortOrder).ToArray()
                 : [],
             reactions: message.DeletedAtUtc is null ? reactions.Select(MessageReactionMapper.ToReactionResponse).ToArray() : [],
             story: message.DeletedAtUtc is null

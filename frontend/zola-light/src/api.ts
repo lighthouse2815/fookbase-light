@@ -145,7 +145,7 @@ export const authApi = {
   }),
 }
 
-export interface MessageAttachment { mediaId: string; sortOrder: number }
+export interface MessageAttachment { url: string; sortOrder: number; mediaType: 'image' | 'video' }
 export interface MessageReaction { userId: string; type: string }
 export interface MessageReplyPreview { id: string; senderUserId: string; content: string | null; type: string; isDeleted: boolean }
 export interface MessageStoryReference {
@@ -183,6 +183,7 @@ export interface Participant {
 export interface Conversation {
   id: string
   participantUserId: string | null
+  participantProfile?: UserProfile | null
   createdAtUtc: string
   lastMessageAtUtc: string
   lastMessage: Message | null
@@ -254,6 +255,5 @@ export const messengerApi = {
     })
     return intent.mediaId
   },
-  mediaAccess: (mediaId: string) => request<{ url: string; mediaType?: string }>(`/api/messages/media/${mediaId}/read-url`),
   mediaUrl: (mediaId: string) => request<{ url: string }>(`/api/messages/media/${mediaId}/read-url`).then((result) => result.url),
 }

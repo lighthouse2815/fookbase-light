@@ -49,9 +49,6 @@ public sealed class ConversationsRepository(FookbaseDbContextProvider fookbaseDb
         CancellationToken cancellationToken) =>
         dbContext.Conversations.AsNoTracking().Where(conversation => conversationIds.Contains(conversation.Id)).ToDictionaryAsync(conversation => conversation.Id, cancellationToken);
 
-    internal Task<Conversation?> FindActiveConversationAsync(Guid conversationId, CancellationToken cancellationToken) =>
-        dbContext.Conversations.SingleOrDefaultAsync(item => item.Id == conversationId, cancellationToken);
-
     internal Task<Conversation?> FindDirectConversationAsync(
         Guid userId1,
         Guid userId2,

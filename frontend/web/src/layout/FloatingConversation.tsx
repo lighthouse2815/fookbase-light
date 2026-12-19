@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { mediaApi, type MediaReadUrl } from '../api/media'
-import { messagesApi, type Conversation, type IncomingMessage, type Message } from '../api/messages'
+import { mediaApi } from '../api/media'
+import { messagesApi, type Conversation, type ConversationProfile, type IncomingMessage, type Message } from '../api/messages'
 import { resolveProfileImageUrl, usersApi, type UserProfile } from '../api/users'
 import { useRealtime } from '../realtime/useRealtime'
 
@@ -111,7 +111,7 @@ function formatMessageFullTime(value: string) {
   return new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
 }
 
-function getConversationDisplayName(conversation: Conversation, profiles: ReadonlyMap<string, UserProfile>) {
+function getConversationDisplayName(conversation: Conversation, profiles: ReadonlyMap<string, ConversationProfile>) {
   if (conversation.type === 'group') return conversation.title ?? 'Nhóm không tên'
   return conversation.participantUserId ? profiles.get(conversation.participantUserId)?.displayName ?? 'Người dùng' : 'Cuộc trò chuyện'
 }
@@ -240,19 +240,13 @@ function ChatImageLightbox({
   )
 }
 
-interface ResolvedAttachmentItem {
-  mediaId: string
-  status: 'loading' | 'ready' | 'error'
-  media?: MediaReadUrl
-}
-
 function MessageAttachments({
   attachments,
   isMine,
   hasText,
   onOpenLightbox,
 }: {
-  attachments: readonly { mediaId: string; sortOrder: number }[]
+  attachments: readonly { url: string; sortOrder: number; mediaType: 'image' | 'video' }[]
   isMine: boolean
   hasText: boolean
   onOpenLightbox: (images: readonly LightboxImage[], index: number) => void
@@ -261,36 +255,12 @@ function MessageAttachments({
     () => [...attachments].sort((a, b) => a.sortOrder - b.sortOrder),
     [attachments],
   )
-  const [items, setItems] = useState<Record<string, ResolvedAttachmentItem>>({})
-
-  useEffect(() => {
-    let active = true
-    for (const attachment of ordered) {
-      void messagesApi.getMediaReadUrl(attachment.mediaId)
-        .then((result) => {
-          if (!active) return
-          setItems((current) => ({
-            ...current,
-            [attachment.mediaId]: { mediaId: attachment.mediaId, status: 'ready', media: result },
-          }))
-        })
-        .catch(() => {
-          if (!active) return
-          setItems((current) => ({
-            ...current,
-            [attachment.mediaId]: { mediaId: attachment.mediaId, status: 'error' },
-          }))
-        })
-    }
-    return () => { active = false }
-  }, [ordered])
-
-  const resolvedList = ordered.map((attachment) => items[attachment.mediaId] ?? { mediaId: attachment.mediaId, status: 'loading' as const })
-  const videoItems = resolvedList.filter((item) => item.status === 'ready' && item.media?.mediaType === 'video')
-  const nonVideoItems = resolvedList.filter((item) => !(item.status === 'ready' && item.media?.mediaType === 'video'))
+  const [failedImages, setFailedImages] = useState<Readonly<Record<number, string>>>({})
+  const videoItems = ordered.filter((item) => item.mediaType === 'video')
+  const nonVideoItems = ordered.filter((item) => item.mediaType !== 'video')
   const lightboxImages: LightboxImage[] = nonVideoItems
-    .filter((item): item is ResolvedAttachmentItem & { media: MediaReadUrl } => item.status === 'ready' && Boolean(item.media?.url))
-    .map((item) => ({ mediaId: item.mediaId, url: item.media.url }))
+    .filter((item) => failedImages[item.sortOrder] !== item.url)
+    .map((item) => ({ mediaId: String(item.sortOrder), url: item.url }))
 
   const isSingle = nonVideoItems.length === 1
   const gridColsClass = nonVideoItems.length === 2 || nonVideoItems.length === 4 ? 'grid-cols-2' : 'grid-cols-3'
@@ -301,11 +271,8 @@ function MessageAttachments({
         isSingle ? (
           (() => {
             const item = nonVideoItems[0]
-            if (item.status === 'error') {
+            if (failedImages[item.sortOrder] === item.url) {
               return <span className="rounded-2xl border border-border bg-surface-2 px-3 py-2 text-xs text-text-muted">Không thể tải ảnh đính kèm</span>
-            }
-            if (item.status !== 'ready' || !item.media) {
-              return <span className="block h-36 w-44 animate-pulse rounded-2xl bg-surface-2" aria-label="Đang tải ảnh" />
             }
             return (
               <button
@@ -315,9 +282,9 @@ function MessageAttachments({
                 className="group/img block overflow-hidden rounded-2xl border border-white/10 bg-surface-2/60 p-0 focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <img
-                  src={item.media.url}
+                  src={item.url}
                   alt="Ảnh đính kèm"
-                  onError={() => setItems((current) => ({ ...current, [item.mediaId]: { mediaId: item.mediaId, status: 'error' } }))}
+                  onError={() => setFailedImages((current) => ({ ...current, [item.sortOrder]: item.url }))}
                   className="block max-h-60 max-w-full w-auto rounded-2xl object-contain transition-transform duration-150 group-hover/img:scale-[1.01]"
                 />
               </button>
@@ -326,29 +293,26 @@ function MessageAttachments({
         ) : (
           <div className={`grid w-[min(15.5rem,100%)] ${gridColsClass} gap-0.5 overflow-hidden rounded-2xl border border-white/10 bg-surface-2/50`}>
             {nonVideoItems.map((item) => {
-              if (item.status === 'error') {
+              if (failedImages[item.sortOrder] === item.url) {
                 return (
-                  <span key={item.mediaId} className="grid aspect-square place-items-center bg-surface-2 p-2 text-center text-[11px] text-text-muted">
+                  <span key={item.sortOrder} className="grid aspect-square place-items-center bg-surface-2 p-2 text-center text-[11px] text-text-muted">
                     Lỗi ảnh
                   </span>
                 )
               }
-              if (item.status !== 'ready' || !item.media) {
-                return <span key={item.mediaId} className="aspect-square w-full animate-pulse bg-surface-2" aria-label="Đang tải ảnh" />
-              }
-              const imageIndex = lightboxImages.findIndex((image) => image.mediaId === item.mediaId)
+              const imageIndex = lightboxImages.findIndex((image) => image.mediaId === String(item.sortOrder))
               return (
                 <button
-                  key={item.mediaId}
+                  key={item.sortOrder}
                   type="button"
                   onClick={() => onOpenLightbox(lightboxImages, Math.max(0, imageIndex))}
                   aria-label="Xem ảnh lớn"
                   className="group/img relative aspect-square w-full overflow-hidden border-0 bg-surface-2 p-0 focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   <img
-                    src={item.media.url}
+                    src={item.url}
                     alt="Ảnh đính kèm"
-                    onError={() => setItems((current) => ({ ...current, [item.mediaId]: { mediaId: item.mediaId, status: 'error' } }))}
+                    onError={() => setFailedImages((current) => ({ ...current, [item.sortOrder]: item.url }))}
                     className="h-full w-full object-cover transition-transform duration-150 group-hover/img:scale-105"
                   />
                 </button>
@@ -359,8 +323,8 @@ function MessageAttachments({
       )}
       {videoItems.map((item) => (
         <video
-          key={item.mediaId}
-          src={item.media!.url}
+          key={item.sortOrder}
+          src={item.url}
           controls
           playsInline
           className="max-h-56 w-[min(15.5rem,100%)] rounded-2xl bg-black/50"
@@ -390,7 +354,7 @@ function FloatingMessageItem({
   isGroup: boolean
   preferBelow: boolean
   currentUserId: string
-  profile?: UserProfile
+  profile?: ConversationProfile
   initials: string
   status: string | null
   onReply: () => void
@@ -611,7 +575,7 @@ export default function FloatingConversation({
   onMessageSent,
 }: {
   conversation: Conversation
-  profile?: UserProfile
+  profile?: ConversationProfile
   currentUserId: string
   incomingMessages: IncomingMessage[]
   isOnline: boolean
