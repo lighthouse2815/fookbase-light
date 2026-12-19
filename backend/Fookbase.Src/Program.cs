@@ -897,9 +897,7 @@ public partial class Program
         {
             services.AddHttpClient("ai-chat-gemini", client =>
             {
-                client.BaseAddress = new Uri(options.Gemini.ApiBaseUrl.TrimEnd('/') + "/");
                 client.Timeout = TimeSpan.FromSeconds(options.RequestTimeoutSeconds);
-                client.DefaultRequestHeaders.Add("x-goog-api-key", options.Gemini.ApiKey);
             });
         }
 

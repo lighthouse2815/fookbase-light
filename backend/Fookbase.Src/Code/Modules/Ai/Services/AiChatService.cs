@@ -1,6 +1,5 @@
 using Fookbase.Api.Modules.Ai.Mappers;
 using System.ComponentModel.DataAnnotations;
-using System.Net;
 using System.Text.Json;
 using Fookbase.Api.Modules.Ai.Config;
 using Fookbase.Api.Modules.Ai.DTOs.Requests;
@@ -8,6 +7,8 @@ using Fookbase.Api.Modules.Ai.DTOs.Responses;
 using Fookbase.Api.Modules.Search.DTOs.Requests;
 using Fookbase.Api.Modules.Search.Services;
 using Fookbase.Api.Shared.ErrorHandling;
+using Google.GenAI;
+using Google.GenAI.Types;
 
 namespace Fookbase.Api.Modules.Ai.Services;
 
@@ -33,108 +34,97 @@ public sealed class AiChatService(
         }
 
         var input = BuildInput(request.History, request.Message.Trim());
-        try
+        using var client = new Client(
+            vertexAI: false,
+            apiKey: provider.ApiKey,
+            httpOptions: new HttpOptions
+            {
+                BaseUrl = provider.ApiBaseUrl.TrimEnd('/'),
+                ApiVersion = "v1beta",
+                RetryOptions = new HttpRetryOptions { Attempts = 1 }
+            },
+            clientOptions: new ClientOptions
+            {
+                HttpClientFactory = () => httpClientFactory.CreateClient("ai-chat-gemini")
+            });
+        var response = await client.Models.GenerateContentAsync(
+            provider.Model, input, BuildGenerationConfig(), cancellationToken);
+        if (response.FunctionCalls?.FirstOrDefault() is { } functionCall)
         {
-            var client = httpClientFactory.CreateClient("ai-chat-gemini");
-            using var response = await SendGeminiAsync(client, provider, input, cancellationToken);
-
-            if (!response.IsSuccessStatusCode)
-            {
-                logger.LogWarning("Gemini returned status {StatusCode}.", (int)response.StatusCode);
-                throw new BusinessException(
-                    response.StatusCode == HttpStatusCode.TooManyRequests || (int)response.StatusCode >= 500
-                        ? ErrorCode.AI_CHAT_PROVIDERS_UNAVAILABLE
-                        : ErrorCode.AI_CHAT_PROVIDER_FAILED);
-            }
-
-            await using var body = await response.Content.ReadAsStreamAsync(cancellationToken);
-            using var document = await JsonDocument.ParseAsync(body, cancellationToken: cancellationToken);
-            if (TryReadFunctionCall(document.RootElement, out var functionCall))
-            {
-                return await SearchUsersAsync(functionCall, viewerUserId, cancellationToken);
-            }
-
-            var content = ReadGeminiOutputText(document.RootElement);
-            if (string.IsNullOrWhiteSpace(content))
-            {
-                logger.LogWarning("Gemini returned no output text.");
-                throw new BusinessException(ErrorCode.AI_CHAT_PROVIDERS_UNAVAILABLE);
-            }
-
-            return AiMapper.ToChatResponse(provider, content);
+            return await SearchUsersAsync(functionCall, viewerUserId, cancellationToken);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+
+        var content = response.Candidates?
+            .Select(candidate => string.Concat(candidate.Content?.Parts?
+                .Where(part => part.Thought != true)
+                .Select(part => part.Text) ?? []))
+            .FirstOrDefault(text => !string.IsNullOrWhiteSpace(text));
+        if (string.IsNullOrWhiteSpace(content))
         {
-            logger.LogWarning("Gemini timed out.");
+            logger.LogWarning("Gemini returned no output text.");
             throw new BusinessException(ErrorCode.AI_CHAT_PROVIDERS_UNAVAILABLE);
         }
-        catch (HttpRequestException exception)
-        {
-            logger.LogWarning(exception, "Gemini could not be reached.");
-            throw new BusinessException(ErrorCode.AI_CHAT_PROVIDERS_UNAVAILABLE);
-        }
-        catch (JsonException exception)
-        {
-            logger.LogWarning(exception, "Gemini returned an invalid response.");
-            throw new BusinessException(ErrorCode.AI_CHAT_PROVIDERS_UNAVAILABLE);
-        }
+
+        return AiMapper.ToChatResponse(provider, content);
     }
 
-    private Task<HttpResponseMessage> SendGeminiAsync(
-        HttpClient client,
-        AiChatProviderOptions provider,
-        IReadOnlyList<AiInputMessage> input,
-        CancellationToken cancellationToken)
+    private GenerateContentConfig BuildGenerationConfig() => new()
     {
-        var contents = input.Select(item => new
+        AutomaticContinuation = false,
+        SystemInstruction = new Content
         {
-            role = item.Role == "assistant" ? "model" : "user",
-            parts = new[] { new { text = item.Content } }
-        });
-        var body = new
-        {
-            systemInstruction = new { parts = new[] { new { text = aiChatOptions.Instructions + "\n" +
+            Parts = [new Part { Text = aiChatOptions.Instructions + "\n" +
                 "Khi người dùng muốn tìm tài khoản trong Fookbase theo tên, hãy gọi search_users. " +
                 "Nếu người dùng chỉ nhập một tên riêng mà không đặt câu hỏi khác, hãy hiểu là muốn tìm tài khoản theo tên đó. " +
                 "Nếu chưa có tên, hãy hỏi tên cần tìm. Không tự bịa tài khoản, ID hoặc liên kết hồ sơ. " +
-                "Mỗi lượt chỉ tìm một tên; kết quả tìm kiếm sẽ được ứng dụng hiển thị trực tiếp." } } },
-            contents,
-            tools = new[]
+                "Mỗi lượt chỉ tìm một tên; kết quả tìm kiếm sẽ được ứng dụng hiển thị trực tiếp." }]
+        },
+        Tools =
+        [
+            new Tool
             {
-                new
-                {
-                    functionDeclarations = new[]
+                FunctionDeclarations =
+                [
+                    new FunctionDeclaration
                     {
-                        new
+                        Name = SearchUsersFunction,
+                        Description = "Tìm tài khoản Fookbase theo tên hiển thị. Chỉ truyền tên cần tìm, bỏ các từ yêu cầu như tìm người dùng. Mỗi lượt chỉ gọi một lần.",
+                        Parameters = new Schema
                         {
-                            name = SearchUsersFunction,
-                            description = "Tìm tài khoản Fookbase theo tên hiển thị. Chỉ truyền tên cần tìm, bỏ các từ yêu cầu như tìm người dùng. Mỗi lượt chỉ gọi một lần.",
-                            parameters = new
+                            Type = Google.GenAI.Types.Type.Object,
+                            Properties = new Dictionary<string, Schema>
                             {
-                                type = "OBJECT",
-                                properties = new { query = new { type = "STRING", description = "Tên cần tìm, từ 2 đến 100 ký tự." } },
-                                required = new[] { "query" }
-                            }
+                                ["query"] = new()
+                                {
+                                    Type = Google.GenAI.Types.Type.String,
+                                    Description = "Tên cần tìm, từ 2 đến 100 ký tự."
+                                }
+                            },
+                            Required = ["query"]
                         }
                     }
-                }
+                ]
             }
-        };
-        return client.PostAsJsonAsync($"v1beta/models/{Uri.EscapeDataString(provider.Model)}:generateContent", body, cancellationToken);
-    }
+        ]
+    };
 
     private async Task<AiChatResponse> SearchUsersAsync(
-        JsonElement functionCall,
+        FunctionCall functionCall,
         Guid viewerUserId,
         CancellationToken cancellationToken)
     {
-        if (functionCall.GetPropertyOrNull("name") != SearchUsersFunction ||
-            !functionCall.TryGetProperty("args", out var args) || args.ValueKind != JsonValueKind.Object)
+        if (functionCall.Name != SearchUsersFunction || functionCall.Args is not { } args)
         {
             throw new BusinessException(ErrorCode.AI_CHAT_PROVIDER_FAILED);
         }
 
-        var query = args.GetPropertyOrNull("query")?.Trim();
+        args.TryGetValue("query", out var queryValue);
+        var query = queryValue switch
+        {
+            string value => value.Trim(),
+            JsonElement { ValueKind: JsonValueKind.String } value => value.GetString()?.Trim(),
+            _ => null
+        };
         if (query is null || query.Length is < 2 or > 100)
         {
             return AiMapper.ToChatResponse(aiChatOptions.Gemini, "Bạn hãy nhập tên cần tìm từ 2 đến 100 ký tự.");
@@ -153,38 +143,11 @@ public sealed class AiChatService(
         return new AiChatResponse(content, aiChatOptions.Gemini.Model) { Users = users };
     }
 
-    private static bool TryReadFunctionCall(JsonElement response, out JsonElement functionCall)
-    {
-        functionCall = default;
-        if (!response.TryGetProperty("candidates", out var candidates) || candidates.ValueKind != JsonValueKind.Array ||
-            candidates.GetArrayLength() == 0 ||
-            !candidates[0].TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Object ||
-            !content.TryGetProperty("parts", out var parts) || parts.ValueKind != JsonValueKind.Array)
-        {
-            return false;
-        }
-
-        foreach (var part in parts.EnumerateArray())
-        {
-            if (part.ValueKind == JsonValueKind.Object && part.TryGetProperty("functionCall", out functionCall))
-            {
-                if (functionCall.ValueKind != JsonValueKind.Object)
-                {
-                    throw new BusinessException(ErrorCode.AI_CHAT_PROVIDER_FAILED);
-                }
-
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private IReadOnlyList<AiInputMessage> BuildInput(
+    private List<Content> BuildInput(
         IReadOnlyList<AiChatHistoryMessage>? history,
         string message)
     {
-        var input = new List<AiInputMessage>();
+        var input = new List<Content>();
         foreach (var item in (history ?? []).TakeLast(aiChatOptions.MaximumHistoryMessages))
         {
             var validationContext = new ValidationContext(item);
@@ -194,48 +157,14 @@ public sealed class AiChatService(
                 continue;
             }
 
-            input.Add(new AiInputMessage(item.Role!, item.Content!.Trim()));
+            input.Add(new Content
+            {
+                Role = item.Role == "assistant" ? "model" : "user",
+                Parts = [new Part { Text = item.Content!.Trim() }]
+            });
         }
 
-        input.Add(new AiInputMessage("user", message));
+        input.Add(new Content { Role = "user", Parts = [new Part { Text = message }] });
         return input;
     }
-
-    private static string? ReadGeminiOutputText(JsonElement response)
-    {
-        if (!response.TryGetProperty("candidates", out var candidates) || candidates.ValueKind != JsonValueKind.Array)
-        {
-            return null;
-        }
-
-        foreach (var candidate in candidates.EnumerateArray())
-        {
-            if (!candidate.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Object ||
-                !content.TryGetProperty("parts", out var parts) || parts.ValueKind != JsonValueKind.Array)
-            {
-                continue;
-            }
-
-            var text = parts.EnumerateArray()
-                .Select(part => part.GetPropertyOrNull("text"))
-                .Where(part => !string.IsNullOrWhiteSpace(part));
-            var output = string.Concat(text);
-            if (!string.IsNullOrWhiteSpace(output))
-            {
-                return output;
-            }
-        }
-
-        return null;
-    }
-
-    private sealed record AiInputMessage(string Role, string Content);
-}
-
-internal static class JsonElementExtensions
-{
-    public static string? GetPropertyOrNull(this JsonElement element, string propertyName) =>
-        element.TryGetProperty(propertyName, out var property) && property.ValueKind == JsonValueKind.String
-            ? property.GetString()
-            : null;
 }
