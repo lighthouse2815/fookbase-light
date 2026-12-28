@@ -48,3 +48,7 @@ Thumbs.db
 .worktrees/
 .superpowers/sdd/
 .local-tests/
+
+# Local deployment cache and document locks
+.wrangler/
+.~lock.*#
