@@ -1,4 +1,5 @@
--- Tùy chọn đặt fookbase.seed_lighthouse_password_hash trong phiên psql bằng bản băm ASP.NET Identity.
+-- Tài khoản admin demo mặc định: admin@fookbase.invalid / FookbaseDev!2027.
+-- Chỉ dùng seed này trong môi trường phát triển; production phải truyền cả hai GUC admin.
 BEGIN ISOLATION LEVEL READ COMMITTED;
 SET LOCAL search_path TO public, pg_temp;
 SET LOCAL TIME ZONE 'UTC';
@@ -1621,9 +1622,18 @@ DECLARE
     seeded_at constant timestamptz := transaction_timestamp();
     admin_account constant jsonb := seed_data -> 'admin';
     admin_id constant uuid := (admin_account ->> 'id')::uuid;
-    admin_email constant text := nullif(lower(btrim(current_setting('fookbase.seed_admin_email', true))), '');
+    admin_credentials_configured constant boolean :=
+        nullif(current_setting('fookbase.seed_admin_email', true), '') IS NOT NULL
+        OR nullif(current_setting('fookbase.seed_admin_password_hash', true), '') IS NOT NULL;
+    admin_email constant text := CASE WHEN admin_credentials_configured
+        THEN nullif(lower(btrim(current_setting('fookbase.seed_admin_email', true))), '')
+        ELSE 'admin@fookbase.invalid'
+    END;
     admin_username constant text := split_part(admin_email, '@', 1);
-    admin_password_hash constant text := nullif(current_setting('fookbase.seed_admin_password_hash', true), '');
+    admin_password_hash constant text := CASE WHEN admin_credentials_configured
+        THEN nullif(current_setting('fookbase.seed_admin_password_hash', true), '')
+        ELSE 'AQAAAAIAAYagAAAAEBD3mWwwbwS15W2JJkw49zFBvxgOxdT6CkkrrMtgBeo2ldbc2S9z8+2rwLP/QwFLIQ=='
+    END;
     request_recipient constant jsonb := seed_data -> 'friend_request_recipient';
     recipient_id constant uuid := (request_recipient ->> 'id')::uuid;
     recipient_username constant text := request_recipient ->> 'username';
